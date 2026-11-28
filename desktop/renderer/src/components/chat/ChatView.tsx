@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { useFileDrop } from "../../hooks/useFileDrop";
 import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import {
   extractMessageText,
@@ -11,6 +12,7 @@ import {
 } from "../../lib/message-utils";
 import { cn } from "../../lib/utils";
 import { useArtifactStore, type ArtifactType } from "../../stores/artifact-store";
+import { useAttachmentStore } from "../../stores/attachment-store";
 import { isInjectedRunId, useChatStore, nextMsgId } from "../../stores/chat-store";
 import { useCoworkStore, type TaskStatus } from "../../stores/cowork-store";
 import { useGatewayStore } from "../../stores/gateway-store";
@@ -411,12 +413,28 @@ export function ChatView() {
   );
   useGatewayEvent("usage", handleUsageEvent);
 
+  // Images dropped anywhere on the chat land in the composer.
+  const addAttachments = useAttachmentStore((s) => s.add);
+  const handleDrop = useCallback(
+    (files: File[]) => void addAttachments(sessionKey, files),
+    [addAttachments, sessionKey],
+  );
+  const { dragging, dropProps } = useFileDrop(handleDrop);
+
   const empty = useChatStore((s) => s.messages.length === 0 && !s.activeRun && !s.loading);
 
   // The composer keeps its place in this list whether the chat is empty or
   // not, so the first send moves it to the bottom without losing focus.
   return (
-    <div className="flex h-full flex-col bg-canvas">
+    <div className="relative flex h-full flex-col bg-canvas" {...dropProps}>
+      {dragging && (
+        <div
+          className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-control bg-canvas/90"
+          data-testid="drop-overlay"
+        >
+          <p className="text-base font-medium text-ink">Drop images to add them to your message</p>
+        </div>
+      )}
       <ChatHeader />
       <div className={cn("flex min-h-0 flex-1 flex-col", empty && "justify-center pb-[12vh]")}>
         {empty ? (

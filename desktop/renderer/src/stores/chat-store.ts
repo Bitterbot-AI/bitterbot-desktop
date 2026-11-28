@@ -74,6 +74,8 @@ interface ChatState {
 
   setMessages: (msgs: ChatMessage[]) => void;
   addMessage: (msg: ChatMessage) => void;
+  /** Take back a message that was shown before the gateway refused it. */
+  removeMessage: (id: string) => void;
   /** PLAN-50 Phase 6: attach the ledger's cost for the latest assistant reply of this session. */
   applyUsageEvent: (evt: {
     kind?: string;
@@ -132,6 +134,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setMessages: (msgs) => set({ messages: msgs, error: null }),
 
   addMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
+
+  removeMessage: (id) => set((s) => ({ messages: s.messages.filter((m) => m.id !== id) })),
 
   applyUsageEvent: (evt) =>
     set((s) => {

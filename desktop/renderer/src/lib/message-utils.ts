@@ -170,6 +170,15 @@ function extractImages(
       }
     }
 
+    // The gateway's own transcript format: the bytes sit on the block itself.
+    if (b.type === "image" && typeof b.data === "string" && b.data.length > 0) {
+      images.push({
+        type: "base64",
+        mimeType: typeof b.mimeType === "string" ? b.mimeType : "image/png",
+        data: b.data,
+      });
+    }
+
     // OpenAI image_url format
     if (b.type === "image_url" && b.image_url && typeof b.image_url === "object") {
       const img = b.image_url as Record<string, unknown>;

@@ -24,9 +24,41 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { HELLO, RESPONSES } from "./fixtures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** A flat-colour PNG, so the attachment state has real image bytes to show. */
+function solidPng(width, height, [r, g, b]) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    let crc = 0xffffffff;
+    for (const byte of body) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from([r, g, b]))]);
+  const pixels = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", zlib.deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 const desktopDir = path.resolve(here, "..", "..");
 const repoRoot = path.resolve(desktopDir, "..");
 const distDir = path.join(desktopDir, "dist-renderer");
@@ -242,6 +274,18 @@ const STATES = [
       await page.getByText("Clone and download numbers, week 47").first().click();
       await page.getByText("Downloads rose and clones fell").waitFor({ timeout: 10_000 });
       await page.getByRole("button", { name: /Computer/ }).click();
+    },
+  },
+  {
+    name: "chat-attachments",
+    setup: async (page) => {
+      await page.getByTestId("attach-input").setInputFiles([
+        { name: "whiteboard.png", mimeType: "image/png", buffer: solidPng(96, 64, [86, 110, 150]) },
+        { name: "receipt.png", mimeType: "image/png", buffer: solidPng(64, 96, [176, 140, 96]) },
+        { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") },
+      ]);
+      await page.getByRole("img", { name: "receipt.png" }).waitFor({ timeout: 10_000 });
+      await page.getByRole("textbox", { name: "Message Bitterbot" }).fill("What do these say?");
     },
   },
   {
