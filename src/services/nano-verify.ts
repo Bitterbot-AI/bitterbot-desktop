@@ -157,10 +157,30 @@ export function nanoPaymentMessage(p: {
   return `${p.recipient}|${p.blockHash.toUpperCase()}|${p.amountRaw}|${p.timestamp}`;
 }
 
-/** USD price -> raw, rounded UP so a payment can never be a fraction short. */
+/**
+ * USD price -> raw, rounded UP so a payment can never be a fraction short.
+ *
+ * The price is read as the decimal it prints as (`String(usd)`, the value the
+ * operator wrote), not scaled through a float: digits below a micro-dollar are
+ * kept, and float noise such as `0.07 * 1e6 === 70000.00000000001` never adds
+ * a raw unit. A negative or non-finite price is refused.
+ */
 export function usdToRaw(usd: number, rawPerUsd: string): bigint {
-  const microUsd = BigInt(Math.round(usd * 1_000_000));
-  return (microUsd * BigInt(rawPerUsd) + 999_999n) / 1_000_000n;
+  const m =
+    Number.isFinite(usd) && usd >= 0
+      ? /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(usd))
+      : null;
+  if (!m) {
+    throw new RangeError(`USD price must be a finite, non-negative number (got ${usd})`);
+  }
+  const fraction = m[2] ?? "";
+  // usd === digits / 10^scale, exactly.
+  const digits = BigInt(m[1]! + fraction);
+  const scale = fraction.length - Number(m[3] ?? 0);
+  const rate = BigInt(rawPerUsd);
+  if (scale <= 0) return digits * rate * 10n ** BigInt(-scale);
+  const denominator = 10n ** BigInt(scale);
+  return (digits * rate + denominator - 1n) / denominator;
 }
 
 export interface NanoVerificationResult {
