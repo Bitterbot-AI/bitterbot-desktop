@@ -110,10 +110,8 @@ export function registerSecurityCli(program: Command) {
               lines.push(muted(`  ${command} failed: ${action.error}`));
             }
           }
-          if (fixResult.errors.length > 0) {
-            for (const err of fixResult.errors) {
-              lines.push(muted(`  error: ${shortenHomeInString(err)}`));
-            }
+          for (const err of fixResult.errors) {
+            lines.push(muted(`  error: ${shortenHomeInString(err)}`));
           }
         }
       }

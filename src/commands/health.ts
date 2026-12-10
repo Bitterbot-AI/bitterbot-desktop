@@ -723,12 +723,10 @@ export async function healthCommand(
       runtime.log(
         info(`Session store: ${summary.sessions.path} (${summary.sessions.count} entries)`),
       );
-      if (summary.sessions.recent.length > 0) {
-        for (const r of summary.sessions.recent) {
-          runtime.log(
-            `- ${r.key} (${r.updatedAt ? `${Math.round((Date.now() - r.updatedAt) / 60000)}m ago` : "no activity"})`,
-          );
-        }
+      for (const r of summary.sessions.recent) {
+        runtime.log(
+          `- ${r.key} (${r.updatedAt ? `${Math.round((Date.now() - r.updatedAt) / 60000)}m ago` : "no activity"})`,
+        );
       }
     } else {
       for (const agent of displayAgents) {
@@ -737,12 +735,10 @@ export async function healthCommand(
             `Session store (${agent.agentId}): ${agent.sessions.path} (${agent.sessions.count} entries)`,
           ),
         );
-        if (agent.sessions.recent.length > 0) {
-          for (const r of agent.sessions.recent) {
-            runtime.log(
-              `- ${r.key} (${r.updatedAt ? `${Math.round((Date.now() - r.updatedAt) / 60000)}m ago` : "no activity"})`,
-            );
-          }
+        for (const r of agent.sessions.recent) {
+          runtime.log(
+            `- ${r.key} (${r.updatedAt ? `${Math.round((Date.now() - r.updatedAt) / 60000)}m ago` : "no activity"})`,
+          );
         }
       }
     }

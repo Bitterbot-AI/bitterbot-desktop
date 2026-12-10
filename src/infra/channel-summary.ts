@@ -199,24 +199,22 @@ export async function buildChannelSummary(
 
     lines.push(tint(line, statusColor));
 
-    if (configuredEntries.length > 0) {
-      for (const entry of configuredEntries) {
-        const details = buildAccountDetails({
-          entry,
-          plugin,
-          cfg: effective,
-          includeAllowFrom: resolved.includeAllowFrom,
-        });
-        lines.push(
-          accountLine(
-            formatAccountLabel({
-              accountId: entry.accountId,
-              name: entry.snapshot.name,
-            }),
-            details,
-          ),
-        );
-      }
+    for (const entry of configuredEntries) {
+      const details = buildAccountDetails({
+        entry,
+        plugin,
+        cfg: effective,
+        includeAllowFrom: resolved.includeAllowFrom,
+      });
+      lines.push(
+        accountLine(
+          formatAccountLabel({
+            accountId: entry.accountId,
+            name: entry.snapshot.name,
+          }),
+          details,
+        ),
+      );
     }
   }
 

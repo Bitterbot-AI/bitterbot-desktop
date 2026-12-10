@@ -107,22 +107,20 @@ export async function listMemoryFiles(
   } catch {}
 
   const normalizedExtraPaths = normalizeExtraMemoryPaths(workspaceDir, extraPaths);
-  if (normalizedExtraPaths.length > 0) {
-    for (const inputPath of normalizedExtraPaths) {
-      try {
-        const stat = await fs.lstat(inputPath);
-        if (stat.isSymbolicLink()) {
-          continue;
-        }
-        if (stat.isDirectory()) {
-          await walkDir(inputPath, result);
-          continue;
-        }
-        if (stat.isFile() && inputPath.endsWith(".md")) {
-          result.push(inputPath);
-        }
-      } catch {}
-    }
+  for (const inputPath of normalizedExtraPaths) {
+    try {
+      const stat = await fs.lstat(inputPath);
+      if (stat.isSymbolicLink()) {
+        continue;
+      }
+      if (stat.isDirectory()) {
+        await walkDir(inputPath, result);
+        continue;
+      }
+      if (stat.isFile() && inputPath.endsWith(".md")) {
+        result.push(inputPath);
+      }
+    } catch {}
   }
   if (result.length <= 1) {
     return result;

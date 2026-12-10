@@ -1044,12 +1044,12 @@ export function buildDiscordComponentMessage(params: {
       const row = lastChild;
       const hasSelect = row.components.some((entry) => isSelectComponent(entry));
       if (row.components.length < 5 && !hasSelect) {
-        row.addComponent(component as Button);
+        row.addComponent(component);
       } else {
-        containerChildren.push(new Row([component as Button]));
+        containerChildren.push(new Row([component]));
       }
     } else {
-      containerChildren.push(new Row([component as Button]));
+      containerChildren.push(new Row([component]));
     }
   }
 

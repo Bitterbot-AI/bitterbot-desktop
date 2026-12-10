@@ -29,6 +29,10 @@
     "typescript/no-unnecessary-type-conversion": "off",
     "typescript/consistent-return": "off",
     "typescript/no-unnecessary-type-parameters": "off",
+    // oxlint 1.96 / tsgolint 7.0.2009 started reporting `void x;` on
+    // non-call expressions. All 19 hits are the deliberate "retained for
+    // API compatibility / mark as used" idiom, no bugs among them.
+    "typescript/no-meaningless-void-operator": "off",
     // `_`-prefixed parameters are deliberately unused.
     "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
     "typescript/no-extraneous-class": "off",
@@ -55,6 +59,15 @@
     "vendor/"
   ],
   "overrides": [
+    {
+      // tsgolint 7.0.2009: tests hand-build partial mocks of classes
+      // (WebClient, IncomingMessage, ChildProcess, ...). Production code
+      // stays under the rule.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.e2e.test.ts"],
+      "rules": {
+        "typescript/no-unsafe-class-instance-assignment": "off"
+      }
+    },
     {
       "files": ["desktop/**"],
       "rules": {
