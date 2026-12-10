@@ -6,6 +6,7 @@ import type {
 } from "@buape/carbon";
 import type { Client } from "@buape/carbon";
 import type { GatewayPresenceUpdate } from "discord-api-types/v10";
+import { PresenceUpdateStatus } from "discord-api-types/v10";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BitterbotConfig } from "../../config/config.js";
 import type { DiscordAccountConfig } from "../../config/types.discord.js";
@@ -510,8 +511,8 @@ describe("presence-cache", () => {
   });
 
   it("scopes presence entries by account", () => {
-    const presenceA = { status: "online" } as GatewayPresenceUpdate;
-    const presenceB = { status: "idle" } as GatewayPresenceUpdate;
+    const presenceA = { status: PresenceUpdateStatus.Online } as GatewayPresenceUpdate;
+    const presenceB = { status: PresenceUpdateStatus.Idle } as GatewayPresenceUpdate;
 
     setPresence("account-a", "user-1", presenceA);
     setPresence("account-b", "user-1", presenceB);
@@ -522,7 +523,7 @@ describe("presence-cache", () => {
   });
 
   it("clears presence per account", () => {
-    const presence = { status: "dnd" } as GatewayPresenceUpdate;
+    const presence = { status: PresenceUpdateStatus.DoNotDisturb } as GatewayPresenceUpdate;
 
     setPresence("account-a", "user-1", presence);
     setPresence("account-b", "user-2", presence);

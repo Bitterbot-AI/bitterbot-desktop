@@ -1,4 +1,8 @@
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
+import {
+  GuildScheduledEventEntityType,
+  GuildScheduledEventPrivacyLevel,
+} from "discord-api-types/v10";
 import type { DiscordActionConfig } from "../../config/config.js";
 import { getPresence } from "../../discord/monitor/presence-cache.js";
 import {
@@ -256,7 +260,12 @@ export async function handleDiscordGuildAction(
       const channelId = readStringParam(params, "channelId");
       const location = readStringParam(params, "location");
       const entityTypeRaw = readStringParam(params, "entityType");
-      const entityType = entityTypeRaw === "stage" ? 1 : entityTypeRaw === "external" ? 3 : 2;
+      const entityType =
+        entityTypeRaw === "stage"
+          ? GuildScheduledEventEntityType.StageInstance
+          : entityTypeRaw === "external"
+            ? GuildScheduledEventEntityType.External
+            : GuildScheduledEventEntityType.Voice;
       const payload = {
         name,
         description,
@@ -264,8 +273,11 @@ export async function handleDiscordGuildAction(
         scheduled_end_time: endTime,
         entity_type: entityType,
         channel_id: channelId,
-        entity_metadata: entityType === 3 && location ? { location } : undefined,
-        privacy_level: 2,
+        entity_metadata:
+          entityType === GuildScheduledEventEntityType.External && location
+            ? { location }
+            : undefined,
+        privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
       };
       const event = accountId
         ? await createScheduledEventDiscord(guildId, payload, { accountId })

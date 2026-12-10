@@ -8,8 +8,9 @@ import {
   type ComponentData,
   type MessagePayloadObject,
   type TopLevelComponents,
+  ButtonStyle,
 } from "@buape/carbon";
-import { ButtonStyle, Routes } from "discord-api-types/v10";
+import { Routes } from "discord-api-types/v10";
 import type { BitterbotConfig } from "../../config/config.js";
 import { loadSessionStore, resolveStorePath } from "../../config/sessions.js";
 import type { DiscordExecApprovalConfig } from "../../config/types.discord.js";

@@ -1,7 +1,6 @@
 import * as fsSync from "node:fs";
 import fs from "node:fs/promises";
 import http, { type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { Socket } from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import chokidar from "chokidar";
@@ -289,7 +288,7 @@ export async function createCanvasHostHandler(
     if (url.pathname !== CANVAS_WS_PATH) {
       return false;
     }
-    wss.handleUpgrade(req, socket as Socket, head, (ws) => {
+    wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit("connection", ws, req);
     });
     return true;

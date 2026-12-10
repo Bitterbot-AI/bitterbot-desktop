@@ -68,16 +68,14 @@ export function shouldIncludeHook(params: {
 
   // Check required binaries (all must be present)
   const requiredBins = entry.metadata?.requires?.bins ?? [];
-  if (requiredBins.length > 0) {
-    for (const bin of requiredBins) {
-      if (hasBinary(bin)) {
-        continue;
-      }
-      if (eligibility?.remote?.hasBin?.(bin)) {
-        continue;
-      }
-      return false;
+  for (const bin of requiredBins) {
+    if (hasBinary(bin)) {
+      continue;
     }
+    if (eligibility?.remote?.hasBin?.(bin)) {
+      continue;
+    }
+    return false;
   }
 
   // Check anyBins (at least one must be present)
@@ -93,25 +91,21 @@ export function shouldIncludeHook(params: {
 
   // Check required environment variables
   const requiredEnv = entry.metadata?.requires?.env ?? [];
-  if (requiredEnv.length > 0) {
-    for (const envName of requiredEnv) {
-      if (process.env[envName]) {
-        continue;
-      }
-      if (hookConfig?.env?.[envName]) {
-        continue;
-      }
-      return false;
+  for (const envName of requiredEnv) {
+    if (process.env[envName]) {
+      continue;
     }
+    if (hookConfig?.env?.[envName]) {
+      continue;
+    }
+    return false;
   }
 
   // Check required config paths
   const requiredConfig = entry.metadata?.requires?.config ?? [];
-  if (requiredConfig.length > 0) {
-    for (const configPath of requiredConfig) {
-      if (!isConfigPathTruthy(config, configPath)) {
-        return false;
-      }
+  for (const configPath of requiredConfig) {
+    if (!isConfigPathTruthy(config, configPath)) {
+      return false;
     }
   }
 

@@ -132,7 +132,7 @@ export function createShopTool(opts: { config?: BitterbotConfig } = {}): AnyAgen
       } catch (err) {
         // By name: the class can differ across bundle boundaries.
         if (err instanceof ShopError || (err instanceof Error && err.name === "ShopError")) {
-          const continueUrl = (err as ShopError).continueUrl;
+          const continueUrl = (err as { continueUrl?: string }).continueUrl;
           return jsonResult({
             ok: false,
             error: err.message,
