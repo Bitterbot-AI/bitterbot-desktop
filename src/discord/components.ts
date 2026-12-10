@@ -23,8 +23,10 @@ import {
   parseCustomId,
   type ComponentParserResult,
   type TopLevelComponents,
+  ButtonStyle,
+  TextInputStyle,
 } from "@buape/carbon";
-import { ButtonStyle, MessageFlags, TextInputStyle } from "discord-api-types/v10";
+import { MessageFlags } from "discord-api-types/v10";
 
 export const DISCORD_COMPONENT_CUSTOM_ID_KEY = "occomp";
 export const DISCORD_MODAL_CUSTOM_ID_KEY = "ocmodal";
