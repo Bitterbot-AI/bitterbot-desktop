@@ -21,6 +21,9 @@ recall, dream embeddings, the provider Batch APIs, the bundled local model) and 
 - Store: `~/.bitterbot/usage-ledger.sqlite` (override `BITTERBOT_USAGE_LEDGER_DB`; disable
   with `BITTERBOT_USAGE_LEDGER=0` or `usage.ledger.enabled: false`).
 - Retention: `usage.ledger.retentionDays` (default 365).
+- The ledger stays on your machine. The one thing derived from it that leaves is an anonymous
+  token count per public model, sent encrypted to the network management tier. See
+  [Anonymous usage totals](/network/usage-reporting) for the details and the off switch.
 - History: on gateway start the ledger imports past session transcripts, and re-checks them
   every 10 minutes as a safety net. Live rows and imported rows never double count.
 - Never estimates chat tokens: providers report them. Embedding counts are provider-reported

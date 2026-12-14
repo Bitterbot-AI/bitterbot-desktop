@@ -7,6 +7,7 @@ import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
 import type { HeartbeatRunner } from "../infra/heartbeat-runner.js";
 import { flushSystemEventPersistence } from "../infra/system-events.js";
 import { flushUsageLedger, stopUsageLedger } from "../infra/usage-ledger.js";
+import { stopUsageNetworkReporter } from "../infra/usage-network-report.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { EventLoopMonitorHandle } from "./event-loop-monitor.js";
 
@@ -117,6 +118,7 @@ export function createGatewayCloseHandler(params: {
     try {
       // Drain queued rows (embeddings/hidden lanes have no reconcile safety net) before closing.
       await Promise.race([flushUsageLedger(), new Promise((r) => setTimeout(r, 2_000))]);
+      stopUsageNetworkReporter();
       stopUsageLedger();
       // PLAN-53 E7: whatever is still queued for a session is on disk before exit.
       flushSystemEventPersistence();

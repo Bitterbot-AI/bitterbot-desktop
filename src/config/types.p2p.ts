@@ -20,6 +20,17 @@ export type P2pConfig = {
     skills?: boolean;
     telemetry?: boolean;
   };
+  /**
+   * Anonymous usage totals for the management tier: tokens per public model, sealed so only
+   * management gateways holding the collector key can read them. No content, cost, session or
+   * custom model names. See docs/network/usage-reporting.md.
+   */
+  usageReporting?: {
+    /** Default: true. Set false to send nothing. */
+    enabled?: boolean;
+    /** Override the bundled collector keys (X25519, raw 32 bytes, base64). */
+    collectorPublicKeys?: string[];
+  };
   /** Security settings for the P2P network. */
   security?: {
     /** Maximum skill payload size in bytes. Default: 262144 (256KB). */

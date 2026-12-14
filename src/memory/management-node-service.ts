@@ -8,8 +8,14 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { OrchestratorBridge } from "../infra/orchestrator-bridge.js";
+import {
+  USAGE_REPORT_SIGNAL_TYPE,
+  type UsageReportPayload,
+} from "../infra/usage-network-report.js";
+import type { UsageCollectorKeyPair } from "../infra/usage-report-crypto.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ManagementKeyAuth } from "./management-key-auth.js";
+import { ManagementUsageTotals, type NetworkUsageSummary } from "./management-usage-totals.js";
 import type { MarketplaceEconomics } from "./marketplace-economics.js";
 import type { PeerReputationManager } from "./peer-reputation.js";
 
@@ -49,6 +55,7 @@ export class ManagementNodeService {
   private readonly peerReputation: PeerReputationManager | null;
   private readonly economics: MarketplaceEconomics | null;
   private readonly auth: ManagementKeyAuth | null;
+  private readonly usageTotals: ManagementUsageTotals | null;
   private censusInterval: ReturnType<typeof setInterval> | null = null;
   private anomalyInterval: ReturnType<typeof setInterval> | null = null;
   private economicInterval: ReturnType<typeof setInterval> | null = null;
@@ -61,6 +68,7 @@ export class ManagementNodeService {
     peerReputation?: PeerReputationManager | null,
     economics?: MarketplaceEconomics | null,
     auth?: ManagementKeyAuth | null,
+    usageCollectorKeys?: UsageCollectorKeyPair | null,
   ) {
     this.db = db;
     this.bridge = bridge;
@@ -68,6 +76,22 @@ export class ManagementNodeService {
     this.economics = economics ?? null;
     this.auth = auth ?? null;
     this.ensureSchema();
+    this.usageTotals = usageCollectorKeys
+      ? new ManagementUsageTotals(db, usageCollectorKeys)
+      : null;
+  }
+
+  /**
+   * Whole-network token totals per model, or null when this management node does not hold the
+   * usage-collector key (see docs/network/management-nodes.md).
+   */
+  getNetworkUsage(days: number): NetworkUsageSummary | null {
+    return this.usageTotals?.summary(days) ?? null;
+  }
+
+  /** Add this node's own usage report to the network totals. */
+  ingestLocalUsageReport(payload: UsageReportPayload): void {
+    this.usageTotals?.ingest(payload);
   }
 
   /** Whether this service has cryptographic management key authorization. */
@@ -154,7 +178,13 @@ export class ManagementNodeService {
         author_peer_id: string;
         timestamp: number;
       }) => {
-        if (event.signal_type === "management_ban") {
+        if (event.signal_type === USAGE_REPORT_SIGNAL_TYPE) {
+          try {
+            this.usageTotals?.handleTelemetry(event);
+          } catch (err) {
+            log.warn(`usage report ingest failed: ${String(err)}`);
+          }
+        } else if (event.signal_type === "management_ban") {
           this.handleBanReceived(event);
         } else if (event.signal_type === "bounty_claim") {
           this.handleBountyClaim(

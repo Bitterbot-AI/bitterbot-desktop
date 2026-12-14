@@ -486,6 +486,19 @@ function buildWhere(filters: UsageEventFilters | undefined): {
 
 export type ResolvedUsageEvent = Omit<UsageEventRow, "id">;
 
+export type UsageTokensByModelRow = {
+  day: string;
+  provider: string | null;
+  model: string | null;
+  cost_source: string;
+  calls: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+};
+
 export class UsageLedger {
   private readonly db: DatabaseSync;
   readonly dbPath: string | null;
@@ -1342,6 +1355,39 @@ export class UsageLedger {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(key, value);
+  }
+
+  /** Highest event row id, or 0 when the ledger is empty. */
+  maxEventId(): number {
+    const row = this.db.prepare(`SELECT MAX(id) AS hi FROM usage_events`).get() as
+      | { hi: number | null }
+      | undefined;
+    return Number(row?.hi ?? 0);
+  }
+
+  /**
+   * Token totals for rows with `afterId < id <= uptoId` and `ts >= sinceTs`, grouped by day,
+   * provider, model and pricing source. `sinceTs` keeps late-imported history (transcript
+   * reconcile inserts old rows under new ids) out of the result. Feeds the anonymous network usage report (usage-network-report.ts): no
+   * session, agent, channel or cost columns leave this query.
+   */
+  aggregateTokensByModel(
+    afterId: number,
+    uptoId: number,
+    sinceTs: number,
+  ): UsageTokensByModelRow[] {
+    return this.db
+      .prepare(
+        `SELECT day, provider, model, cost_source,
+                COUNT(*) AS calls,
+                SUM(input) AS input, SUM(output) AS output,
+                SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write,
+                SUM(reasoning) AS reasoning
+           FROM usage_events
+          WHERE id > ? AND id <= ? AND ts >= ?
+          GROUP BY day, provider, model, cost_source`,
+      )
+      .all(afterId, uptoId, sinceTs) as unknown as UsageTokensByModelRow[];
   }
 
   health(retentionDays: number): UsageLedgerHealth {

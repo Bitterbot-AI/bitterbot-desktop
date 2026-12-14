@@ -13,6 +13,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Capture redacted experience from settled, independently checked acquisition runs when a registered host adapter supplies an extractor. On by default. Held-out runs are excluded; shadow-mode recall requires explicit shadow evaluation. Does not capture ordinary conversations.",
   "p2p.enabled":
     "Join the libp2p mesh (skill sharing, circles transport, census). Off = fully local node.",
+  "p2p.usageReporting.enabled":
+    "Share anonymous token totals per public model with the network management tier (encrypted; no content, cost or per-node records). Default on.",
   "circles.enabled":
     "Shared agent spaces with end-to-end signed membership. Serves circle verbs over P2P and HTTP.",
   "circles.sandbox.enabled": "Collaborative canvas sandbox inside circles.",
