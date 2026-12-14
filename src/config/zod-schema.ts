@@ -1072,6 +1072,13 @@ export const BitterbotSchema = z
           })
           .strict()
           .optional(),
+        usageReporting: z
+          .object({
+            enabled: z.boolean().optional(),
+            collectorPublicKeys: z.array(z.string()).max(4).optional(),
+          })
+          .strict()
+          .optional(),
         security: z
           .object({
             maxSkillSizeBytes: z.number().int().nonnegative().optional(),

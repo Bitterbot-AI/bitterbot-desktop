@@ -193,6 +193,24 @@ export async function startGatewaySidecars(params: {
       // (computer_use IPC, etc.) without threading it through every
       // tool factory.
       setActiveOrchestratorBridge(orchestratorBridge);
+      // Anonymous per-model token totals for the management tier (on by default; see
+      // docs/network/usage-reporting.md). The reporter re-reads config on every run.
+      try {
+        const { UsageNetworkReporter, setActiveUsageNetworkReporter, stopUsageNetworkReporter } =
+          await import("../infra/usage-network-report.js");
+        const { getUsageLedger } = await import("../infra/usage-ledger.js");
+        const { loadConfig } = await import("../config/config.js");
+        stopUsageNetworkReporter();
+        const reporter = new UsageNetworkReporter({
+          bridge: orchestratorBridge,
+          getLedger: getUsageLedger,
+          getConfig: loadConfig,
+        });
+        setActiveUsageNetworkReporter(reporter);
+        reporter.start();
+      } catch (err) {
+        params.log.warn(`usage network reporter failed to start: ${String(err)}`);
+      }
       try {
         const { startPackageMesh } = await import("../agents/skills/collective/mesh.js");
         await startPackageMesh(orchestratorBridge, params.cfg);

@@ -73,6 +73,27 @@ export const managementHandlers: GatewayRequestHandlers = {
     }
   },
 
+  "management.usage": async ({ params, respond }) => {
+    try {
+      const service = await getManagementService();
+      const days = Math.max(1, Math.min(Number(params?.days) || 30, 365));
+      const usage = service.getNetworkUsage(days);
+      respond(
+        true,
+        usage
+          ? { available: true, ...usage }
+          : {
+              available: false,
+              reason:
+                "this management node does not hold the usage-collector key " +
+                "(keys/usage-collector.json)",
+            },
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
   "management.censusHistory": async ({ params, respond }) => {
     try {
       const service = await getManagementService();

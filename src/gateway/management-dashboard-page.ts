@@ -116,6 +116,14 @@ section.active { display: block; }
       <h3>Peer Count History (last 100 census points)</h3>
       <div class="chart-area" id="peer-chart"></div>
     </div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Network Token Usage By Model (last 30 days, anonymous totals)</h3>
+      <div id="usage-note" style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">—</div>
+      <table class="peer-table">
+        <thead><tr><th>Model</th><th>Calls</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total</th></tr></thead>
+        <tbody id="usage-table-body"><tr><td colspan="7" class="empty">No usage reports yet</td></tr></tbody>
+      </table>
+    </div>
     <div class="card">
       <h3>Telemetry By Type</h3>
       <div id="telemetry-breakdown" style="font-size:0.85rem;color:var(--muted)">—</div>
@@ -316,9 +324,40 @@ async function pollEconomics() {
   document.getElementById('econ-volume').textContent = econ.transactionVolume ? '$' + econ.transactionVolume.toFixed(2) : '$0.00';
 }
 
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+}
+
+function fmtTokens(n) {
+  n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(n);
+}
+
+async function pollUsage() {
+  const usage = await rpc('management.usage', { days: 30 });
+  if (!usage) return;
+  const note = document.getElementById('usage-note');
+  const tbody = document.getElementById('usage-table-body');
+  if (!usage.available) {
+    note.textContent = usage.reason || 'Usage totals unavailable on this node';
+    return;
+  }
+  note.textContent = usage.reportsReceived + ' reports received since ' + usage.sinceDay +
+    ' · self-reported by nodes, no per-node data is kept';
+  const models = usage.models ?? [];
+  tbody.innerHTML = models.map((m) =>
+    '<tr><td>' + esc(m.provider + '/' + m.model) + '</td><td>' + fmtTokens(m.calls) + '</td><td>' +
+    fmtTokens(m.input) + '</td><td>' + fmtTokens(m.output) + '</td><td>' + fmtTokens(m.cacheRead) +
+    '</td><td>' + fmtTokens(m.cacheWrite) + '</td><td><strong>' + fmtTokens(m.total) + '</strong></td></tr>'
+  ).join('') || '<tr><td colspan="7" class="empty">No usage reports yet</td></tr>';
+}
+
 async function poll() {
   try {
-    await Promise.all([pollCensus(), pollAnomalies(), pollPeers(), pollEconomics()]);
+    await Promise.all([pollCensus(), pollAnomalies(), pollPeers(), pollEconomics(), pollUsage()]);
   } catch(e) { console.debug('poll error', e); }
 }
 

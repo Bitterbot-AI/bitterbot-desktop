@@ -312,6 +312,7 @@ const BASE_METHODS = [
   "management.health",
   "management.economics",
   "management.censusHistory",
+  "management.usage",
   "management.propagateBan",
   // Wallet
   "wallet.getAddress",
