@@ -117,11 +117,7 @@ describe("runCanonicalPromotion", () => {
   });
 
   it("advances the cursor so re-runs never re-scan (idempotent drain)", async () => {
-    let calls = 0;
-    const llmCall = async () => {
-      calls += 1;
-      return `{"canonical":[]}`;
-    };
+    const llmCall = async () => `{"canonical":[]}`;
     const first = await runCanonicalPromotion({
       db,
       store,
