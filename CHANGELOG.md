@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.15.0...v1.16.0) (2026-12-14)
+
+
+### Features
+
+* **network:** anonymous whole-network token totals per model for management nodes ([#435](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/435)) ([c3abe52](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/c3abe524ca975d4cda88b4e2e714a5fe94148ad4))
+
 ## [1.15.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.14.3...v1.15.0) (2026-11-27)
 
 
