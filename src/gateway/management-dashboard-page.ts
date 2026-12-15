@@ -70,6 +70,9 @@ section.active { display: block; }
 .empty { text-align: center; color: var(--muted); padding: 40px; font-size: 0.9rem; }
 .btn { padding: 6px 14px; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 0.8rem; }
 .btn:hover { border-color: var(--primary); background: var(--primary-dim); }
+.btn.active { border-color: var(--primary); color: var(--primary); }
+.share-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.share-fill { height: 100%; border-radius: 3px; background: var(--primary); }
 .btn.danger { border-color: var(--red); color: var(--red); }
 .btn.danger:hover { background: rgba(239,68,68,.15); }
 </style>
@@ -83,6 +86,7 @@ section.active { display: block; }
 
   <div class="tabs">
     <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="usage">Model Usage</button>
     <button class="tab" data-tab="peers">Peers</button>
     <button class="tab" data-tab="anomalies">Anomalies</button>
     <button class="tab" data-tab="economics">Economics</button>
@@ -111,22 +115,67 @@ section.active { display: block; }
         <div class="value" id="anomaly-count">—</div>
         <div class="sub" id="anomaly-severity"></div>
       </div>
+      <div class="card" style="cursor:pointer" id="usage-summary-card" title="Open Model Usage">
+        <h3>Network Tokens (30 days)</h3>
+        <div class="value" id="usage-summary-total">—</div>
+        <div class="sub" id="usage-summary-sub">see Model Usage</div>
+      </div>
     </div>
     <div class="card" style="margin-bottom:16px">
       <h3>Peer Count History (last 100 census points)</h3>
       <div class="chart-area" id="peer-chart"></div>
     </div>
-    <div class="card" style="margin-bottom:16px">
-      <h3>Network Token Usage By Model (last 30 days, anonymous totals)</h3>
-      <div id="usage-note" style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">—</div>
-      <table class="peer-table">
-        <thead><tr><th>Model</th><th>Calls</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total</th></tr></thead>
-        <tbody id="usage-table-body"><tr><td colspan="7" class="empty">No usage reports yet</td></tr></tbody>
-      </table>
-    </div>
     <div class="card">
       <h3>Telemetry By Type</h3>
       <div id="telemetry-breakdown" style="font-size:0.85rem;color:var(--muted)">—</div>
+    </div>
+  </section>
+
+  <!-- MODEL USAGE TAB -->
+  <section id="tab-usage">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px;flex-wrap:wrap">
+      <div id="usage-note" style="font-size:0.8rem;color:var(--muted)">Loading...</div>
+      <div id="usage-range">
+        <button class="btn" data-days="7">7 days</button>
+        <button class="btn active" data-days="30">30 days</button>
+        <button class="btn" data-days="90">90 days</button>
+        <button class="btn" data-days="365">1 year</button>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>Total Tokens</h3>
+        <div class="value" id="usage-total">—</div>
+        <div class="sub" id="usage-total-sub">whole network</div>
+      </div>
+      <div class="card">
+        <h3>Model Calls</h3>
+        <div class="value" id="usage-calls">—</div>
+        <div class="sub">whole network</div>
+      </div>
+      <div class="card">
+        <h3>Models In Use</h3>
+        <div class="value" id="usage-model-count">—</div>
+        <div class="sub" id="usage-top-model"></div>
+      </div>
+      <div class="card">
+        <h3>Reports Received</h3>
+        <div class="value" id="usage-reports">—</div>
+        <div class="sub">a coverage signal, not a node count</div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Tokens Per Day</h3>
+      <div class="chart-area" id="usage-chart"></div>
+      <div class="sub" id="usage-chart-range"></div>
+    </div>
+    <div class="card">
+      <h3>Usage By Model</h3>
+      <table class="peer-table">
+        <thead><tr><th>Model</th><th style="width:22%">Share</th><th>Calls</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total</th></tr></thead>
+        <tbody id="usage-table-body"><tr><td colspan="8" class="empty">No usage reports yet</td></tr></tbody>
+      </table>
+      <div class="sub" style="margin-top:10px">Anonymous whole-network totals, self-reported by nodes. No per-node data is kept. Models without a public price appear as local/other or other/other.</div>
     </div>
   </section>
 
@@ -336,24 +385,84 @@ function fmtTokens(n) {
   return String(n);
 }
 
-async function pollUsage() {
-  const usage = await rpc('management.usage', { days: 30 });
-  if (!usage) return;
+let usageDays = 30;
+
+function renderUsage(usage) {
   const note = document.getElementById('usage-note');
   const tbody = document.getElementById('usage-table-body');
+  const empty = '<tr><td colspan="8" class="empty">No usage reports yet. Nodes report every six hours once they run 1.16.0 or later.</td></tr>';
   if (!usage.available) {
-    note.textContent = usage.reason || 'Usage totals unavailable on this node';
+    note.textContent = usage.reason || 'Usage totals are unavailable on this node';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty">' + esc(note.textContent) + '</td></tr>';
     return;
   }
-  note.textContent = usage.reportsReceived + ' reports received since ' + usage.sinceDay +
-    ' · self-reported by nodes, no per-node data is kept';
   const models = usage.models ?? [];
-  tbody.innerHTML = models.map((m) =>
-    '<tr><td>' + esc(m.provider + '/' + m.model) + '</td><td>' + fmtTokens(m.calls) + '</td><td>' +
-    fmtTokens(m.input) + '</td><td>' + fmtTokens(m.output) + '</td><td>' + fmtTokens(m.cacheRead) +
-    '</td><td>' + fmtTokens(m.cacheWrite) + '</td><td><strong>' + fmtTokens(m.total) + '</strong></td></tr>'
-  ).join('') || '<tr><td colspan="7" class="empty">No usage reports yet</td></tr>';
+  const daily = usage.daily ?? [];
+  const total = models.reduce((n, m) => n + (Number(m.total) || 0), 0);
+  const calls = models.reduce((n, m) => n + (Number(m.calls) || 0), 0);
+  note.textContent = 'Since ' + usage.sinceDay + ' · updates as reports arrive';
+  document.getElementById('usage-total').textContent = fmtTokens(total);
+  document.getElementById('usage-calls').textContent = fmtTokens(calls);
+  document.getElementById('usage-model-count').textContent = models.length;
+  document.getElementById('usage-top-model').textContent =
+    models.length ? 'top: ' + models[0].provider + '/' + models[0].model : 'none yet';
+  document.getElementById('usage-reports').textContent = usage.reportsReceived ?? 0;
+
+  const chart = document.getElementById('usage-chart');
+  if (daily.length > 0) {
+    const max = Math.max(...daily.map((d) => Number(d.total) || 0), 1);
+    chart.innerHTML = daily.map((d) =>
+      '<div class="chart-bar" style="height:' + Math.max(2, ((Number(d.total) || 0) / max) * 100) +
+      '%" title="' + esc(d.day) + ': ' + fmtTokens(d.total) + ' tokens, ' + fmtTokens(d.calls) + ' calls"></div>'
+    ).join('');
+    document.getElementById('usage-chart-range').textContent =
+      daily[0].day + ' to ' + daily[daily.length - 1].day + ' · peak ' + fmtTokens(max) + ' tokens/day';
+  } else {
+    chart.innerHTML = '<div class="empty" style="flex:1;padding:30px">No daily data yet</div>';
+    document.getElementById('usage-chart-range').textContent = '';
+  }
+
+  tbody.innerHTML = models.map((m) => {
+    const share = total > 0 ? ((Number(m.total) || 0) / total) * 100 : 0;
+    return '<tr><td>' + esc(m.provider + '/' + m.model) + '</td>' +
+      '<td><div style="display:flex;align-items:center;gap:8px"><div class="share-bar" style="flex:1"><div class="share-fill" style="width:' + share.toFixed(1) + '%"></div></div>' +
+      '<span style="min-width:44px;text-align:right">' + share.toFixed(1) + '%</span></div></td>' +
+      '<td>' + fmtTokens(m.calls) + '</td><td>' + fmtTokens(m.input) + '</td><td>' + fmtTokens(m.output) +
+      '</td><td>' + fmtTokens(m.cacheRead) + '</td><td>' + fmtTokens(m.cacheWrite) +
+      '</td><td><strong>' + fmtTokens(m.total) + '</strong></td></tr>';
+  }).join('') || empty;
 }
+
+async function pollUsage() {
+  const usage = await rpc('management.usage', { days: usageDays });
+  if (!usage) return;
+  renderUsage(usage);
+  // Overview headline always shows the 30-day figure.
+  const summary = usageDays === 30 ? usage : await rpc('management.usage', { days: 30 });
+  if (!summary) return;
+  const totalEl = document.getElementById('usage-summary-total');
+  const subEl = document.getElementById('usage-summary-sub');
+  if (!summary.available) {
+    totalEl.textContent = '—';
+    subEl.textContent = 'collector key not on this node';
+    return;
+  }
+  const models = summary.models ?? [];
+  totalEl.textContent = fmtTokens(models.reduce((n, m) => n + (Number(m.total) || 0), 0));
+  subEl.textContent = models.length + ' models · ' + (summary.reportsReceived ?? 0) + ' reports';
+}
+
+document.getElementById('usage-summary-card').addEventListener('click', () => {
+  document.querySelector('.tab[data-tab="usage"]').click();
+});
+
+document.querySelectorAll('#usage-range .btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    usageDays = Number(btn.dataset.days) || 30;
+    document.querySelectorAll('#usage-range .btn').forEach((b) => b.classList.toggle('active', b === btn));
+    pollUsage();
+  });
+});
 
 async function poll() {
   try {
