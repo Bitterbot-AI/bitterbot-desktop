@@ -128,7 +128,7 @@ Rotation is a coordinated operation — peers that haven't received the updated 
 ## Network usage totals
 
 A management gateway that holds the usage-collector key can see anonymous whole-network token
-totals per model (`management.usage`, and a card on the `/management` dashboard). See
+totals per model (`management.usage`, and the **Model Usage** tab of the `/management` dashboard). See
 [Anonymous usage totals](/network/usage-reporting) for the key setup and what is collected.
 
 ## Security Notes

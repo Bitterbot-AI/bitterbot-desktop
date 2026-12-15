@@ -92,6 +92,8 @@ Totals are available from:
 
 - the `management.usage` gateway method (`{ days }`, default 30, max 365), which needs the
   operator read scope and fails on non-management nodes
-- the **Network Token Usage By Model** card on the management dashboard at `/management`
+- the **Model Usage** tab of the management dashboard (`/management`, also shown under
+  **Management** in the Control UI): headline totals, tokens per day, and a per-model table
+  with each model's share, over 7 days to one year
 
 The relay droplets run the orchestrator only and do not decrypt or store reports.
