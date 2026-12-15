@@ -137,6 +137,52 @@ describe("usdToRaw", () => {
     expect(usdToRaw(0.05, RAW_PER_USD)).toBe(5_000_000_000_000_000_000_000_000_000n);
     expect(usdToRaw(0.000001, "3")).toBe(1n);
   });
+
+  // 1 USD = 1 XNO = 10^30 raw.
+  const ONE_XNO = "1000000000000000000000000000000";
+
+  it("keeps price digits below a micro-dollar", () => {
+    expect(usdToRaw(0.0000014, ONE_XNO)).toBe(1_400_000_000_000_000_000_000_000n);
+    expect(usdToRaw(0.0000004, ONE_XNO)).toBe(400_000_000_000_000_000_000_000n);
+    expect(usdToRaw(1.5e-7, ONE_XNO)).toBe(150_000_000_000_000_000_000_000n);
+  });
+
+  it("rounds a fraction of a raw up, never down to zero", () => {
+    expect(usdToRaw(0.0000001, "3")).toBe(1n);
+    expect(usdToRaw(0.0000014, "1")).toBe(1n);
+  });
+
+  it("does not add a raw unit for float noise in the price", () => {
+    // 0.07 * 1e6 === 70000.00000000001 and 0.29 * 1e6 === 289999.99999999994 as floats.
+    expect(usdToRaw(0.07, "1000000")).toBe(70_000n);
+    expect(usdToRaw(0.29, "1000000")).toBe(290_000n);
+    expect(usdToRaw(12, "5")).toBe(60n);
+    expect(usdToRaw(0, ONE_XNO)).toBe(0n);
+    expect(usdToRaw(1e21, "1")).toBe(1_000_000_000_000_000_000_000n);
+  });
+
+  it("refuses a negative or non-finite price", () => {
+    expect(() => usdToRaw(-0.05, ONE_XNO)).toThrow(RangeError);
+    expect(() => usdToRaw(Number.NaN, ONE_XNO)).toThrow(RangeError);
+    expect(() => usdToRaw(Number.POSITIVE_INFINITY, ONE_XNO)).toThrow(RangeError);
+  });
+});
+
+describe("verifyNanoPayment with a sub-micro-dollar price", () => {
+  it("refuses a block that pays only the whole micro-dollars of the price", async () => {
+    // $0.0000014 at 1 USD = 10^29 raw is 1.4e23 raw; 1e23 is short by 0.0000004 USD.
+    const short = "100000000000000000000000";
+    mockRpc(blockInfo({ amount: short }));
+    const r = await verifyNanoPayment({
+      paymentToken: makeToken({ amountRaw: short }),
+      expectedRecipient: payee.account,
+      minimumUsd: 0.0000014,
+      rawPerUsd: RAW_PER_USD,
+      rpcUrl: RPC,
+    });
+    expect(r.valid).toBe(false);
+    expect(r.error).toMatch(/below required 140000000000000000000000/);
+  });
 });
 
 describe("verifyNanoPayment", () => {
