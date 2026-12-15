@@ -16,6 +16,8 @@ export type MeshBatch = {
   id: string;
   intent: string;
   createdAt: number;
+  /** Set once, when the batch first reaches a terminal status. */
+  finishedAt?: number;
   status: "running" | "succeeded" | "failed" | "cancelling" | "cancelled";
   mode: "private" | "collective";
   scope: string;
@@ -40,6 +42,7 @@ export type MeshBatch = {
     cancelledRemoteStatus?: "cancelled" | "succeeded" | "failed";
   }>;
 };
+const TERMINAL_BATCH_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled"]);
 export class ComputeMeshStore {
   readonly db: DatabaseSync;
   constructor(file: string) {
@@ -111,6 +114,9 @@ export class ComputeMeshStore {
       });
   }
   saveBatch(batch: MeshBatch): void {
+    // Stamp the end time here so every terminal transition gets one, exactly once.
+    if (batch.finishedAt === undefined && TERMINAL_BATCH_STATUSES.has(batch.status))
+      batch.finishedAt = Date.now();
     this.db
       .prepare(
         "INSERT INTO mesh_batches VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
