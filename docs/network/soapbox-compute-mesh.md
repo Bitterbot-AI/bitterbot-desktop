@@ -5,6 +5,11 @@ operator to grant a peer access to an existing private pool or collective projec
 Compute screen and P2P dashboard show the same discovered capacity, batch progress and
 local activity history.
 
+Each batch under **Batch activity** on the Compute screen shows when it was submitted,
+when it completed, failed or was cancelled, and how long it took. A running batch shows
+its elapsed time instead. Times are in the browser's local time zone. Batches that
+finished before this was recorded show only the submitted time.
+
 ## Sidecar compatibility
 
 Compute discovery and signing require orchestrator **0.2.4** or newer. The normal

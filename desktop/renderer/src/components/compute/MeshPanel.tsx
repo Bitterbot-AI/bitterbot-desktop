@@ -5,6 +5,28 @@ import { useGatewayStore } from "../../stores/gateway-store";
 type Snapshot = ComputeMeshSnapshot;
 const field = "rounded-md border border-border bg-background px-3 py-2 text-sm";
 const button = "rounded-md border border-border px-3 py-2 text-sm disabled:opacity-40";
+const stampFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+const validTime = (at: unknown): at is number =>
+  typeof at === "number" && Number.isFinite(at) && at > 0;
+export function formatStamp(at: number): string {
+  return stampFormat.format(new Date(at));
+}
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}m ${total % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+function Stamp({ at }: { at: number }) {
+  return <time dateTime={new Date(at).toISOString()}>{formatStamp(at)}</time>;
+}
 export function MeshPanel() {
   const request = useGatewayStore((s) => s.request);
   const connected = useGatewayStore((s) => s.status) === "connected";
@@ -381,6 +403,29 @@ export function MeshPanel() {
               <p>
                 {b.kind} · {b.items} inputs · {b.status}
               </p>
+              {validTime(b.createdAt) && (
+                <p className="text-xs text-muted-foreground">
+                  Submitted <Stamp at={b.createdAt} />
+                  {validTime(b.finishedAt) ? (
+                    <>
+                      {" · "}
+                      {b.status === "succeeded"
+                        ? "Completed"
+                        : b.status === "cancelled"
+                          ? "Cancelled"
+                          : "Failed"}{" "}
+                      <Stamp at={b.finishedAt} />
+                      {" · took "}
+                      {formatDuration(b.finishedAt - b.createdAt)}
+                    </>
+                  ) : b.status === "running" || b.status === "cancelling" ? (
+                    <>
+                      {" · running for "}
+                      {formatDuration(Date.now() - b.createdAt)}
+                    </>
+                  ) : null}
+                </p>
+              )}
               <progress
                 aria-label={`Progress ${b.id}`}
                 max={b.shards.length}
@@ -445,7 +490,7 @@ export function MeshPanel() {
           <ul className="text-xs space-y-2 mt-2">
             {data.activity.slice(0, 12).map((a, i) => (
               <li key={`${a.at}-${i}`} className="break-all">
-                {new Date(a.at).toLocaleTimeString()} · {a.kind.replaceAll("_", " ")}
+                <Stamp at={a.at} /> · {a.kind.replaceAll("_", " ")}
                 {a.items ? ` · ${a.items} items` : ""}
                 {a.peer ? ` · ${a.peer}` : ""}
               </li>
