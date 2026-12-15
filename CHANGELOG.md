@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.17.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.16.0...v1.17.0) (2026-12-15)
+
+
+### Features
+
+* **management:** Model Usage tab on the management dashboard ([#439](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/439)) ([893f061](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/893f0615268dc7618cbd0697d03211c7440666df))
+
+
+### Bug Fixes
+
+* **a2a:** keep sub-micro-dollar digits when pricing Nano payments ([#420](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/420)) ([dafef7b](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/dafef7bac231f3d667523bc7ff030c01e4c590ea))
+
 ## [1.16.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.15.0...v1.16.0) (2026-12-14)
 
 
