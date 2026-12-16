@@ -121,6 +121,62 @@ describe("runHygiene canonical staleness", () => {
     expect(fact.last_staleness_ask_at).toBe(NOW);
   });
 
+  it("leads the question with the fact key so a yes can be recorded against it", async () => {
+    insertFact("cf1", NOW - 100 * DAY);
+    await runHygiene({ db, ops: opsWith(), cycleId: "c1", now: NOW });
+    const q = db.prepare(`SELECT finding FROM research_findings`).get() as { finding: string };
+    expect(q.finding).toBe("[key-cf1] Still true: Statement for cf1?");
+  });
+
+  it("never asks about, and never unconfirms, a durable fact", async () => {
+    insertFact("name", NOW - 400 * DAY, 3);
+    insertFact("spouse", NOW - 300 * DAY);
+    db.prepare(`UPDATE canonical_facts SET key = 'identity.user.name' WHERE id = 'name'`).run();
+    db.prepare(
+      `UPDATE canonical_facts SET key = 'relationship.spouse.name' WHERE id = 'spouse'`,
+    ).run();
+    // Older durable facts must not use up the per-cycle ask budget.
+    insertFact("a", NOW - 120 * DAY);
+    insertFact("b", NOW - 110 * DAY);
+    const result = await runHygiene({ db, ops: opsWith(), cycleId: "c1", now: NOW });
+    expect(result.staleAsks).toBe(2);
+    expect(result.factsMarkedUnconfirmed).toBe(0);
+    const asked = (
+      db.prepare(`SELECT target_id FROM research_findings ORDER BY target_id`).all() as Array<{
+        target_id: string;
+      }>
+    ).map((r) => r.target_id);
+    expect(asked).toEqual(["canonical:a", "canonical:b"]);
+    const durable = db
+      .prepare(
+        `SELECT status, staleness_asked_count c, last_staleness_ask_at a
+           FROM canonical_facts WHERE id IN ('name','spouse') ORDER BY id`,
+      )
+      .all() as Array<{ status: string; c: number; a: number | null }>;
+    expect(durable).toEqual([
+      { status: "active", c: 3, a: null },
+      { status: "active", c: 0, a: null },
+    ]);
+  });
+
+  it("restores a durable fact an earlier version marked unconfirmed", async () => {
+    insertFact("name", NOW - 400 * DAY, 3);
+    insertFact("other", NOW - 400 * DAY, 3);
+    db.prepare(
+      `UPDATE canonical_facts SET key = 'identity.user.name', status = 'unconfirmed' WHERE id = 'name'`,
+    ).run();
+    db.prepare(`UPDATE canonical_facts SET status = 'unconfirmed' WHERE id = 'other'`).run();
+    const result = await runHygiene({ db, ops: opsWith(), cycleId: "c1", now: NOW });
+    expect(result.durableFactsRestored).toBe(1);
+    const rows = db
+      .prepare(`SELECT id, status, staleness_asked_count c FROM canonical_facts ORDER BY id`)
+      .all() as Array<{ id: string; status: string; c: number }>;
+    expect(rows).toEqual([
+      { id: "name", status: "active", c: 0 },
+      { id: "other", status: "unconfirmed", c: 3 },
+    ]);
+  });
+
   it("never re-asks within the re-ask window", async () => {
     insertFact("cf1", NOW - 100 * DAY);
     db.prepare(`UPDATE canonical_facts SET last_staleness_ask_at = ? WHERE id='cf1'`).run(

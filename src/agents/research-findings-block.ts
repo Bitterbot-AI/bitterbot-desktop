@@ -115,7 +115,9 @@ export async function resolveResearchFindingsBlock(params: {
     if (findings.length === 0 && !brief) {
       return undefined;
     }
-    const lines = findings.map(
+    const researched = findings.filter((f) => !f.memoryCheck);
+    const checks = findings.filter((f) => f.memoryCheck);
+    const lines = researched.map(
       (f) => `- ${f.finding}${f.sourceUrl ? ` (source: ${f.sourceUrl})` : ""}`,
     );
     const briefLines = brief
@@ -127,8 +129,26 @@ export async function resolveResearchFindingsBlock(params: {
           "If relevant, offer this naturally; if not, ignore it silently.",
         ]
       : [];
+    // The memory system's own age check on stored facts. It is labelled as
+    // what it is: presented as research, the agent voiced it as its own idea
+    // and could not say where it came from when the owner asked.
+    const checkLines =
+      checks.length > 0
+        ? [
+            ...(researched.length > 0 || brief ? [""] : []),
+            "## Memory check (automatic, from the memory system)",
+            "The memory system flagged the stored facts below because nothing has",
+            "confirmed them in over 90 days. This is a routine age check, not research",
+            "and not a sign they are wrong. If it fits the conversation, ask the owner",
+            "about them in one short sentence and say it is a routine memory check;",
+            "otherwise skip it. If the owner asks why, say the memory system flagged",
+            "them by age. When the owner confirms a fact, call memory_pin with that",
+            "same [key] and value so the confirmation is recorded.",
+            ...checks.map((f) => `- ${f.finding}`),
+          ]
+        : [];
     const findingLines =
-      findings.length > 0
+      researched.length > 0
         ? [
             "## Research Findings",
             "While idle, background research looked into open curiosity gaps.",
@@ -137,7 +157,7 @@ export async function resolveResearchFindingsBlock(params: {
             ...lines,
           ]
         : [];
-    return [...findingLines, ...briefLines].join("\n");
+    return [...findingLines, ...briefLines, ...checkLines].join("\n");
   } catch (err) {
     log.debug(`research findings block unavailable: ${String(err)}`);
     return undefined;
