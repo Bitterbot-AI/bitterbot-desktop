@@ -29,13 +29,14 @@
 
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { detectAgentSummon, queueAgentDraft } from "../../circles/agent-drafts.js";
 import { loadOrCreateBoxKeys, type BoxKeyPair } from "../../circles/box-crypto.js";
+import { rosterChanged, acceptUpdates } from "../../circles/delivery.js";
 import {
   MAILBOX_MAX_AGE_SECONDS,
   validateCircleEnvelope,
   type CircleEnvelope,
 } from "../../circles/envelope.js";
+import { parseHistoryHeads, readHistoryPage, type HistoryPage } from "../../circles/history.js";
 import { redeemInvite } from "../../circles/invites.js";
 import { ingestSenderKeyBody } from "../../circles/sender-keys.js";
 import { canonicalJson, type JsonValue } from "../../commerce/sku.js";
@@ -316,7 +317,7 @@ export function handleCircleJoin(
   // unknown circle is refused with no write.
   const store = new CirclesStore(db);
   const circle = store.getCircle(env.circle_id);
-  if (!circle || circle.status !== "active") {
+  if (!circle || circle.status !== "active" || circle.kind === "practice") {
     return err(A2aErrorCodes.UNAUTHORIZED, "not authorized");
   }
   if (rateLimited(db, env.author_pubkey, "join", now)) {
@@ -383,6 +384,7 @@ export function handleCircleJoin(
     `circle/join: ${env.author_pubkey.slice(0, 24)}… ${outcome.rejoin ? "re-paired" : "joined"} circle ${env.circle_id}`,
   );
   const updated = store.getCircle(env.circle_id);
+  rosterChanged(db, env.circle_id);
   return {
     ok: true,
     result: {
@@ -467,6 +469,8 @@ export function handleCirclePresence(
   const auth = authorizeCircleEnvelope(db, params.envelope, KNOWN_SCOPES.presenceShare, {
     now,
     rateClass: "presence",
+    expectedType: "presence",
+    maxSkewSeconds: MAILBOX_MAX_AGE_SECONDS,
   });
   if (!auth.ok) {
     return { ok: false, error: auth.error };
@@ -493,6 +497,12 @@ export function handleCirclePresence(
       WHERE circle_id = ? AND member_pubkey = ?`,
   ).run(presenceTs, auth.envelope.circle_id, auth.envelope.author_pubkey);
   const body = auth.envelope.body as Record<string, unknown>;
+  if (body.receipt || body.additions) {
+    acceptUpdates(db, auth.envelope, now);
+    return { ok: true, result: { seenAt: now } };
+  }
+  if (!validateCircleEnvelope(auth.envelope, { now: Math.floor(now / 1000) }).ok)
+    return err(A2aErrorCodes.UNAUTHORIZED, "expired presence");
   const a2aUrl =
     typeof body.a2a_url === "string" && /^https?:\/\//.test(body.a2a_url) ? body.a2a_url : null;
   const boxPubkey =
@@ -590,36 +600,14 @@ function storeInboundMessage(
   // `system` so the UI renders it as a labeled system line instead of plain
   // chat. Sender-asserted like any message — it is a CLAIM attributed to its
   // author, and this node changes nothing about its own roster; the marker
-  // only affects presentation and suppresses the @agent summon path below.
+  // only affects presentation. No message triggers assistant work.
   const systemNotice =
     kind === "message" &&
     body.system === "member_removed" &&
     typeof body.removed_pubkey === "string" &&
     /^ed25519:[0-9a-f]{64}$/.test(body.removed_pubkey);
   const { content, severity } = sanitizeInboundCircleText(rawText, env.author_pubkey);
-  // Phase B: a peer summoning @agent queues a LOCAL draft for OUR human. The
-  // raw text is examined only for the summon token; generation is deferred to
-  // the scheduler sweep (quarantined path), rate-bucketed at queue time, and
-  // refused for messages that failed the security scan. The summoner gets no
-  // signal either way.
-  // Review #3 (defense-in-depth on the forbidden loop): a message the SENDER
-  // marked agent-written never summons this node's agent — agents must not
-  // summon agents, even via a human-approved publish that slipped an @agent
-  // through. Spoofing the flag only reduces the sender's own capability.
-  if (
-    kind === "message" &&
-    !systemNotice &&
-    severity !== "critical" &&
-    body.agent_authored !== true &&
-    detectAgentSummon(rawText)
-  ) {
-    queueAgentDraft(db, {
-      circleId: env.circle_id,
-      summonEnvelopeId: env.id,
-      summonAuthorPubkey: env.author_pubkey,
-      now,
-    });
-  }
+  // Message content is never an instruction to start a model on this device.
   const messageId = crypto.randomUUID();
   // Mockup pin 2: the sender labels agent-written text so it renders as
   // "<name>'s agent" here too. Peer-controlled, but only in the SAFE
@@ -744,8 +732,10 @@ export function handleCircleAnswer(
 /** Envelope-id replay guard for mailbox-replayable verbs. */
 function dedupeEnvelope(db: DatabaseSync, env: CircleEnvelope): boolean {
   const hit = db
-    .prepare(`SELECT 1 FROM circle_messages WHERE envelope_id = ? LIMIT 1`)
-    .get(env.id) as unknown;
+    .prepare(
+      `SELECT 1 FROM circle_messages WHERE envelope_id = ? AND circle_id = ? AND author_pubkey = ? LIMIT 1`,
+    )
+    .get(env.id, env.circle_id, env.author_pubkey) as unknown;
   return hit !== undefined && hit !== null;
 }
 
@@ -806,6 +796,7 @@ export function handleCircleEventAppend(
     now,
     rateClass: "event",
     maxSkewSeconds: MAILBOX_MAX_AGE_SECONDS,
+    expectedType: "event",
   });
   if (!auth.ok) {
     return { ok: false, error: auth.error };
@@ -965,14 +956,22 @@ export function handleCircleEventsSince(
   params: { envelope?: unknown },
   db: DatabaseSync,
   now: number = Date.now(),
-): CircleOutcome<{ events: CircleEventRecord[]; truncated: boolean }> {
+): CircleOutcome<{ events: CircleEventRecord[]; truncated: boolean } | HistoryPage> {
   const auth = authorizeCircleEnvelope(db, params.envelope, KNOWN_SCOPES.ledgerRead, { now });
   if (!auth.ok) {
     return { ok: false, error: auth.error };
   }
   const body = auth.envelope.body as Record<string, unknown>;
+  if (body.heads !== undefined) {
+    const heads = parseHistoryHeads(body.heads);
+    if (!heads) return err(A2aErrorCodes.INVALID_PARAMS, "invalid history heads");
+    return { ok: true, result: readHistoryPage(db, auth.envelope.circle_id, heads) };
+  }
   const sinceReceivedAt = typeof body.since === "number" ? body.since : 0;
-  const limit = Math.min(typeof body.limit === "number" ? body.limit : 200, 500);
+  const limit =
+    typeof body.limit === "number" && Number.isSafeInteger(body.limit)
+      ? Math.max(1, Math.min(body.limit, 500))
+      : 200;
   const rows = db
     .prepare(
       `SELECT event_id, circle_id, author_pubkey, seq, prev_hash, event_type, body_json,

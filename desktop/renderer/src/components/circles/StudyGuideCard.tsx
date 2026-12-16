@@ -80,8 +80,12 @@ export function StudyGuideCard({
   const agentDrafts = useCirclesStore((s) => s.draftsByCircle[circle.circleId]);
   const sections = parseSections(card.text);
   const [editingSlot, setEditingSlot] = useState<string | null>(null);
-  const [askedSlots, setAskedSlots] = useState<Record<string, boolean>>({});
-  const [askedStudy, setAskedStudy] = useState(false);
+  const jobs = useCirclesStore((s) => s.assistantByCircle[circle.circleId]?.jobs);
+  const active = (jobs ?? []).filter(
+    (j) => j.cardId === card.cardId && (j.status === "queued" || j.status === "drafting"),
+  );
+  const askedSlots = new Set(active.filter((j) => j.kind === "slice").map((j) => j.slot));
+  const askedStudy = active.some((j) => j.kind === "study");
   // Phase 4b: MY mastery per section, for due badges + the study lens.
   useEffect(() => {
     void loadStudyState(circle.circleId, card.cardId);
@@ -147,7 +151,6 @@ export function StudyGuideCard({
             <button
               type="button"
               onClick={() => {
-                setAskedStudy(true);
                 void requestStudyDraft(circle.circleId, card.cardId);
               }}
               disabled={askedStudy}
@@ -217,15 +220,14 @@ export function StudyGuideCard({
                       <button
                         type="button"
                         onClick={() => {
-                          setAskedSlots((prev) => ({ ...prev, [slot]: true }));
                           void requestSliceDraft(circle.circleId, card.cardId, slot);
                         }}
-                        disabled={askedSlots[slot]}
+                        disabled={askedSlots.has(slot)}
                         title="Your agent drafts this section privately; you review and publish"
                         className="text-xs font-medium text-circle-agent flex items-center gap-1 shrink-0 disabled:opacity-50"
                       >
                         <Sparkles className="w-3 h-3" />
-                        {askedSlots[slot] ? "Drafting…" : "Ask my agent"}
+                        {askedSlots.has(slot) ? "Drafting…" : "Ask my agent"}
                       </button>
                     )}
                     <button

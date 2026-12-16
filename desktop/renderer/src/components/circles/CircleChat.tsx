@@ -1,5 +1,5 @@
-import { Bell, Pin, Reply, Send, Sparkles, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Pin, Reply, Send, Sparkles, X, Search, BellOff, Bell } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
 import { unwrapForDisplay } from "../../lib/external-content-display";
 import { cn } from "../../lib/utils";
 import {
@@ -8,23 +8,20 @@ import {
   type Circle,
   type CircleMessage,
 } from "../../stores/circles-store";
-import { AgentDraftCard } from "./AgentDraftCard";
-import { CanvasLiveStrip } from "./CanvasActivity";
 import { circleIdentity } from "./circle-identity";
 import { CircleMessageList } from "./CircleMessageList";
-import { DraftingBanner } from "./DraftingBanner";
 import { FrozenCircleBanner } from "./FrozenCircleBanner";
 import { InviteTrustPrompt, type InvitePreview } from "./InviteTrustPrompt";
-import { PendingOutboundCard } from "./PendingOutboundCard";
+import { PrivateAssistant } from "./PrivateAssistant";
 import { SkillCatalog } from "./SkillCatalog";
+import { useHistorySearch } from "./useHistorySearch";
+import { DueTasks } from "./WorkCards";
 
 // PLAN-36 Phase A: the center chat pane — header, conversation stream, composer.
 // A3 adds reply-to (a compact quote banner + the parent's envelope id on send).
-// Phase B: @agent in a message summons the reader's OWN agent, whose draft
-// appears above the composer as a private consent card (AgentDraftCard).
-
 interface Props {
   circle: Circle;
+  visible?: boolean;
   selfPubkey: string | undefined;
 }
 
@@ -40,7 +37,23 @@ function replyLabel(
   return m.agentAuthored ? (isSelf ? "Your agent" : `${owner}'s agent`) : owner;
 }
 
-export function CircleChat({ circle, selfPubkey }: Props) {
+function mergeThread(root: string, history: CircleMessage[], recent: CircleMessage[]) {
+  const all = new Map([...history, ...recent].map((m) => [m.messageId, m]));
+  const ids = new Set([
+    root,
+    ...history.map((m) => m.envelopeId).filter((id): id is string => !!id),
+  ]);
+  return [...all.values()]
+    .sort((a, b) => a.createdAt - b.createdAt || a.messageId.localeCompare(b.messageId))
+    .filter((m) => {
+      if (!m.envelopeId || (!ids.has(m.envelopeId) && !(m.replyTo && ids.has(m.replyTo))))
+        return false;
+      ids.add(m.envelopeId);
+      return true;
+    });
+}
+export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) {
+  const section = useRef<HTMLElement>(null);
   const messages = useCirclesStore((s) => s.messagesByCircle[circle.circleId]);
   const annotations = useCirclesStore((s) => s.annotationsByCircle[circle.circleId]);
   const readFrontier = useCirclesStore((s) => s.readFrontierByCircle[circle.circleId]);
@@ -54,11 +67,69 @@ export function CircleChat({ circle, selfPubkey }: Props) {
   const removeMember = useCirclesStore((s) => s.removeMember);
   const deleteMessage = useCirclesStore((s) => s.deleteMessage);
   const putCard = useCirclesStore((s) => s.putCard);
-  const requestChatDraft = useCirclesStore((s) => s.requestChatDraft);
-  const setAgentDrafts = useCirclesStore((s) => s.setAgentDrafts);
-  const steerAgent = useCirclesStore((s) => s.steerAgent);
-  const setNotice = useCirclesStore((s) => s.setNotice);
-  const sandbox = useCirclesStore((s) => s.sandboxByCircle[circle.circleId]);
+  const assistantTarget = useCirclesStore((s) => s.assistantTarget);
+  const [assistant, setAssistant] = useState(false);
+  const [selection, setSelection] = useState<CircleMessage | null>(null);
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const markRead = useCirclesStore((s) => s.markRead);
+  const loadMessages = useCirclesStore((s) => s.loadMessages);
+  const waitingForReceipt = messages?.some(
+    (m) =>
+      m.deliveryStatus === "queued" ||
+      m.deliveryStatus === "pending" ||
+      m.recipients?.some((r) => r.state === "queued"),
+  );
+  useEffect(() => {
+    if (!waitingForReceipt) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && section.current?.getClientRects().length)
+        void loadMessages(circle.circleId);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [circle.circleId, waitingForReceipt, loadMessages]);
+  const followedKey = "circles.follow." + circle.circleId;
+  const [followed, setFollowed] = useState<string[]>(() =>
+    (localStorage.getItem(followedKey) ?? "").split(",").filter(Boolean),
+  );
+  const [promote, setPromote] = useState<{ title: string; text: string } | null>(null);
+  const history = useHistorySearch(circle.circleId, query, threadId);
+  const visible = history.rows;
+  const thread = threadId ? mergeThread(threadId, visible, messages ?? []) : undefined;
+  useEffect(() => {
+    if (assistantTarget?.circleId === circle.circleId) setAssistant(true);
+  }, [assistantTarget, circle.circleId]);
+  useEffect(() => {
+    const read = () => {
+      if (
+        (chatVisible || section.current?.getClientRects().length) &&
+        document.hasFocus() &&
+        document.visibilityState === "visible" &&
+        atBottom &&
+        !query &&
+        !threadId &&
+        messages?.length
+      )
+        markRead(circle.circleId);
+    };
+    read();
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [
+    chatVisible,
+    atBottom,
+    query,
+    threadId,
+    circle.circleId,
+    messages?.at(-1)?.messageId,
+    markRead,
+  ]);
   const joinInvite = useCirclesStore((s) => s.joinInvite);
   const inviteInfo = useCirclesStore((s) => s.inviteInfo);
   // Join-from-message consent: parse + signature-verify the code first so the
@@ -70,67 +141,30 @@ export function CircleChat({ circle, selfPubkey }: Props) {
     const info = await inviteInfo(code);
     if (info) setJoinPrompt({ code, ...info });
   };
-  const [draft, setDraft] = useState("");
+  const composer = useCirclesStore((s) => s.composerByCircle[circle.circleId]);
+  const draft = composer?.text ?? "";
+  const replyTo = composer?.reply ?? null;
+  const changeComposer = (patch: { text?: string; reply?: CircleMessage | null }) =>
+    useCirclesStore.setState((s) => ({
+      composerByCircle: {
+        ...s.composerByCircle,
+        [circle.circleId]: { ...(s.composerByCircle[circle.circleId] ?? { text: "" }), ...patch },
+      },
+    }));
+  const setReplyTo = (reply: CircleMessage | null) => changeComposer({ reply });
   const [sending, setSending] = useState(false);
-  const [replyTo, setReplyTo] = useState<CircleMessage | null>(null);
   const [showPins, setShowPins] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
-  const [trayOpen, setTrayOpen] = useState(false);
   // Phase D: message delete confirms IN-APP (native confirm() is gone) and
   // pins jump to their message (the whole point of a pin).
   const [confirmDelete, setConfirmDelete] = useState<{ m: CircleMessage; own: boolean } | null>(
     null,
   );
   const [focusEnvelopeId, setFocusEnvelopeId] = useState<string | null>(null);
-  // Summon-UX: when the human explicitly asked for a draft (typed @agent or
-  // tapped Ask my agent), the response must be LOUD, not quiet — show a
-  // drafting indicator and auto-open the tray when the draft lands.
-  // Attribution is a COUNTER (drafts carry no request ids): each arriving
-  // draft retires one outstanding summon, so a dismissed wait can no longer
-  // mis-clear a later summon's indicator (d638276 review #8).
-  const [awaitingCount, setAwaitingCount] = useState(0);
-  const [awaitingDraftSince, setAwaitingDraftSince] = useState<number | null>(null);
-  const chatDraftCount = (agentDrafts ?? []).filter((d) => !d.targetSlot).length;
-  const [seenDraftCount, setSeenDraftCount] = useState(chatDraftCount);
-
-  useEffect(() => {
-    const arrived = chatDraftCount - seenDraftCount;
-    if (arrived === 0) return;
-    setSeenDraftCount(chatDraftCount);
-    // Discards shrink the count; only growth retires outstanding summons.
-    if (arrived < 0 || awaitingCount === 0) return;
-    const remaining = Math.max(0, awaitingCount - arrived);
-    setAwaitingCount(remaining);
-    setTrayOpen(true);
-    setAwaitingDraftSince(remaining === 0 ? null : Date.now());
-  }, [chatDraftCount, seenDraftCount, awaitingCount]);
-
-  // Generation runs on a ~15s sweep + one LLM call; give up quietly after
-  // 2 minutes of silence rather than spinning forever (rate-limited / off).
-  useEffect(() => {
-    if (awaitingDraftSince === null) return;
-    const t = setTimeout(() => {
-      setAwaitingCount(0);
-      setAwaitingDraftSince(null);
-    }, 120_000);
-    return () => clearTimeout(t);
-  }, [awaitingDraftSince]);
-
-  const beginAwaitingDraft = () => {
-    setAwaitingCount((c) => c + 1);
-    setAwaitingDraftSince((s) => s ?? Date.now());
-  };
-
-  const askMyAgent = async () => {
-    if (awaitingDraftSince !== null) return;
-    const ok = await requestChatDraft(circle.circleId);
-    if (ok) beginAwaitingDraft();
-  };
-
-  const peerCount = circle.members.filter((m) => !m.isSelf).length;
-  // Mirror of the server's detectAgentSummon token (agent-drafts.ts).
-  const SUMMON_RE = /(^|[^\w@])@agents?\b/i;
-
+  const peerCount = circle.members.length;
+  const reviews =
+    (agentDrafts ?? []).filter((d) => !d.targetSlot || d.kind === "sandbox").length +
+    (pendingOutbound ?? []).length;
   // Phase D: toggle one emoji in MY reaction set on a message.
   const toggleReaction = (m: CircleMessage, emoji: string) => {
     if (!m.envelopeId) return;
@@ -158,38 +192,17 @@ export function CircleChat({ circle, selfPubkey }: Props) {
       }));
 
   const submit = async () => {
-    if (!draft.trim() || sending) return;
-    // /steer <text>: private guidance for YOUR OWN agent's canvas work.
-    // Intercepted client-side and routed to the steer RPC — it is never sent
-    // to the circle (decision 5: steering is private; and it is first-party
-    // text, so the §3.3 chat/canvas asymmetry is untouched).
-    const steerMatch = draft.trim().match(/^\/steer\s+([\s\S]+)/i);
-    if (steerMatch) {
-      setSending(true);
-      const ok = await steerAgent(circle.circleId, steerMatch[1].trim());
-      setSending(false);
-      if (ok) {
-        setDraft("");
-        setNotice("Guidance saved — your agent uses it on its next canvas turn. (Never posted.)");
-      }
-      return;
-    }
-    const summoned = SUMMON_RE.test(draft);
+    if (!draft.trim() || draft.length > 8000 || sending) return;
     setSending(true);
-    const ok = await send(circle.circleId, draft, replyTo?.envelopeId ?? undefined);
+    const ok = await send(circle.circleId, draft, replyTo?.envelopeId ?? threadId ?? undefined);
     setSending(false);
-    if (ok) {
-      setDraft("");
-      setReplyTo(null);
-      // A summon the human just sent must not vanish into silence — start
-      // the drafting indicator (their own agent queues at send time).
-      if (summoned) beginAwaitingDraft();
-    }
+    if (ok && useCirclesStore.getState().composerByCircle[circle.circleId] === composer)
+      changeComposer({ text: "", reply: null });
   };
 
   return (
-    <section className="flex-1 flex flex-col min-w-0">
-      <header className="flex items-center justify-between gap-3 px-4 py-3 border-b">
+    <section ref={section} className="flex-1 flex flex-col min-w-0 min-h-0">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b">
         <div className="flex items-center gap-2.5 min-w-0">
           {(() => {
             // Phase B: the same identity as the rail tile, so the pane and the
@@ -208,57 +221,115 @@ export function CircleChat({ circle, selfPubkey }: Props) {
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className="font-semibold text-base truncate">{circle.name}</span>
             <span className="text-xs text-muted-foreground">
-              {peerCount === 1 ? "1 friend" : `${peerCount} friends`}
+              {peerCount === 1 ? "Just you" : peerCount + " members"}
               {circle.status !== "active" && ` · ${circle.status}`}
             </span>
           </div>
         </div>
-        {(() => {
-          // Phase C: the posture chip is REAL — it reads your own roster row
-          // (the server computes it from the drafts switch + whether a draft
-          // model is actually wired) and clicking it flips the switch.
-          const posture = circle.members.find((m) => m.isSelf)?.agentPosture ?? null;
-          if (!posture) {
-            // Pre-posture gateway (no self-row agentPosture): keep the static
-            // consent indicator those builds always showed — losing the
-            // "agents are summon-only, drafts are private" statement entirely
-            // would be the real regression (d638276 review #9).
-            return (
-              <span
-                title="Agents in circles are summon-only by design; drafts stay private until you publish. Upgrade the gateway to control this from here."
-                className="text-2xs font-medium px-2 py-1 rounded-full border text-muted-foreground whitespace-nowrap"
-              >
-                Agents: summon-only
-              </span>
-            );
-          }
-          const on = posture !== "off";
-          return (
-            <button
-              type="button"
-              onClick={() => void setAgentDrafts(!on)}
-              title={
-                on
-                  ? "Your agent answers only when summoned (@agent or ✨), and drafts are private until you publish. Click to turn agent drafts off."
-                  : "Agent drafts are off — summons do nothing on this node. Click to enable summon-only drafting."
-              }
-              className={cn(
-                "text-2xs font-medium px-2 py-1 rounded-full border whitespace-nowrap hover:text-foreground",
-                on ? "text-circle-agent border-circle-agent/40" : "text-muted-foreground",
-              )}
-            >
-              Agents: {on ? posture : "off"}
-            </button>
-          );
-        })()}
-        <button
-          type="button"
-          className="text-xs rounded border px-2 py-1"
-          onClick={() => setShowSkills(true)}
-        >
-          Skills
-        </button>
+        <div className="flex gap-2 items-center text-xs">
+          <button
+            type="button"
+            aria-label="Search messages"
+            className="p-1.5"
+            onClick={() => {
+              setSearching(!searching);
+              setQuery("");
+              setThreadId(null);
+            }}
+          >
+            <Search className="h-4 w-4" />
+          </button>
+          <button
+            title={circle.muted ? "Unmute circle" : "Mute circle badges"}
+            aria-label={circle.muted ? "Unmute circle" : "Mute circle badges"}
+            onClick={() => useCirclesStore.getState().mute(circle.circleId, !circle.muted)}
+          >
+            {circle.muted ? <BellOff className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+          </button>
+          <button type="button" onClick={() => setShowSkills(true)}>
+            Skills
+          </button>
+          <button
+            className="rounded-md px-2 py-1.5 border text-circle-agent"
+            aria-expanded={assistant}
+            onClick={() => setAssistant(!assistant)}
+          >
+            Assistant{reviews ? " · " + reviews : ""}
+          </button>
+        </div>
       </header>
+      <DueTasks key={circle.circleId} circle={circle} />
+      {searching && (
+        <div className="px-3 py-2 border-b text-xs space-y-2">
+          <input
+            autoFocus
+            className="p-2 border rounded bg-background w-full"
+            placeholder="Search all messages in this circle…"
+            maxLength={200}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query.trim() && (
+            <span role="status">
+              {history.status || visible.length + (history.more ? "+" : "") + " results"}{" "}
+              {(history.more || history.status.startsWith("Search failed")) && (
+                <button className="underline" onClick={() => void history.load()}>
+                  {history.more ? "Earlier results" : "Retry"}
+                </button>
+              )}
+            </span>
+          )}
+          {followed.map((key) => (
+            <button
+              key={key}
+              className="block max-w-full truncate underline"
+              onClick={() => {
+                setThreadId(key);
+                setQuery("");
+                setSearching(false);
+              }}
+            >
+              Following ·{" "}
+              {
+                unwrapForDisplay(
+                  messages?.find((m) => m.envelopeId === key)?.content ?? "Earlier thread",
+                ).text
+              }
+            </button>
+          ))}
+        </div>
+      )}
+      {threadId && (
+        <div className="px-3 py-2 border-b flex gap-3 text-xs">
+          <strong>Thread · {thread?.length}</strong>
+          {history.status && <span role="status">{history.status}</span>}
+          {history.more && (
+            <button className="underline" onClick={() => void history.load()}>
+              Earlier replies
+            </button>
+          )}
+          <button
+            onClick={() => {
+              const next = followed.includes(threadId)
+                ? followed.filter((k) => k !== threadId)
+                : [...followed, threadId];
+              setFollowed(next);
+              localStorage.setItem(followedKey, next.join(","));
+            }}
+          >
+            {followed.includes(threadId) ? "Unfollow" : "Follow thread"}
+          </button>
+          <button
+            className="ml-auto"
+            onClick={() => {
+              setThreadId(null);
+              setReplyTo(null);
+            }}
+          >
+            Back to chat
+          </button>
+        </div>
+      )}
       {showSkills && (
         <SkillCatalog
           circleId={circle.circleId}
@@ -302,12 +373,29 @@ export function CircleChat({ circle, selfPubkey }: Props) {
       )}
 
       <CircleMessageList
-        messages={messages}
+        messages={thread ?? (query.trim() ? visible : messages)}
+        onAtBottom={setAtBottom}
+        onThread={(m) => {
+          setThreadId(m.replyTo ?? m.envelopeId ?? null);
+          setQuery("");
+          setSearching(false);
+          setReplyTo(null);
+        }}
+        onAsk={(m) => {
+          setSelection(m);
+          setAssistant(true);
+        }}
+        onRetry={(m) => {
+          if (m.envelopeId)
+            void useCirclesStore.getState().retryDelivery(circle.circleId, m.envelopeId);
+        }}
         members={circle.members}
         selfPubkey={selfPubkey}
         readFrontier={readFrontier}
-        onLoadOlder={() => loadOlderMessages(circle.circleId)}
-        hasMoreHistory={!historyExhausted}
+        onLoadOlder={
+          query.trim() || threadId ? history.load : () => loadOlderMessages(circle.circleId)
+        }
+        hasMoreHistory={query.trim() || threadId ? history.more : !historyExhausted}
         onReply={setReplyTo}
         annotations={annotations}
         onToggleReaction={circle.status === "active" ? toggleReaction : undefined}
@@ -327,19 +415,10 @@ export function CircleChat({ circle, selfPubkey }: Props) {
         onAddToCanvas={
           circle.status === "active"
             ? (m, text) => {
-                // The chat scrolls away; the canvas is where things stop
-                // scrolling. Title = the author, text = what they said.
-                const found = circle.members.find((mm) => mm.memberPubkey === m.authorPubkey);
-                const author =
-                  m.direction === "out" || m.authorPubkey === selfPubkey
-                    ? "You"
-                    : found
-                      ? memberName(found) // petname-first, like every surface
-                      : "friend";
-                // The ledger caps card text at 4000 chars; truncate visibly
-                // rather than letting the tail vanish silently.
-                const body = text.length > 3990 ? `${text.slice(0, 3990)}\u2026 [truncated]` : text;
-                void putCard(circle.circleId, `From ${author}`, body);
+                const author = circle.members.find(
+                  (member) => member.memberPubkey === m.authorPubkey,
+                )?.displayName;
+                setPromote({ title: author ? "From " + author : "Saved message", text });
               }
             : undefined
         }
@@ -353,61 +432,58 @@ export function CircleChat({ circle, selfPubkey }: Props) {
 
       {circle.status === "frozen" && <FrozenCircleBanner circle={circle} />}
 
-      {/* §3.2.8: chat is the venue — the canvas's conversational surface
-          (proposals, narration, pauses, agreement, removals) renders here,
-          derived per-viewer, each item chipped to its card. */}
-      <CanvasLiveStrip circle={circle} selfPubkey={selfPubkey} />
-
-      {/* The quiet tray (mockup pin 2's "noticed N things — nothing posted"):
-          every consent surface — §5.3 approval cards + Phase B chat drafts —
-          collapses behind one calm summary line. Nothing has been posted;
-          expanding shows the cards exactly as before. */}
-      {(() => {
-        const chatDrafts = (agentDrafts ?? []).filter((d) => !d.targetSlot);
-        const noticed = (pendingOutbound ?? []).length + chatDrafts.length;
-        if (noticed === 0) return null;
-        return (
-          <div className="mx-3 mb-1 motion-enter-conversation rounded-lg border border-dashed text-xs">
-            <button
-              type="button"
-              onClick={() => setTrayOpen((v) => !v)}
-              className="w-full flex items-center gap-2 px-3 py-2 text-muted-foreground hover:text-foreground"
-            >
-              {/* Review #8: an awaiting §5.3 card is CONSENT-needed (amber),
-                  not mere agent activity (violet) — and it expires. */}
-              <Bell
-                className={cn(
-                  "w-3.5 h-3.5 shrink-0",
-                  (pendingOutbound ?? []).length > 0 ? "text-circle-consent" : "text-circle-agent",
-                )}
-              />
-              <span>
-                Your agent {noticed === 1 ? "noticed 1 thing" : `noticed ${noticed} things`} —
-                nothing posted
-                {(pendingOutbound ?? []).length > 0 &&
-                  ` · ${(pendingOutbound ?? []).length === 1 ? "1 needs" : `${(pendingOutbound ?? []).length} need`} approval`}
-              </span>
-              <span className="ml-auto">{trayOpen ? "hide" : "review"}</span>
-            </button>
-            {trayOpen && (
-              <div className="pb-1.5">
-                {(pendingOutbound ?? []).map((p) => (
-                  <PendingOutboundCard key={p.id} pending={p} />
-                ))}
-                {chatDrafts.map((d) => (
-                  <AgentDraftCard
-                    key={d.draftId}
-                    draft={d}
-                    circle={circle}
-                    selfPubkey={selfPubkey}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
+      {promote && (
+        <div className="p-3 border-t space-y-2 text-sm">
+          <strong>Share a note in {circle.name}</strong>
+          <input
+            aria-label="Note title"
+            maxLength={200}
+            className="bg-background border p-1 w-full"
+            value={promote.title}
+            onChange={(e) => setPromote({ ...promote, title: e.target.value })}
+          />
+          <textarea
+            aria-label="Shared note"
+            className="bg-background border p-1 w-full"
+            value={promote.text}
+            onChange={(e) => setPromote({ ...promote, text: e.target.value })}
+          />
+          {promote.text.length > 4000 && (
+            <p role="alert" className="text-xs text-destructive">
+              Shorten the note by {promote.text.length - 4000} characters before sharing.
+            </p>
+          )}
+          <button className="mr-4" onClick={() => setPromote(null)}>
+            Cancel
+          </button>
+          <button
+            className="text-circle-you disabled:opacity-50"
+            disabled={promote.text.length > 4000 || !promote.text.trim()}
+            onClick={async () => {
+              if (await putCard(circle.circleId, promote.title, promote.text)) setPromote(null);
+            }}
+          >
+            Save to canvas
+          </button>
+        </div>
+      )}
+      <PrivateAssistant
+        circle={circle}
+        selfPubkey={selfPubkey}
+        selected={selection ?? replyTo}
+        thread={thread}
+        composer={draft}
+        open={assistant}
+        close={() => {
+          setAssistant(false);
+          setSelection(null);
+        }}
+        onJump={(key) => {
+          setQuery("");
+          setThreadId(null);
+          setFocusEnvelopeId(key);
+        }}
+      />
       {replyTo && (
         <div className="mx-3 -mb-1 flex items-center gap-2 text-xs text-muted-foreground border rounded-t-lg bg-muted/50 px-3 py-1.5">
           <Reply className="w-3.5 h-3.5 shrink-0" />
@@ -470,37 +546,38 @@ export function CircleChat({ circle, selfPubkey }: Props) {
         </div>
       )}
 
-      {/* Summon-UX: an explicitly requested draft is loud — the human sees
-          their agent working instead of a 15-45s silence. */}
-      {awaitingDraftSince !== null && (
-        <DraftingBanner
-          since={awaitingDraftSince}
-          count={awaitingCount}
-          onDismiss={() => {
-            setAwaitingCount(0);
-            setAwaitingDraftSince(null);
-          }}
-        />
+      {draft.length > 8000 && (
+        <div role="alert" className="text-xs text-destructive px-3">
+          Message is {draft.length - 8000} characters too long
+        </div>
       )}
-
       <div className="m-3 rounded-xl border bg-card flex items-end gap-2 p-2">
         {circle.status === "active" && (
           <button
             type="button"
-            onClick={() => void askMyAgent()}
-            disabled={awaitingDraftSince !== null}
-            title="Ask your agent to draft a reply to this conversation. Private: nothing is posted to the circle until you review and publish. Typing @agent in a message instead invites EVERYONE's agents to draft for their humans."
-            aria-label="Ask my agent to draft a reply"
+            onClick={() => {
+              setSelection(replyTo);
+              setAssistant(!assistant);
+            }}
+            title={assistant ? "Hide private assistant" : "Open private assistant"}
+            aria-label={assistant ? "Hide private assistant" : "Open private assistant"}
+            aria-expanded={assistant}
             className="shrink-0 w-8 h-8 rounded-lg grid place-items-center text-circle-agent bg-circle-agent-soft/60 hover:bg-circle-agent-soft disabled:opacity-40"
           >
             <Sparkles className="w-4 h-4" />
           </button>
         )}
         <textarea
+          aria-label="Message the circle"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => changeComposer({ text: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault();
               void submit();
             }
@@ -508,16 +585,18 @@ export function CircleChat({ circle, selfPubkey }: Props) {
           rows={1}
           placeholder={
             circle.status === "active"
-              ? "Message the circle… @agent asks everyone's agents"
+              ? threadId
+                ? "Reply to thread…"
+                : "Message the circle…"
               : "This circle is frozen — messages are paused"
           }
           disabled={circle.status !== "active"}
-          className="flex-1 resize-none bg-transparent text-sm outline-none px-1 py-1.5 max-h-32 disabled:opacity-50"
+          className="flex-1 min-w-0 resize-none field-sizing-content bg-transparent text-sm outline-none px-1 py-1.5 max-h-32 disabled:opacity-50"
         />
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={!draft.trim() || sending || circle.status !== "active"}
+          disabled={!draft.trim() || draft.length > 8000 || sending || circle.status !== "active"}
           className="w-8 h-8 rounded-lg grid place-items-center bg-circle-you text-circle-you-fg disabled:opacity-40"
           aria-label="Send message"
         >

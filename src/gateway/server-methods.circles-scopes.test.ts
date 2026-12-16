@@ -48,7 +48,7 @@ describe("circles RPC scope gating", () => {
     // 2026-07-29: §3.2.9 added circles.canvas.clear (write; tombstone +
     // fresh-id re-put). 49 -> 50 on 2026-08-07: Phase C posture control added
     // circles.agentDrafts.set (write).
-    expect(ALL_CIRCLES_METHODS.length).toBe(50);
+    expect(ALL_CIRCLES_METHODS.length).toBe(58);
     for (const m of READ_ONLY) {
       expect(ALL_CIRCLES_METHODS).toContain(m);
     }

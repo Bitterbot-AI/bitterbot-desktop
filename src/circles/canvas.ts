@@ -26,6 +26,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
+import { parseTask } from "./task.js";
 
 /** A per-member contribution to one slot of a card (e.g. a vote). */
 export type CanvasSlice = {
@@ -37,6 +38,7 @@ export type CanvasSlice = {
 };
 
 export type CanvasCard = {
+  task?: import("./task.js").CircleTask;
   cardId: string;
   cardType: string;
   title: string;
@@ -49,6 +51,7 @@ export type CanvasCard = {
 
 /** A tombstoned card, exposed so removal is legible (narration + Undo). */
 export type RemovedCanvasCard = {
+  task?: import("./task.js").CircleTask;
   cardId: string;
   /** From the last winning put — what "Undo" would restore. */
   cardType: string;
@@ -82,6 +85,20 @@ type EventRow = {
 function wins(aUpdated: number, aHash: string, bUpdated: number, bHash: string): boolean {
   if (aUpdated !== bUpdated) return aUpdated > bUpdated;
   return aHash > bHash;
+}
+
+/** Read prior signed revisions on demand, limited to a currently visible card. */
+export function cardRevisions(db: DatabaseSync, circleId: string, cardId: string) {
+  if (!computeCanvasCards(db, circleId).some((c) => c.cardId === cardId)) return [];
+  return db
+    .prepare(`SELECT author_pubkey AS authorPubkey,event_hash AS hash,
+    json_extract(body_json,'$.title') AS title,json_extract(body_json,'$.text') AS text,
+    json_extract(body_json,'$.updated_at') AS updatedAt
+    FROM circle_events WHERE circle_id=? AND event_type='canvas.card.put' AND json_valid(body_json)
+    AND json_extract(body_json,'$.card_id')=? AND json_type(body_json,'$.text')='text'
+    AND json_type(body_json,'$.title')='text' AND json_type(body_json,'$.updated_at') IN ('integer','real')
+    ORDER BY updatedAt DESC,event_hash DESC LIMIT 20`)
+    .all(circleId, cardId);
 }
 
 /** The canvas's current cards (with folded per-member slices) from the log. */
@@ -191,6 +208,9 @@ export function computeCanvasState(db: DatabaseSync, circleId: string): CanvasSt
         cardType: typeof putBody.card_type === "string" ? putBody.card_type.slice(0, 32) : "note",
         title: typeof putBody.title === "string" ? putBody.title.slice(0, 200) : "",
         text: typeof putBody.text === "string" ? putBody.text.slice(0, 4000) : "",
+        ...(putBody.card_type === "task"
+          ? { task: parseTask((putBody as { task?: unknown }).task) }
+          : {}),
         removedBy: w.row.author_pubkey,
         removedAt: w.updatedAt,
       });
@@ -204,6 +224,7 @@ export function computeCanvasState(db: DatabaseSync, circleId: string): CanvasSt
     }
     cards.push({
       cardId,
+      ...(body.card_type === "task" ? { task: parseTask((body as { task?: unknown }).task) } : {}),
       // Fold-side re-caps mirror the sender-side caps in tab.ts — a hostile
       // peer's signed 900KB body must not reach the renderer.
       cardType: typeof body.card_type === "string" ? body.card_type.slice(0, 32) : "note",

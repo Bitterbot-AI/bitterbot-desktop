@@ -37,6 +37,7 @@ export type TabEventInput =
       type: "canvas.card.put";
       cardId: string;
       cardType: string;
+      task?: import("./task.js").CircleTask;
       title: string;
       text: string;
       updatedAt: number;
@@ -156,6 +157,7 @@ function normalizeInput(input: TabEventInput): { type: string } & Record<string,
         type: "canvas.card.put",
         card_id: cardId,
         card_type: input.cardType.slice(0, 32) || "note",
+        ...(input.cardType === "task" && input.task ? { task: { ...input.task } } : {}),
         title: input.title.slice(0, 200),
         text: input.text.slice(0, 4000),
         updated_at: input.updatedAt,

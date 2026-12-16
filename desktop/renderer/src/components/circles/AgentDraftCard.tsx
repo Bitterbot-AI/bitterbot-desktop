@@ -6,16 +6,14 @@ import {
   type AgentDraft,
   type Circle,
 } from "../../stores/circles-store";
+import { DraftFeedback } from "./AssistantTools";
 import { RedactableDraftLines, useDraftConsent } from "./RedactableDraftLines";
 
-// PLAN-36 Phase B: the consent surface for an @agent draft. The member's own
-// agent wrote this on the quarantined tool-less path after someone summoned it;
-// it is visible ONLY to this node's human and reaches the circle exclusively
-// through the Publish tap below (editable first — what the human approves is
-// what ships). Discard means nothing ever left the node.
+// Only the visible, approved text can be shared. Model calls may be remote.
 
 function draftHeadline(circle: Circle, draft: AgentDraft, selfPubkey: string | undefined): string {
   // No summon envelope = the chat-scoped "Ask my agent" request.
+  if (draft.scope) return "Private draft · " + circle.name;
   if (!draft.summonEnvelopeId) return "Your agent drafted a reply (you asked for it)";
   const who = !draft.summonAuthorPubkey
     ? "someone"
@@ -42,11 +40,11 @@ export function AgentDraftCard({
   const consent = useDraftConsent(draft.content);
   const [busy, setBusy] = useState(false);
 
-  const publish = async () => {
+  const publish = async (destination?: "canvas" | "review" | "procedure") => {
     const out = consent.finalText();
     if (!out || busy) return;
     setBusy(true);
-    await publishDraft(circle.circleId, draft.draftId, out);
+    await publishDraft(circle.circleId, draft.draftId, out, destination);
     setBusy(false);
   };
 
@@ -92,7 +90,8 @@ export function AgentDraftCard({
           onToggle={consent.toggle}
         />
       )}
-      <div className="flex items-center gap-2 justify-end">
+      <DraftFeedback circleId={circle.circleId} draftId={draft.draftId} />
+      <div className="flex flex-wrap items-center gap-2 justify-end">
         <button
           type="button"
           onClick={() => void discard()}
@@ -111,14 +110,46 @@ export function AgentDraftCard({
             Edit first
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => void publish()}
-          disabled={!consent.finalText() || busy}
-          className="text-xs font-medium px-3 py-1 rounded bg-circle-agent text-circle-agent-fg disabled:opacity-50"
-        >
-          Publish to circle
-        </button>
+        {draft.scope?.action !== "match" && (
+          <>
+            {draft.scope?.action === "research" && draft.scope.cardIds?.length === 1 && (
+              <button
+                disabled={busy || !consent.finalText()}
+                className="text-xs text-circle-you"
+                onClick={() => void publish("review")}
+              >
+                Contribute to card
+              </button>
+            )}
+            {draft.scope && (
+              <button
+                type="button"
+                className="text-xs text-circle-you"
+                disabled={busy || !consent.finalText()}
+                onClick={() => void publish("procedure")}
+              >
+                Share as procedure
+              </button>
+            )}
+            {draft.scope && (
+              <button
+                className="text-xs text-circle-you"
+                disabled={!consent.finalText() || busy}
+                onClick={() => void publish("canvas")}
+              >
+                Share on canvas
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void publish()}
+              disabled={!consent.finalText() || busy}
+              className="text-xs font-medium px-3 py-1 rounded bg-circle-agent text-circle-agent-fg disabled:opacity-50"
+            >
+              Publish to circle
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

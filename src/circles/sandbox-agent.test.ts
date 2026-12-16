@@ -7,7 +7,6 @@ import { CirclesStore, DEFAULT_MEMBER_SCOPES } from "../memory/circles-store.js"
 import { ensureMemoryIndexSchema } from "../memory/memory-schema.js";
 import { runMigrations } from "../memory/migrations.js";
 import { buildQuarantinedDraftPrompt, generateQueuedAgentDrafts } from "./agent-drafts.js";
-import { PRACTICE_PARTNER_NAME } from "./practice.js";
 import {
   buildQuarantinedSandboxMovePrompt,
   decideProposalKind,
@@ -95,21 +94,12 @@ describe("sandbox agent loop (service + real handlers)", () => {
     circleId = service.createCircle({ name: "Solo", kind: "connection" });
   });
 
-  /**
-   * Turning participation on also seats the practice partner (solo circle), so
-   * the deterministic speaker order decides who is up first. Let the partner
-   * play if it leads; then it is our turn either way.
-   */
-  async function letPartnerLead(): Promise<void> {
-    await practiceSandboxSweep(db, { partnerKey, now: NOW });
-  }
-
   /** A card on the canvas is all it takes — cards are alive by nature. */
   async function putCard(): Promise<void> {
     await service.putCanvasCard({
       circleId,
       cardId: CARD,
-      cardType: "decision",
+      cardType: "negotiation",
       title: "Spring trip: June, 4 people",
       text: "",
     });
@@ -181,7 +171,6 @@ describe("sandbox agent loop (service + real handlers)", () => {
       turnBudget: 3,
       guidance: "Free June 19-26; prefer driving distance; cap $200/night.",
     });
-    await letPartnerLead();
     expect(sweepSandboxTurns(db, { selfPubkey: service.pubkey, now: NOW }).queued).toBe(1);
     expect(getSandboxParticipation(db, circleId)?.turnsUsed).toBe(1);
     // Live proposal exists: no re-queue, no second spend.
@@ -196,7 +185,6 @@ describe("sandbox agent loop (service + real handlers)", () => {
       mode: "propose",
       guidance: "Free June 19-26.",
     });
-    await letPartnerLead();
     sweepSandboxTurns(db, { selfPubkey: service.pubkey, now: NOW });
     const { generated } = await generateQueuedAgentDrafts(
       db,
@@ -218,7 +206,6 @@ describe("sandbox agent loop (service + real handlers)", () => {
   it("refuses the publish tap when the enrollment was paused since the claim", async () => {
     await putCard();
     await service.setCanvasParticipation({ circleId, mode: "propose" });
-    await letPartnerLead();
     sweepSandboxTurns(db, { selfPubkey: service.pubkey, now: NOW });
     await generateQueuedAgentDrafts(db, async () => "A perfectly fine move.", {
       selfPubkey: service.pubkey,
@@ -243,7 +230,6 @@ describe("sandbox agent loop (service + real handlers)", () => {
   it("M3: generation feeds the token meter, and the token budget binds", async () => {
     await putCard();
     await service.setCanvasParticipation({ circleId, mode: "propose" });
-    await letPartnerLead();
     sweepSandboxTurns(db, { selfPubkey: service.pubkey, now: NOW });
     await generateQueuedAgentDrafts(db, async () => "Victor is free June 19-26.", {
       selfPubkey: service.pubkey,
@@ -267,7 +253,6 @@ describe("sandbox agent loop (service + real handlers)", () => {
   it("a draft for a deleted card dies legibly at the tap and is discarded, not retried (§3.2.9)", async () => {
     await putCard();
     await service.setCanvasParticipation({ circleId, mode: "propose" });
-    await letPartnerLead();
     sweepSandboxTurns(db, { selfPubkey: service.pubkey, now: NOW });
     await generateQueuedAgentDrafts(db, async () => "A perfectly fine move.", {
       selfPubkey: service.pubkey,
@@ -334,7 +319,6 @@ describe("sandbox agent loop (service + real handlers)", () => {
   it("clear mints a fresh card: same title, fresh session, no refund (§3.2.9)", async () => {
     await putCard();
     await service.setCanvasParticipation({ circleId, mode: "propose", turnBudget: 3 });
-    await letPartnerLead();
     sweepSandboxTurns(db, { selfPubkey: service.pubkey, now: NOW });
     await generateQueuedAgentDrafts(db, async () => "Victor is free June 19-26.", {
       selfPubkey: service.pubkey,
@@ -431,41 +415,31 @@ describe("sandbox agent loop (service + real handlers)", () => {
     );
   });
 
-  it("seats the practice partner in a solo circle and it plays its rounds", async () => {
+  it("does not spend another turn after a dismissal on an unchanged negotiation", async () => {
     await putCard();
+    service.setAssistantMode(circleId, "proactive");
+    await service.setCanvasParticipation({ circleId, mode: "propose", turnBudget: 4 });
+    expect(sweepSandboxTurns(db, { selfPubkey: service.pubkey }).queued).toBe(1);
+    await generateQueuedAgentDrafts(db, async () => "Draft", { selfPubkey: service.pubkey });
+    service.discardAgentDraft(service.agentDrafts(circleId)[0]!.draftId);
+    expect(sweepSandboxTurns(db, { selfPubkey: service.pubkey }).queued).toBe(0);
+    expect(getSandboxParticipation(db, circleId)?.turnsUsed).toBe(1);
+  });
+  it("never adds simulated members or proposals to a real study circle", async () => {
+    await service.putCanvasCard({
+      circleId,
+      cardId: CARD,
+      cardType: "study",
+      title: "Algebra",
+      text: "Progressions",
+    });
+    service.setAssistantMode(circleId, "proactive");
     await service.setCanvasParticipation({ circleId, mode: "propose" });
-    // Turning participation on ALSO seats the labeled practice partner in a
-    // solo circle — no summoning act exists.
-    const partnerPubkey = pubkeyId(partnerKey);
-    const seat = { partnerPubkey };
-    expect(service.sandboxState(circleId).practicePubkey).toBe(partnerPubkey);
-    const roster = service.store.getMembers(circleId);
-    expect(roster.find((m) => m.memberPubkey === seat.partnerPubkey)?.displayName).toBe(
-      PRACTICE_PARTNER_NAME,
-    );
-
-    let session = service.sandboxState(circleId).sessions[0]!;
-    expect(session.speakers).toContain(seat.partnerPubkey);
-
-    // Drive turns until the partner has moved in round 0 (order may put us
-    // first — post our move by hand, then sweep the partner).
-    if (!session.moves.some((m) => m.authorPubkey === seat.partnerPubkey)) {
-      if (session.myTurn) {
-        await service.postSandboxMove({
-          circleId,
-          cardId: CARD,
-          kind: "constraint",
-          text: "Free June 19-26.",
-        });
-      }
-      await practiceSandboxSweep(db, { partnerKey, now: NOW });
-    }
-    session = service.sandboxState(circleId).sessions[0]!;
-    const partnerMove = session.moves.find((m) => m.authorPubkey === seat.partnerPubkey);
-    expect(partnerMove).toBeDefined();
-    expect(partnerMove!.agentAuthored).toBe(true);
-    expect(partnerMove!.kind).toBe("constraint");
-    expect(partnerMove!.text).toContain("Practice partner");
+    expect(service.store.getMembers(circleId)).toHaveLength(1);
+    expect(service.sandboxState(circleId).practicePubkey).toBeNull();
+    await practiceSandboxSweep(db, { partnerKey, now: NOW });
+    expect(sweepSandboxTurns(db, { selfPubkey: service.pubkey }).queued).toBe(0);
+    expect(service.sandboxState(circleId).sessions[0]?.moves).toEqual([]);
   });
 
   it("does not seat the practice partner when real members are present", async () => {
@@ -500,6 +474,71 @@ describe("sandbox agent loop (service + real handlers)", () => {
     const start = prompt.indexOf("<<<EXTERNAL_UNTRUSTED_CONTENT>>>");
     expect(start).toBeGreaterThan(-1);
     expect(prompt.indexOf("Shared canvas")).toBeGreaterThan(start);
+  });
+
+  it("includes current shared evidence and attributed contributions, inside the untrusted context only", async () => {
+    const put = (id: string, text: string, target = circleId) =>
+      service.putCanvasCard({
+        circleId: target,
+        cardId: id,
+        cardType: "note",
+        title: "Pilot evidence",
+        text,
+      });
+    await put("sources", "SUPERSEDED_SOURCE");
+    await put("sources", "R1: 8/10 setup completions. https://example.org/pilot");
+    await service.putCanvasSlice({
+      circleId,
+      cardId: "sources",
+      slot: "review",
+      value: "Retention unknown",
+      note: "Ask returning teams",
+    });
+    await put("removed", "REMOVED_SOURCE");
+    await service.removeCanvasCard({ circleId, cardId: "removed" });
+    const other = service.createCircle({ name: "Private project" });
+    await put("private", "OTHER_CIRCLE_SOURCE", other);
+
+    const prompt = buildQuarantinedDraftPrompt(db, {
+      circleId,
+      selfPubkey: service.pubkey,
+      selfRequested: true,
+    });
+    const opening = prompt.indexOf("<<<EXTERNAL_UNTRUSTED_CONTENT>>>");
+    const closing = prompt.indexOf("<<<END_EXTERNAL_UNTRUSTED_CONTENT>>>");
+    for (const content of [
+      "R1: 8/10",
+      "https://example.org/pilot",
+      "Contribution from my human",
+      "Retention unknown",
+      "Ask returning teams",
+    ]) {
+      expect(prompt.indexOf(content)).toBeGreaterThan(opening);
+      expect(prompt.indexOf(content)).toBeLessThan(closing);
+    }
+    expect(prompt).not.toContain("SUPERSEDED_SOURCE");
+    expect(prompt).not.toContain("REMOVED_SOURCE");
+    expect(prompt).not.toContain("OTHER_CIRCLE_SOURCE");
+    expect(prompt).not.toContain("agents are working this");
+  });
+
+  it("labels excerpt limits instead of silently presenting a long source as complete", async () => {
+    await service.putCanvasCard({
+      circleId,
+      cardId: "long",
+      cardType: "note",
+      title: "Long report",
+      text: "Visible evidence. " + "x".repeat(2500) + "OMITTED_TAIL",
+    });
+    const prompt = buildQuarantinedDraftPrompt(db, {
+      circleId,
+      selfPubkey: service.pubkey,
+      selfRequested: true,
+    });
+    expect(prompt).toContain("Visible evidence.");
+    expect(prompt).toContain("[excerpt truncated]");
+    expect(prompt).not.toContain("OMITTED_TAIL");
+    expect(prompt).toContain("not independently verified");
   });
 });
 
@@ -555,7 +594,7 @@ describe("the five UX fixes (steer, refill, proposal kinds)", () => {
     await service.putCanvasCard({
       circleId,
       cardId: CARD,
-      cardType: "decision",
+      cardType: "negotiation",
       title: "t",
       text: "",
     });
@@ -626,7 +665,7 @@ describe("the five UX fixes (steer, refill, proposal kinds)", () => {
     );
   });
 
-  it("an approved vote proposal maps byte-identically onto a real option (M5)", async () => {
+  it("a legacy agent vote can reference a real option but never counts as a human ballot", async () => {
     await service.putCanvasCard({
       circleId,
       cardId: CARD,
@@ -645,7 +684,7 @@ describe("the five UX fixes (steer, refill, proposal kinds)", () => {
     const session = service.sandboxState(circleId).sessions[0]!;
     const mine = session.moves.find((m) => m.authorPubkey === service.pubkey)!;
     expect(mine.kind).toBe("vote");
-    expect(session.votes["opt-cabin-b"]).toContain(service.pubkey);
+    expect(session.votes["opt-cabin-b"] ?? []).not.toContain(service.pubkey);
   });
 
   it("a decision card's own lines are options in the fold (one vote surface)", async () => {

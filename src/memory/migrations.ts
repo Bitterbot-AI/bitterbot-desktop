@@ -2980,6 +2980,60 @@ export const MIGRATIONS: Migration[] = [
       );
     },
   },
+  {
+    version: 84,
+    description: "Resumable Circle history recovery with durable per-peer status and leases",
+    up: (db: DatabaseSync) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS circle_history_sync (
+        circle_id TEXT NOT NULL, peer_pubkey TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'pending', reason TEXT,
+        applied INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL, PRIMARY KEY(circle_id, peer_pubkey)
+      )`);
+    },
+  },
+  {
+    version: 85,
+    description: "Circles delivery receipts, scoped assistant jobs and per-room preferences",
+    up: (db: DatabaseSync) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS circle_deliveries (
+        circle_id TEXT NOT NULL, envelope_id TEXT NOT NULL, peer TEXT NOT NULL,
+        state TEXT NOT NULL, payload TEXT, updated_at INTEGER NOT NULL,
+        PRIMARY KEY(circle_id,envelope_id,peer)
+      );
+      CREATE TRIGGER IF NOT EXISTS circle_drop_delivery AFTER UPDATE OF deleted_at ON circle_messages
+        WHEN NEW.deleted_at IS NOT NULL BEGIN DELETE FROM circle_deliveries WHERE circle_id=NEW.circle_id AND envelope_id=NEW.envelope_id; END;
+      CREATE TABLE IF NOT EXISTS circle_preferences (
+        circle_id TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'request'
+      );
+      CREATE TABLE IF NOT EXISTS circle_roster_sync (
+        circle_id TEXT NOT NULL, peer TEXT NOT NULL, epoch INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        PRIMARY KEY(circle_id,peer)
+      );`);
+      addColumnIfMissing(db, "circle_agent_drafts", "request_json", "TEXT");
+      // Legacy automatic summons are not explicit requests from the owner.
+      db.exec(`UPDATE circle_agent_drafts SET status='discarded',content='',request_json=NULL
+        WHERE status IN ('queued','drafting','ready') AND (summon_envelope_id IS NOT NULL OR kind='sandbox')`);
+    },
+  },
+  {
+    version: 86,
+    description: "Private Circles routines, draft ratings and short-lived research excerpts",
+    up: (db: DatabaseSync) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS circle_routines(
+        circle_id TEXT PRIMARY KEY,action TEXT NOT NULL,next_at INTEGER NOT NULL,guidance TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS circle_feedback(
+        circle_id TEXT NOT NULL,draft_id TEXT NOT NULL,digest TEXT NOT NULL,vote TEXT NOT NULL,updated_at INTEGER NOT NULL,
+        PRIMARY KEY(circle_id,draft_id)
+      );
+      CREATE TABLE IF NOT EXISTS circle_sources(
+        circle_id TEXT NOT NULL,source_id TEXT NOT NULL,url TEXT NOT NULL,excerpt TEXT NOT NULL,expires_at INTEGER NOT NULL,
+        PRIMARY KEY(circle_id,source_id)
+      );`);
+    },
+  },
 ];
 
 /**

@@ -98,7 +98,7 @@ export function CircleMembers({ circle }: { circle: Circle }) {
         />
       )}
 
-      {canModerate && (
+      {canModerate && circle.kind !== "practice" && (
         <button
           type="button"
           onClick={() => setInviting(true)}
@@ -203,7 +203,10 @@ export function CircleMembers({ circle }: { circle: Circle }) {
                   }
                   className="ml-auto text-2xs text-muted-foreground shrink-0"
                 >
-                  agent: <span className="font-medium">{m.agentPosture}</span>
+                  agent:{" "}
+                  <span className="font-medium">
+                    {m.agentPosture === "summon-only" ? "on request" : m.agentPosture}
+                  </span>
                 </span>
               )}
               {!isEditing && (

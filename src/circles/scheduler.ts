@@ -33,6 +33,7 @@ const log = createSubsystemLogger("circles/scheduler");
 export type SchedulableCirclesService = {
   hasActiveCircles(): boolean;
   pollMailbox(): Promise<{ received: number; dispatched: number }>;
+  recoverHistory?(): Promise<{ applied: number; changed: boolean }>;
   heartbeat(): Promise<unknown>;
   /** PLAN-36 Phase 4: keep mesh-topic subscriptions current (optional). */
   ensureCircleSubscriptions?(): Promise<void>;
@@ -97,6 +98,7 @@ export function startCirclesScheduler(deps: CirclesSchedulerDeps): CirclesSchedu
   let lastPresenceAt = 0;
   let announcedActive = false;
   let draftSweepInFlight = false;
+  let historySweepInFlight = false;
 
   const schedule = (ms: number): void => {
     if (stopped) return;
@@ -132,6 +134,21 @@ export function startCirclesScheduler(deps: CirclesSchedulerDeps): CirclesSchedu
       // that crossed with our re-post is imported in the same cycle).
       await service.repostPendingJoins?.();
       const drained = await service.pollMailbox();
+      // Recovery can wait on an offline peer. Keep it off the mailbox/presence
+      // critical path; a durable lease also prevents RPC-triggered overlap.
+      if (service.recoverHistory && !historySweepInFlight) {
+        historySweepInFlight = true;
+        void service
+          .recoverHistory()
+          .then((recovery) => {
+            if (!stopped && recovery.changed)
+              deps.onInbound?.({ count: Math.max(1, recovery.applied) });
+          })
+          .catch((err) => log.debug(`history sweep failed: ${String(err)}`))
+          .finally(() => {
+            historySweepInFlight = false;
+          });
+      }
       if (drained.dispatched > 0 && deps.onInbound) {
         try {
           deps.onInbound({ count: drained.dispatched });
