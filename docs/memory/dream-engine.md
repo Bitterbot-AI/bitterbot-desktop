@@ -107,7 +107,11 @@ cursorless) and (b) enqueues up to 2 "still true?" questions for canonical
 facts unconfirmed for 90+ days (never the same fact twice within 30 days;
 3 asks max, then the fact transitions to
 `unconfirmed`; a tier ≥ 1 re-confirmation resets the budget for the next
-staleness episode). One selection slot per cycle is reserved for utility
+staleness episode). Durable facts are skipped entirely: see
+[Facts that do not expire](/memory/controls#facts-that-do-not-expire). The
+question reaches the agent in its own "Memory check" prompt section, labelled
+as an automatic age check, with the fact's key so that your "yes" is recorded
+through `memory_pin`. One selection slot per cycle is reserved for utility
 lanes round-robin so softmax competition can never starve them.
 
 The lane's third operation — a near-duplicate merge that consolidated

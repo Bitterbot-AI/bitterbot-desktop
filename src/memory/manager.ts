@@ -7578,7 +7578,9 @@ export class MemoryIndexManager implements MemorySearchManager {
     }
   }
 
-  consumeResearchFindings(limit = 3): Array<{ finding: string; sourceUrl: string | null }> {
+  consumeResearchFindings(
+    limit = 3,
+  ): Array<{ finding: string; sourceUrl: string | null; memoryCheck?: boolean }> {
     try {
       const rows = this.db
         .prepare(
@@ -7617,7 +7619,14 @@ export class MemoryIndexManager implements MemorySearchManager {
           now,
         })),
       );
-      return rows.map((r) => ({ finding: r.finding, sourceUrl: r.source_url }));
+      // A `canonical:` target is the hygiene lane's "still true?" question
+      // about a stored fact, not something research found: the prompt block
+      // labels it as a memory check.
+      return rows.map((r) => ({
+        finding: r.finding,
+        sourceUrl: r.source_url,
+        ...(r.target_id.startsWith("canonical:") ? { memoryCheck: true } : {}),
+      }));
     } catch {
       return [];
     }

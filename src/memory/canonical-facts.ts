@@ -470,22 +470,92 @@ export function normalizeCanonicalKey(raw: string): string | null {
   return KEY_RX.test(slug) ? slug : null;
 }
 
+const DURABLE_IDENTITY_RX =
+  /(?:^|[._])(?:name|birthday|birthdate|birth_date|date_of_birth|dob|birthplace|birth_place|native_language|pronouns?)$/;
+const DURABLE_KIN = new Set([
+  "spouse",
+  "wife",
+  "husband",
+  "mother",
+  "mom",
+  "father",
+  "dad",
+  "parent",
+  "parents",
+  "son",
+  "daughter",
+  "child",
+  "children",
+  "kid",
+  "kids",
+  "brother",
+  "sister",
+  "sibling",
+  "siblings",
+  "grandmother",
+  "grandfather",
+  "grandparent",
+  "grandparents",
+  "grandson",
+  "granddaughter",
+  "grandchild",
+  "grandchildren",
+  "aunt",
+  "uncle",
+  "cousin",
+  "niece",
+  "nephew",
+]);
+
+/**
+ * Durable facts: who the owner is and who their family is. A name, a birth
+ * date or a spouse does not go out of date because nobody mentioned it for
+ * three months, so these keys are exempt from every age-based mechanism:
+ * the hygiene lane never asks "still true?" about them, never marks them
+ * `unconfirmed`, `decayTick` never retires them, and their promotion score
+ * does not fade. They are still ordinary facts for writes: the owner stating
+ * a new value supersedes the old one as usual.
+ *
+ * The rule is by key shape, since keys are slugs the model coins:
+ *  - `identity.*` ending in a name, birth or pronoun token
+ *    (`identity.user.name`, `identity.user_name`, `identity.birthday`);
+ *  - `relationship.*` with a family term as a segment
+ *    (`relationship.spouse`, `relationship.wife_name`, `relationship.son.name`).
+ * Where someone lives or works, a time zone and non-family relationships can
+ * change and are deliberately not durable.
+ */
+export function isDurableCanonicalKey(key: string): boolean {
+  const k = key.toLowerCase();
+  if (k.startsWith("identity.")) {
+    return DURABLE_IDENTITY_RX.test(k);
+  }
+  if (k.startsWith("relationship.")) {
+    return k
+      .slice("relationship.".length)
+      .split(/[._]/)
+      .some((segment) => DURABLE_KIN.has(segment));
+  }
+  return false;
+}
+
 /**
  * Promotion score for cap-eviction ordering and render ordering. Deterministic
  * given (fact, now): confidence, dampened by staleness (half-life ~180 days
  * since last confirmation), lifted logarithmically by repeated confirmation.
  * User-pinned facts enter at high confidence so they naturally outrank
- * background promotions, but nothing is exempt — a fact the user has not
- * confirmed in a year SHOULD lose its slot to one confirmed daily.
+ * background promotions. A fact the user has not confirmed in a year SHOULD
+ * lose its slot to one confirmed daily; the one exemption is a durable key
+ * (see isDurableCanonicalKey), whose score does not fade with age.
  */
 export function canonicalPromotionScore(
   fact: Pick<CanonicalFact, "confidence" | "mentionCount" | "lastConfirmedAt"> & {
     corroborationCount?: number;
+    key?: string;
   },
   now: number,
 ): number {
   const days = Math.max(0, (now - fact.lastConfirmedAt) / 86_400_000);
-  const recency = Math.exp(-days / 180);
+  const recency = fact.key && isDurableCanonicalKey(fact.key) ? 1 : Math.exp(-days / 180);
   const frequency = 1 + Math.log1p(Math.min(fact.mentionCount, 1000)) / 4;
   // PLAN-34 Phase 2b: tier-0 corroboration contributes a HARD-CAPPED bonus
   // (max +5%) — background agreement can nudge render ordering but can
@@ -1407,6 +1477,7 @@ export class CanonicalFactsStore {
    * confirmation. Purely derived from (confidence, mentionCount,
    * lastConfirmedAt), so it is idempotent and independent of how often the
    * maintenance loop runs; every STRENGTHEN resets the staleness clock. An
+   * Durable keys (isDurableCanonicalKey) are never retired here. An
    * unconfirmed dream promotion (0.6) retires after ~6 months; a deliberate
    * pin (0.95) holds ~9 months; anything confirmed even a few times holds far
    * longer. Retired facts stay queryable — nothing is deleted.
@@ -1416,6 +1487,10 @@ export class CanonicalFactsStore {
     const SCORE_FLOOR = 0.25;
     let retired = 0;
     for (const fact of this.listActive({ now })) {
+      // Who the owner is does not expire for lack of mention.
+      if (isDurableCanonicalKey(fact.key)) {
+        continue;
+      }
       const staleDays = (now - fact.lastConfirmedAt) / 86_400_000;
       if (staleDays < STALE_DAYS) {
         continue;
