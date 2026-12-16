@@ -59,7 +59,7 @@ Every 30 minutes, the system runs a consolidation cycle. This is the brain's jan
 12. **Prune** stale knowledge graph relationships that haven't been reinforced
 13. **Detect contradictions** in the knowledge graph and generate questions for the user, and retire old questions
 14. **Clean up** expired prospective memories
-15. **Decay the canonical ledger**: settled facts that have gone 90 days without confirmation are retired (see [Your memory controls](/memory/controls#what-sticks-and-who-can-undo-it))
+15. **Decay the canonical ledger**: settled facts that have gone 90 days without confirmation are retired (see [Your memory controls](/memory/controls#what-sticks-and-who-can-undo-it)). Durable facts about who you are (your name, birth details, your family) are exempt and never age out.
 
 The forget threshold itself isn't static. It scales with the agent's maturity — young agents forget more aggressively (exploring broadly), mature agents become more retentive (protecting personality-defining memories).
 

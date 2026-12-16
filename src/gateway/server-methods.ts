@@ -202,6 +202,7 @@ const READ_METHODS = new Set([
   "management.health",
   "management.economics",
   "management.censusHistory",
+  "management.usage",
   "cron.list",
   "cron.status",
   "cron.runs",

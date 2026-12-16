@@ -2,6 +2,13 @@ import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { BitterbotConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import type { OrchestratorBridge } from "../infra/orchestrator-bridge.js";
+import { resolveP2pKeyDir } from "../infra/p2p-key-dir.js";
+import { setUsageReportLocalSink } from "../infra/usage-network-report.js";
+import {
+  loadUsageCollectorKey,
+  usageCollectorKeyPath,
+  type UsageCollectorKeyPair,
+} from "../infra/usage-report-crypto.js";
 import { getMemorySearchManager } from "../memory/index.js";
 import {
   ManagementKeyAuth,
@@ -73,8 +80,19 @@ export async function startGatewayMemoryBackend(params: {
         const economics = (managerAny.marketplaceEconomics ?? null) as
           | import("../memory/marketplace-economics.js").MarketplaceEconomics
           | null;
-        const svc = new ManagementNodeService(db, bridge, peerRep, economics, auth);
+        // Whole-network usage totals need the usage-collector private key. A management
+        // node without it still runs; `management.usage` reports unavailable.
+        let usageKeys: UsageCollectorKeyPair | null = null;
+        try {
+          usageKeys = loadUsageCollectorKey(usageCollectorKeyPath(resolveP2pKeyDir(p2pCfg.keyDir)));
+        } catch (err) {
+          params.log.warn(`usage collector key unreadable: ${String(err)}`);
+        }
+        const svc = new ManagementNodeService(db, bridge, peerRep, economics, auth, usageKeys);
         svc.start();
+        if (usageKeys) {
+          setUsageReportLocalSink((payload) => svc.ingestLocalUsageReport(payload));
+        }
         managerAny.managementNodeService = svc;
         params.log.warn?.(
           `Management node service started (pubkey: ${auth.publicKeyBase64.substring(0, 8)}...)`,

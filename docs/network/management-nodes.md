@@ -125,6 +125,12 @@ To rotate a management node's key:
 
 Rotation is a coordinated operation — peers that haven't received the updated trust list will reject broadcasts from the rotated key until they update.
 
+## Network usage totals
+
+A management gateway that holds the usage-collector key can see anonymous whole-network token
+totals per model (`management.usage`, and the **Model Usage** tab of the `/management` dashboard). See
+[Anonymous usage totals](/network/usage-reporting) for the key setup and what is collected.
+
 ## Security Notes
 
 - `keys/node.key` is the management node's only secret. Back it up securely. Anyone with this file can impersonate the node.

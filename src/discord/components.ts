@@ -23,8 +23,10 @@ import {
   parseCustomId,
   type ComponentParserResult,
   type TopLevelComponents,
+  ButtonStyle,
+  TextInputStyle,
 } from "@buape/carbon";
-import { ButtonStyle, MessageFlags, TextInputStyle } from "discord-api-types/v10";
+import { MessageFlags } from "discord-api-types/v10";
 
 export const DISCORD_COMPONENT_CUSTOM_ID_KEY = "occomp";
 export const DISCORD_MODAL_CUSTOM_ID_KEY = "ocmodal";
@@ -1044,12 +1046,12 @@ export function buildDiscordComponentMessage(params: {
       const row = lastChild;
       const hasSelect = row.components.some((entry) => isSelectComponent(entry));
       if (row.components.length < 5 && !hasSelect) {
-        row.addComponent(component as Button);
+        row.addComponent(component);
       } else {
-        containerChildren.push(new Row([component as Button]));
+        containerChildren.push(new Row([component]));
       }
     } else {
-      containerChildren.push(new Row([component as Button]));
+      containerChildren.push(new Row([component]));
     }
   }
 

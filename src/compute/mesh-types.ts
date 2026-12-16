@@ -26,6 +26,10 @@ export type ComputeMeshSnapshot = {
     kind: string;
     status: string;
     items: number;
+    /** Epoch ms when the batch was submitted. Optional: older gateways omit it. */
+    createdAt?: number;
+    /** Epoch ms when the batch reached a terminal status. Absent while running and on batches finished before this field existed. */
+    finishedAt?: number;
     shards: Array<{
       status: string;
       peerId: string;

@@ -758,6 +758,7 @@
                 "pages": [
                   "network/core-systems",
                   "network/management-nodes",
+                  "network/usage-reporting",
                   "network/mailbox-host",
                   "network/compute",
                   "network/egress",

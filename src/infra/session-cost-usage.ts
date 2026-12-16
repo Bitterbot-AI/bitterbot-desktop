@@ -894,15 +894,13 @@ export async function loadSessionLogs(params: {
         : rawToolCalls
           ? [rawToolCalls]
           : [];
-      if (toolCalls.length > 0) {
-        for (const call of toolCalls) {
-          const callObj = call as Record<string, unknown>;
-          const directName = typeof callObj.name === "string" ? callObj.name : undefined;
-          const fn = callObj.function as Record<string, unknown> | undefined;
-          const fnName = typeof fn?.name === "string" ? fn.name : undefined;
-          const name = directName ?? fnName ?? "unknown";
-          contentParts.push(`[Tool: ${name}]`);
-        }
+      for (const call of toolCalls) {
+        const callObj = call as Record<string, unknown>;
+        const directName = typeof callObj.name === "string" ? callObj.name : undefined;
+        const fn = callObj.function as Record<string, unknown> | undefined;
+        const fnName = typeof fn?.name === "string" ? fn.name : undefined;
+        const name = directName ?? fnName ?? "unknown";
+        contentParts.push(`[Tool: ${name}]`);
       }
 
       let content = contentParts.join("\n").trim();

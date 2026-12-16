@@ -86,6 +86,19 @@ When something is retired, what brings it back depends on who retired it:
 | Decay (90 days unconfirmed), hygiene or the ledger's cap  | `retired`       | Reactivates it                                                                       | Reactivates it         | Reactivates it                           |
 | The staleness check (three unanswered "still true?" asks) | `unconfirmed`   | Reactivates it                                                                       | Reactivates it         | Reactivates it                           |
 
+### Facts that do not expire
+
+Age-based checks exist because most facts go out of date: a server address, a preference, where you work. Who you are does not. These facts are **durable**:
+
+- under `identity.`, a key ending in a name, a birth detail or pronouns, such as `identity.user.name`, `identity.user_name` or `identity.birthday`;
+- under `relationship.`, a key naming a family member, such as `relationship.spouse`, `relationship.wife_name` or `relationship.son.name`.
+
+A durable fact is never asked about with "still true?", is never marked `unconfirmed`, is never retired by decay, and keeps its place in the ledger however long it goes unmentioned. A durable fact that an earlier version marked `unconfirmed` is restored on the next dream cycle.
+
+Durable does not mean locked. Telling the agent a new value replaces the old one exactly as for any other fact, and you can retire one yourself.
+
+The rule goes by the key's shape, so it has limits. Where you live, where you work, your time zone and non-family relationships can change and are still checked. A fact filed under a key that does not look like the patterns above, for example `relationship.<a person's name>`, is treated as an ordinary fact.
+
 A retired fact is not a current belief: a different value for the same key is accepted from any source (it replaces the retired row, which stays in the history as superseded, and there is then nothing to bring back), and the agent is never asked "which is current?" about a key whose fact is retired. Only the exact value you retired stays out.
 
 Behind this is a small table, `memory_suppressions`, that records what you removed. Session extraction, preference extraction, curiosity research and dream insight promotion check it before writing, and the ledger checks it before any pin below your tier. Each entry is recorded in the same transaction as the removal, so a memory is never gone without the record that keeps it gone. What each kind matches:

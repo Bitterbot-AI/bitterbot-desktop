@@ -270,7 +270,7 @@ export function scoreTaskAnswer(task: CorpusTask, answer: string): 0 | 1 {
       // Last `FINAL: <value>` line wins; missing line = fail; over-long
       // captured value = fail (an enumeration cannot smuggle the gold
       // string past an exact compare, and cannot pad the line either).
-      const matches = [...a.matchAll(/^[ 	]*FINAL:[ 	]*(.*)$/gim)];
+      const matches = [...a.matchAll(/^[ \t]*FINAL:[ \t]*(.*)$/gim)];
       const last = matches.at(-1)?.[1];
       if (typeof last !== "string") {
         return 0;

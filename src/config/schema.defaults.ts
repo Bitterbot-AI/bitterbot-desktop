@@ -84,6 +84,7 @@ export const FIELD_DEFAULTS: Record<string, unknown> = {
   // ---- load-time defaults (defaults.ts) that have no zod default ----
   // src/config/defaults.ts:504 (applyP2pDefaults).
   "p2p.enabled": true,
+  "p2p.usageReporting.enabled": true,
   // src/config/defaults.ts:646 (applyCirclesDefaults).
   "circles.enabled": true,
 

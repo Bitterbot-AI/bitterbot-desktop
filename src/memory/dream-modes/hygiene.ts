@@ -11,7 +11,10 @@
  *      enqueue ONE "still true?" line into the PLAN-34 surfacing queue.
  *      Ask-stamp is written only AFTER a successful enqueue; 3 asks without
  *      confirmation transitions the fact to 'unconfirmed' (a real terminal
- *      state — no forever-loop, adversarial F14).
+ *      state — no forever-loop, adversarial F14). Durable keys (the
+ *      owner's name, birth details, family: isDurableCanonicalKey) are
+ *      never asked about and never marked unconfirmed; one this lane marked
+ *      before that rule existed is restored.
  *
  * There WAS a 1b — a near-duplicate merge that consolidated cosine-similar
  * chunks into LLM summaries and demoted the members out of the index. It was
@@ -28,6 +31,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isDurableCanonicalKey } from "../canonical-facts.js";
 
 const log = createSubsystemLogger("memory/dream-hygiene");
 
@@ -41,6 +45,8 @@ const STALE_REASK_MS = 30 * 24 * 60 * 60_000;
 const STALE_MAX_ASKS = 3;
 /** Staleness asks enqueued per cycle. */
 const STALE_ASKS_PER_CYCLE = 2;
+/** Stale candidates read per cycle before durable keys are filtered out. */
+const STALE_SCAN_LIMIT = 500;
 
 export type HygieneOps = {
   /** The manager's existing pending-embedding drainer. */
@@ -50,6 +56,7 @@ export type HygieneOps = {
 export type HygieneResult = {
   backfilled: number;
   staleAsks: number;
+  durableFactsRestored: number;
   factsMarkedUnconfirmed: number;
   llmCalls: number;
   chunksProcessed: number;
@@ -58,6 +65,7 @@ export type HygieneResult = {
 const EMPTY: HygieneResult = {
   backfilled: 0,
   staleAsks: 0,
+  durableFactsRestored: 0,
   factsMarkedUnconfirmed: 0,
   llmCalls: 0,
   chunksProcessed: 0,
@@ -98,7 +106,33 @@ export async function runHygiene(params: {
   // ── 1c. Canonical staleness questions (no LLM) ──
   if (tableExists(db, "canonical_facts") && tableExists(db, "research_findings")) {
     try {
-      const stale = db
+      // Repair: a durable fact marked unconfirmed before durable keys were
+      // exempt goes back to active, unless the key already has a current row.
+      const lapsed = db
+        .prepare(`SELECT id, key FROM canonical_facts WHERE status = 'unconfirmed'`)
+        .all() as Array<{ id: string; key: string }>;
+      for (const fact of lapsed) {
+        if (!isDurableCanonicalKey(fact.key)) {
+          continue;
+        }
+        try {
+          const restored = db
+            .prepare(
+              `UPDATE canonical_facts
+                  SET status = 'active', staleness_asked_count = 0, last_staleness_ask_at = NULL
+                WHERE id = ? AND status = 'unconfirmed'
+                  AND NOT EXISTS (SELECT 1 FROM canonical_facts c2
+                                   WHERE c2.key = canonical_facts.key AND c2.status = 'active')`,
+            )
+            .run(fact.id);
+          result.durableFactsRestored += Number(restored.changes);
+        } catch (err) {
+          log.debug(`hygiene durable restore skipped for ${fact.key}: ${String(err)}`);
+        }
+      }
+      // The durable rule is by key shape, so it is applied here rather than
+      // in SQL: scan oldest-first and take the first askable facts.
+      const candidates = db
         .prepare(
           `SELECT id, key, statement, staleness_asked_count
              FROM canonical_facts
@@ -108,12 +142,15 @@ export async function runHygiene(params: {
             ORDER BY COALESCE(last_confirmed_at, first_seen_at) ASC
             LIMIT ?`,
         )
-        .all(now - STALE_AFTER_MS, now - STALE_REASK_MS, STALE_ASKS_PER_CYCLE) as Array<{
+        .all(now - STALE_AFTER_MS, now - STALE_REASK_MS, STALE_SCAN_LIMIT) as Array<{
         id: string;
         key: string;
         statement: string | null;
         staleness_asked_count: number;
       }>;
+      const stale = candidates
+        .filter((fact) => !isDurableCanonicalKey(fact.key))
+        .slice(0, STALE_ASKS_PER_CYCLE);
       for (const fact of stale) {
         if (fact.staleness_asked_count >= STALE_MAX_ASKS) {
           // Terminal state: stop asking, mark honestly unconfirmed.
@@ -121,9 +158,9 @@ export async function runHygiene(params: {
           result.factsMarkedUnconfirmed++;
           continue;
         }
-        const question =
-          `Still true: ${(fact.statement ?? fact.key).slice(0, 200)}? ` +
-          `(last confirmed a while ago — a quick yes/no updates my records)`;
+        // The key leads the line so a "yes" can be recorded against this
+        // exact fact (the prompt block tells the agent to re-pin it).
+        const question = `[${fact.key}] Still true: ${(fact.statement ?? fact.key).slice(0, 200)}?`;
         // Enqueue FIRST; stamp only after success (adversarial F14: a failed
         // enqueue after stamping would silence the fact for 30 days).
         db.prepare(

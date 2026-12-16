@@ -8,8 +8,9 @@ import {
   type CommandInteraction,
   type CommandOptions,
   type ComponentData,
+  ApplicationCommandOptionType,
+  ButtonStyle,
 } from "@buape/carbon";
-import { ApplicationCommandOptionType, ButtonStyle } from "discord-api-types/v10";
 import { resolveHumanDelayConfig } from "../../agents/identity.js";
 import { resolveChunkMode, resolveTextChunkLimit } from "../../auto-reply/chunk.js";
 import type {

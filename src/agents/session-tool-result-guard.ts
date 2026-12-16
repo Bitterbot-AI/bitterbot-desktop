@@ -194,10 +194,8 @@ export function installSessionToolResultGuard(
       emitSessionTranscriptUpdate(sessionFile);
     }
 
-    if (toolCalls.length > 0) {
-      for (const call of toolCalls) {
-        pending.set(call.id, call.name);
-      }
+    for (const call of toolCalls) {
+      pending.set(call.id, call.name);
     }
 
     return result;

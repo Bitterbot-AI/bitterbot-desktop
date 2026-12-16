@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-let findingsQueue: Array<{ finding: string; sourceUrl: string | null }> = [];
+let findingsQueue: Array<{ finding: string; sourceUrl: string | null; memoryCheck?: boolean }> = [];
 let briefQueue: Array<{ question: string; answer: string }> = [];
 let managerAvailable = true;
 
@@ -51,6 +51,35 @@ describe("resolveResearchFindingsBlock", () => {
 
     // Queue drained: next resolution renders nothing.
     expect(await resolve({ promptMode: "full" })).toBeUndefined();
+  });
+
+  it("labels a memory system age check as that, not as research", async () => {
+    managerAvailable = true;
+    findingsQueue = [
+      { finding: "[infra.host] Still true: The host is h1?", sourceUrl: null, memoryCheck: true },
+    ];
+    const block = await resolve({ promptMode: "full" });
+    expect(block).toContain("## Memory check (automatic, from the memory system)");
+    expect(block).toContain("- [infra.host] Still true: The host is h1?");
+    expect(block).toContain("memory_pin");
+    expect(block).not.toContain("## Research Findings");
+    expect(block).not.toContain("while you were away");
+  });
+
+  it("keeps research findings and memory checks in separate sections", async () => {
+    managerAvailable = true;
+    findingsQueue = [
+      { finding: "Looked into X", sourceUrl: null },
+      { finding: "[infra.host] Still true: The host is h1?", sourceUrl: null, memoryCheck: true },
+    ];
+    const block = (await resolve({ promptMode: "full" })) ?? "";
+    const research = block.indexOf("## Research Findings");
+    const check = block.indexOf("## Memory check");
+    expect(research).toBeGreaterThanOrEqual(0);
+    expect(check).toBeGreaterThan(research);
+    expect(block.slice(research, check)).toContain("Looked into X");
+    expect(block.slice(research, check)).not.toContain("Still true");
+    expect(block.slice(check)).toContain("Still true");
   });
 
   it("never renders for minimal or none prompt modes (subagents/cron must not consume findings)", async () => {

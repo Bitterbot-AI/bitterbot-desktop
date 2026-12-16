@@ -11,6 +11,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  isDurableCanonicalKey,
+  canonicalPromotionScore as scoreForDurableTest,
   CANONICAL_RENDER_MAX_CHARS,
   CanonicalFactsStore,
   canonicalPromotionScore,
@@ -1112,5 +1114,77 @@ describe("PLAN-55 Phase 1: scope, evidence_ref, held supersede", () => {
     expect(isCanonicalFactVisibleInScope("project:acme", "")).toBe(false);
     expect(isCanonicalFactVisibleInScope("project:acme", "acme")).toBe(true);
     expect(isCanonicalFactVisibleInScope("project:acme", "Acme Corp")).toBe(false);
+  });
+});
+
+describe("durable facts (who the owner is)", () => {
+  const DAY = 86_400_000;
+
+  it("classifies names, birth details and family as durable, and nothing else", () => {
+    for (const key of [
+      "identity.user.name",
+      "identity.user_name",
+      "identity.name",
+      "identity.birthday",
+      "identity.date_of_birth",
+      "identity.pronouns",
+      "relationship.spouse",
+      "relationship.spouse.name",
+      "relationship.spouse_name",
+      "relationship.wife_name",
+      "relationship.son.name",
+    ]) {
+      expect(isDurableCanonicalKey(key), key).toBe(true);
+    }
+    for (const key of [
+      "identity.location",
+      "identity.work",
+      "identity.timezone",
+      "identity.git_author",
+      "identity.username_format",
+      "relationship.prospect_partner",
+      "relationship.boss.name",
+      "relationship.donna",
+      "project.name",
+      "infra.hostname",
+      "preference.package_manager",
+    ]) {
+      expect(isDurableCanonicalKey(key), key).toBe(false);
+    }
+  });
+
+  it("decayTick never retires a durable fact, however old", () => {
+    const db = makeDb();
+    const store = new CanonicalFactsStore(db);
+    const now = Date.now();
+    store.pin({ key: "identity.user.name", value: "Ada", source: "promotion", confidence: 0.6 });
+    store.pin({ key: "relationship.spouse", value: "Sam", source: "promotion", confidence: 0.6 });
+    store.pin({ key: "identity.location", value: "Lisbon", source: "promotion", confidence: 0.6 });
+    db.prepare(`UPDATE canonical_facts SET last_confirmed_at = ?`).run(now - 900 * DAY);
+
+    expect(store.decayTick(now)).toBe(1);
+    expect(store.get("identity.user.name")?.status).toBe("active");
+    expect(store.get("relationship.spouse")?.status).toBe("active");
+    expect(store.get("identity.location")?.status).toBe("retired");
+  });
+
+  it("a durable fact's promotion score does not fade with age", () => {
+    const now = Date.now();
+    const aged = { confidence: 0.9, mentionCount: 1, lastConfirmedAt: now - 900 * DAY };
+    const fresh = { ...aged, lastConfirmedAt: now };
+    expect(scoreForDurableTest({ ...aged, key: "identity.user.name" }, now)).toBe(
+      scoreForDurableTest({ ...fresh, key: "identity.user.name" }, now),
+    );
+    expect(scoreForDurableTest({ ...aged, key: "identity.location" }, now)).toBeLessThan(
+      scoreForDurableTest({ ...fresh, key: "identity.location" }, now) * 0.05,
+    );
+  });
+
+  it("the owner can still correct a durable fact", () => {
+    const db = makeDb();
+    const store = new CanonicalFactsStore(db);
+    store.pin({ key: "identity.user.name", value: "Ada", source: "owner" });
+    store.pin({ key: "identity.user.name", value: "Ada L.", source: "owner" });
+    expect(store.get("identity.user.name")?.value).toBe("Ada L.");
   });
 });

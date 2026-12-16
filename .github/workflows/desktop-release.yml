@@ -126,11 +126,11 @@ jobs:
           workspaces: desktop/src-tauri
           shared-key: desktop-${{ matrix.label }}
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
         with:
           version: 9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: "pnpm"

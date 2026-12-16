@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { MeshPanel } from "./MeshPanel";
+import { MeshPanel, formatDuration, formatStamp } from "./MeshPanel";
 const fake = vi.hoisted(() => ({ status: "connected", request: vi.fn() }));
 vi.mock("../../stores/gateway-store", () => ({
   useGatewayStore: (select: (s: typeof fake) => unknown) => select(fake),
@@ -172,4 +172,54 @@ it("does not display a stale retry hint on a cancelled batch and discloses compl
   await screen.findByText(/Some work completed before cancellation/);
   expect(screen.queryByText(/Retrying the same shard safely/)).toBeNull();
   expect(screen.queryByText(/Waiting for the operator to confirm/)).toBeNull();
+});
+it("shows when each batch was submitted and finished, and how long it took", async () => {
+  const createdAt = Date.UTC(2026, 11, 15, 10, 0, 0);
+  const finishedAt = createdAt + 95_000;
+  fake.request.mockReset().mockResolvedValue({
+    ...snapshot,
+    batches: [
+      {
+        id: "done",
+        kind: "sha256",
+        items: 2,
+        status: "succeeded",
+        createdAt,
+        finishedAt,
+        shards: [{ status: "succeeded", peerId: peer }],
+      },
+      {
+        id: "live",
+        kind: "sha256",
+        items: 1,
+        status: "running",
+        createdAt: Date.now() - 30_000,
+        shards: [{ status: "queued", peerId: peer }],
+      },
+      // A batch from a gateway that predates the timestamps renders without them.
+      { id: "old", kind: "sha256", items: 1, status: "failed", shards: [] },
+    ],
+    activity: [{ at: createdAt, peer: "", kind: "batch_submitted", items: 2 }],
+  });
+  render(<MeshPanel />);
+  const done = (await screen.findByLabelText("Progress done")).parentElement!;
+  expect(done.textContent).toContain(`Submitted ${formatStamp(createdAt)}`);
+  expect(done.textContent).toContain(`Completed ${formatStamp(finishedAt)}`);
+  expect(done.textContent).toContain("took 1m 35s");
+  expect(done.querySelector("time")?.getAttribute("dateTime")).toBe(
+    new Date(createdAt).toISOString(),
+  );
+  const live = screen.getByLabelText("Progress live").parentElement!;
+  expect(live.textContent).toMatch(/running for 3\ds/);
+  expect(live.textContent).not.toContain("took");
+  const old = screen.getByLabelText("Progress old").parentElement!;
+  expect(old.textContent).not.toContain("Submitted");
+  fireEvent.click(screen.getByText("Recent mesh activity"));
+  expect(screen.getByText(/batch submitted/).textContent).toContain(formatStamp(createdAt));
+});
+it("formats durations compactly", () => {
+  expect(formatDuration(-5)).toBe("0s");
+  expect(formatDuration(59_400)).toBe("59s");
+  expect(formatDuration(95_000)).toBe("1m 35s");
+  expect(formatDuration(3_725_000)).toBe("1h 2m");
 });

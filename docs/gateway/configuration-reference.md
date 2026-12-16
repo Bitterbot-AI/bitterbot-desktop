@@ -2270,6 +2270,7 @@ The P2P orchestrator runs as a Rust sidecar daemon using libp2p. It handles peer
     keyDir: "~/.bitterbot/keys", // Ed25519 keypair for node identity
     httpAddr: "127.0.0.1:9847", // orchestrator dashboard (loopback)
     httpAuthToken: "...", // bearer token for dashboard API
+    usageReporting: { enabled: true }, // anonymous token totals per model
     security: {
       maxSkillSizeBytes: 262144, // 256KB
       maxSkillsPerMinutePerPeer: 10,
@@ -2293,6 +2294,7 @@ The P2P orchestrator runs as a Rust sidecar daemon using libp2p. It handles peer
 - `relayServers`: explicit relay server multiaddresses for client mode. If empty, bootstrap peers are used as relay candidates.
 - `keyDir`: directory for the Ed25519 keypair that determines the node's peer ID. Default: `~/.bitterbot/keys` (always passed to the orchestrator). Identities left in the legacy locations (`<repo>/keys`, `<repo>/desktop/keys`, `~/keys`) are moved there automatically on the next start; a management-tier node with no keypair anywhere refuses to boot rather than silently minting a fresh identity.
 - `httpAddr`: bind address for the orchestrator HTTP dashboard. Default: `"127.0.0.1:9847"` (loopback only).
+- `usageReporting.enabled`: share anonymous token totals per public model with the network management tier, encrypted so only management gateways can read them. No content, cost or per-node records. Default: `true`. See [Anonymous usage totals](/network/usage-reporting).
 - `security.maxSkillSizeBytes`: reject skills larger than this. Default: 256KB.
 - `security.maxSkillsPerMinutePerPeer`: per-peer rate limit. Default: 10.
 - `security.requireSignature`: require Ed25519 signature on all skill envelopes. Default: `true`.

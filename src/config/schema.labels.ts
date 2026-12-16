@@ -8,6 +8,7 @@ export const FIELD_LABELS: Record<string, string> = {
   // PLAN-41 adjudicated D-D: every default-flipped flag must be reachable as
   // a Settings toggle, not just via Raw JSON / dotted keys.
   "p2p.enabled": "P2P Mesh Enabled",
+  "p2p.usageReporting.enabled": "Anonymous Usage Totals",
   "circles.enabled": "Circles Enabled",
   "circles.sandbox.enabled": "Circles Canvas Sandbox",
   "a2a.enabled": "Agent-to-Agent (A2A) Endpoint",
