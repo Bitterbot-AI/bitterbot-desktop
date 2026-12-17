@@ -202,7 +202,7 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
 
   return (
     <section ref={section} className="flex-1 flex flex-col min-w-0 min-h-0">
-      <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 border-b">
         <div className="flex items-center gap-2.5 min-w-0">
           {(() => {
             // Phase B: the same identity as the rail tile, so the pane and the
@@ -524,7 +524,7 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
                 setConfirmDelete(null);
                 if (m.envelopeId) void deleteMessage(circle.circleId, m.envelopeId, own);
               }}
-              className="font-medium px-2.5 py-0.5 rounded bg-destructive text-white"
+              className="font-medium px-2.5 py-0.5 rounded bg-destructive text-danger-foreground"
             >
               {confirmDelete.own ? "Delete" : "Hide"}
             </button>

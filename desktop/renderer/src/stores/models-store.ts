@@ -76,6 +76,7 @@ interface ModelsState {
   sessionModels: Record<string, SessionModelInfo>;
   /** Per-provider credential status from models.auth.list. */
   authStatus: ProviderAuthStatus[];
+  authError: string | null;
   authLoading: boolean;
   /** The node's default model ("provider/model") from sessions.list defaults. */
   defaultModel: string | null;
@@ -159,6 +160,7 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
   catalogLoading: false,
   sessionModels: {},
   authStatus: [],
+  authError: null,
   authLoading: false,
   defaultModel: null,
 
@@ -167,8 +169,9 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     if (catalogLoading || (catalogLoaded && !opts?.force)) return;
     set({ catalogLoading: true });
     try {
-      const request = useGatewayStore.getState().request;
+      const { request, client } = useGatewayStore.getState();
       const res = await request<{ models?: ModelCatalogEntry[] }>("models.list", {});
+      if (client !== useGatewayStore.getState().client) return;
       set({
         catalog: Array.isArray(res?.models) ? res.models : [],
         catalogLoaded: true,
@@ -183,7 +186,7 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
 
   loadSessionModel: async (sessionKey) => {
     const seq = (sessionModelSeq[sessionKey] = (sessionModelSeq[sessionKey] ?? 0) + 1);
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
     // Resolve the UI's session key (often an alias like "default") to the
     // canonical store key so we can match the sessions.list row.
     let canonicalKey = sessionKey;
@@ -198,7 +201,7 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     }
     try {
       const res = await request<SessionsListResult>("sessions.list", {});
-      if (sessionModelSeq[sessionKey] !== seq) {
+      if (client !== useGatewayStore.getState().client || sessionModelSeq[sessionKey] !== seq) {
         // A later load or a sessions.patch won while we were in flight.
         return;
       }
@@ -250,9 +253,16 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     try {
       const request = useGatewayStore.getState().request;
       const res = await request<{ providers?: ProviderAuthStatus[] }>("models.auth.list", {});
-      set({ authStatus: Array.isArray(res?.providers) ? res.providers : [], authLoading: false });
-    } catch {
-      set({ authLoading: false });
+      set({
+        authError: null,
+        authStatus: Array.isArray(res?.providers) ? res.providers : [],
+        authLoading: false,
+      });
+    } catch (err) {
+      set({
+        authLoading: false,
+        authError: err instanceof Error ? err.message : "Check your gateway connection.",
+      });
     }
   },
 

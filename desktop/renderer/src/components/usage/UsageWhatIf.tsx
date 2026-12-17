@@ -46,7 +46,7 @@ export function UsageWhatIf() {
   const options = catalog.filter((m) => m.allowed !== false);
 
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-3">
+    <div className="rounded-xl border border-line bg-card p-4 space-y-3">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h3 className="text-sm font-medium text-foreground">
           What if another model had handled this window?
@@ -122,7 +122,7 @@ export function UsageWhatIf() {
               </div>
             ))}
           </div>
-          <p className="text-2xs text-muted-foreground/60">{result.caveat}</p>
+          <p className="text-2xs text-ink-secondary">{result.caveat}</p>
         </div>
       )}
     </div>

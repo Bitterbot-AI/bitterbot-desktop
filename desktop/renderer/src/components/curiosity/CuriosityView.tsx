@@ -5,6 +5,7 @@ import { describeError } from "../../lib/describe-error";
 import { formatRelativeTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { LoadError } from "../ui/load-error";
 
 // PLAN-54: what the agent is wondering about, what it went and looked up,
 // what it learned (with sources and whether a conversation ever used it),
@@ -104,6 +105,7 @@ function hostOf(url: string): string {
 export function CuriosityView() {
   const status = useGatewayStore((s) => s.status);
   const request = useGatewayStore((s) => s.request);
+  const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<CuriosityStatus | null>(null);
   const [listing, setListing] = useState<CuriosityListing | null>(null);
   const [question, setQuestion] = useState("");
@@ -118,8 +120,9 @@ export function CuriosityView() {
       ]);
       setInfo(s);
       setListing(l);
+      setError(null);
     } catch (err) {
-      toast.error(describeError(err));
+      setError(describeError(err));
     }
   }, [status, request]);
 
@@ -145,13 +148,13 @@ export function CuriosityView() {
   const off = info ? !info.enabled || !info.searchConfigured : false;
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
-      <div className="flex items-start justify-between gap-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
+      {error && <LoadError subject="curiosity" detail={error} retry={refresh} />}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Curiosity</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Curiosity</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Questions your agent is wondering about, what it went and looked up on its own, and
-            whether any of it came in useful. It never asks first; you can stop it here.
+            See what your agent researches on its own, review the sources or pause research.
           </p>
         </div>
         {info && (

@@ -99,6 +99,28 @@ async function send(context: ReturnType<typeof createContext>, runId: string) {
   return respond;
 }
 
+it("checks a lost acknowledgment without ever dispatching a message", async () => {
+  const context = createContext();
+  context.dedupe.set("chat:sent", { sessionKey: "main", ok: true });
+  for (const [key, id, status] of [
+    ["main", "missing", "unknown"],
+    ["other", "sent", "unknown"],
+    ["main", "sent", "ok"],
+  ]) {
+    const respond = vi.fn();
+    await chatHandlers["chat.send"]({
+      params: { sessionKey: key, message: "", idempotencyKey: id, resumeOnly: true },
+      respond,
+      context,
+      client: null,
+    } as never);
+    expect(respond.mock.calls[0]?.[1]).toEqual({ runId: id, status });
+  }
+  expect(context.chatAbortControllers.size).toBe(0);
+  expect(context.broadcast).not.toHaveBeenCalled();
+  expect(context.dedupe.size).toBe(1);
+});
+
 const chatEvents = (context: ReturnType<typeof createContext>) =>
   context.broadcast.mock.calls
     .filter((call) => call[0] === "chat")

@@ -20,7 +20,7 @@ const PADDING = 6;
 export function NetworkGrowthSparkline({ rows, width = 360, height = 80 }: SparklineProps) {
   if (rows.length === 0) {
     return (
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 text-sm">
+      <div className="rounded-xl border border-line bg-card p-4 text-sm">
         <h3 className="text-sm font-medium text-foreground mb-1">Network Growth</h3>
         <p className="text-xs text-muted-foreground/80">
           Snapshot history will populate as bootnodes broadcast over
@@ -68,10 +68,10 @@ export function NetworkGrowthSparkline({ rows, width = 360, height = 80 }: Spark
   const lastSnapshot = new Date(lastPoint!.t * 1000);
 
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-baseline justify-between mb-2">
         <h3 className="text-sm font-medium text-foreground">Network Growth</h3>
-        <span className="text-xs text-muted-foreground/60">
+        <span className="text-xs text-ink-secondary">
           {points.length} snapshot{points.length === 1 ? "" : "s"}
         </span>
       </div>
@@ -84,12 +84,12 @@ export function NetworkGrowthSparkline({ rows, width = 360, height = 80 }: Spark
         <circle cx={lastX} cy={lastY} r="2.5" fill="currentColor" />
       </svg>
       <div className="mt-2 flex items-baseline justify-between text-xs">
-        <span className="text-muted-foreground/60">
+        <span className="text-ink-secondary">
           {minV.toLocaleString()} → {maxV.toLocaleString()} peers
         </span>
         <span className="text-brand font-medium">{lastPoint.v.toLocaleString()}</span>
       </div>
-      <div className="mt-1 flex items-baseline justify-between text-badge text-muted-foreground/60">
+      <div className="mt-1 flex items-baseline justify-between text-badge text-ink-secondary">
         <span>{firstSnapshot.toLocaleString()}</span>
         <span>{lastSnapshot.toLocaleString()}</span>
       </div>

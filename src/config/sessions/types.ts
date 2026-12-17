@@ -86,6 +86,9 @@ export type SessionEntry = {
   memoryFlushCompactionCount?: number;
   cliSessionIds?: Record<string, string>;
   claudeCliSessionId?: string;
+  pinned?: boolean;
+  archived?: boolean;
+  projectId?: string;
   label?: string;
   displayName?: string;
   channel?: string;

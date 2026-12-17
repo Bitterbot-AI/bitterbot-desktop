@@ -32,12 +32,12 @@ const projectsGet: GatewayRequestHandler = async ({ params, respond }) => {
 
 const projectsCreate: GatewayRequestHandler = async ({ params, respond }) => {
   const name = typeof params.name === "string" ? params.name.trim() : "";
-  if (!name) {
+  if (!name || name.length > 100) {
     respond(false, undefined, { code: "INVALID_REQUEST", message: "name required" });
     return;
   }
   const systemPrompt = typeof params.systemPrompt === "string" ? params.systemPrompt : undefined;
-  const project = createProject({ name, systemPrompt });
+  const project = await createProject({ name, systemPrompt });
   respond(true, { project });
 };
 
@@ -54,7 +54,7 @@ const projectsUpdate: GatewayRequestHandler = async ({ params, respond }) => {
   if (typeof params.systemPrompt === "string") {
     updates.systemPrompt = params.systemPrompt;
   }
-  const project = updateProject(id, updates as { name?: string; systemPrompt?: string });
+  const project = await updateProject(id, updates as { name?: string; systemPrompt?: string });
   if (!project) {
     respond(false, undefined, { code: "NOT_FOUND", message: "project not found" });
     return;
@@ -68,7 +68,7 @@ const projectsDelete: GatewayRequestHandler = async ({ params, respond }) => {
     respond(false, undefined, { code: "INVALID_REQUEST", message: "id required" });
     return;
   }
-  const ok = deleteProject(id);
+  const ok = await deleteProject(id);
   if (!ok) {
     respond(false, undefined, { code: "NOT_FOUND", message: "project not found" });
     return;
@@ -99,7 +99,46 @@ const projectsFilesUpload: GatewayRequestHandler = async ({ params, respond }) =
     return;
   }
 
+  if (
+    fileName.length > 160 ||
+    contentBase64.length > 341_336 ||
+    !/\.(txt|md|csv)$/i.test(fileName)
+  ) {
+    respond(false, undefined, {
+      code: "INVALID_REQUEST",
+      message: "Choose a text, Markdown or CSV file up to 256 KB.",
+    });
+    return;
+  }
+  const project = getProject(projectId);
+  if (!project) {
+    respond(false, undefined, { code: "NOT_FOUND", message: "Project unavailable" });
+    return;
+  }
   const content = Buffer.from(contentBase64, "base64");
+  if (
+    project.knowledgeBase.files.reduce((n, f) => n + f.sizeBytes, content.length) >
+    Math.min(256000, project.knowledgeBase.ragThresholdTokens * 3)
+  ) {
+    respond(false, undefined, {
+      code: "INVALID_REQUEST",
+      message: "Project files exceed the context limit. Remove a file or choose a smaller one.",
+    });
+    return;
+  }
+  if (
+    !content.length ||
+    content.length > 256_000 ||
+    content.includes(0) ||
+    content.toString("base64") !== contentBase64 ||
+    !Buffer.from(content.toString("utf8")).equals(content)
+  ) {
+    respond(false, undefined, {
+      code: "INVALID_REQUEST",
+      message: "Choose a valid UTF-8 text file up to 256 KB.",
+    });
+    return;
+  }
   const file = await addProjectFile(projectId, fileName, content);
   if (!file) {
     respond(false, undefined, { code: "NOT_FOUND", message: "project not found" });

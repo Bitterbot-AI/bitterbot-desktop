@@ -47,7 +47,7 @@ const TONE = {
   ok: "text-success",
   warn: "text-warning",
   bad: "text-danger",
-  idle: "text-muted-foreground/60",
+  idle: "text-ink-secondary",
 } as const;
 
 /** Long-running tasks the agent is carrying (PLAN-53 E8), with a way to stop one. */
@@ -98,10 +98,10 @@ export function TasksSection() {
             <p className="text-sm text-foreground line-clamp-2 break-words">{task.goal}</p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs">
               <span className={cn(TONE[state.tone])}>{state.text}</span>
-              <span className="text-muted-foreground/60">
+              <span className="text-ink-secondary">
                 Last activity {formatRelativeTime(task.lastSeenAt)}
               </span>
-              <span className="font-mono text-muted-foreground/40">{task.id}</span>
+              <span className="font-mono text-ink-secondary">{task.id}</span>
             </div>
           </div>
           {canStop && (

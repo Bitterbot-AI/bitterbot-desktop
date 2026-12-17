@@ -1,4 +1,4 @@
-import { Check, ChevronDown, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useGatewayStore } from "../../stores/gateway-store";
@@ -19,6 +19,7 @@ import {
   CommandList,
 } from "../ui/command";
 import { useConfirm } from "../ui/confirm-dialog";
+import { LoadError } from "../ui/load-error";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { KeyEntryModal } from "./KeyEntryModal";
 
@@ -33,6 +34,7 @@ export function ModelsView() {
   const hello = useGatewayStore((s) => s.hello);
   const catalog = useModelsStore((s) => s.catalog);
   const catalogLoading = useModelsStore((s) => s.catalogLoading);
+  const authError = useModelsStore((s) => s.authError);
   const authStatus = useModelsStore((s) => s.authStatus);
   const authLoading = useModelsStore((s) => s.authLoading);
   const defaultModel = useModelsStore((s) => s.defaultModel);
@@ -123,13 +125,11 @@ export function ModelsView() {
   const unconfigured = authStatus.filter((p) => p.winningSource === null);
 
   return (
-    <div className="h-full overflow-y-auto p-4 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       {confirmElement}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <KeyRound className="h-4 w-4" /> Models &amp; Keys
-          </h2>
+          <h1 className="text-2xl font-semibold">Models &amp; Keys</h1>
           <p className="text-sm text-muted-foreground">
             Switch the default model and manage provider credentials. Changes apply live.
           </p>
@@ -143,22 +143,27 @@ export function ModelsView() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Default model</CardTitle>
         </CardHeader>
-        <CardContent className="flex items-center gap-2">
+        <CardContent className="flex flex-wrap items-center gap-3">
           <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
             <PopoverTrigger asChild>
               <button
+                title={defaultModel ?? undefined}
                 disabled={!setDefaultSupported || settingDefault || status !== "connected"}
-                className="h-8 px-3 text-sm rounded-md border border-border bg-muted/40 hover:bg-muted/90 inline-flex items-center gap-2 disabled:opacity-60"
+                className="max-w-full h-9 px-3 text-sm rounded-md border border-border bg-muted/40 hover:bg-muted/90 inline-flex items-center gap-2 disabled:opacity-60"
               >
                 {settingDefault ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <span className="truncate max-w-[320px]">{defaultModel ?? "unknown"}</span>
+                  <span className="truncate max-w-[320px]">
+                    {catalog.find((m) => m.provider + "/" + m.id === defaultModel)?.name ||
+                      defaultModel ||
+                      "Choose a model"}
+                  </span>
                 )}
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>
             </PopoverTrigger>
-            <PopoverContent className="w-[340px] p-0" align="start">
+            <PopoverContent className="w-[min(340px,calc(100vw-2rem))] p-0" align="start">
               <Command>
                 <CommandInput placeholder="Search models…" />
                 <CommandList>
@@ -210,6 +215,7 @@ export function ModelsView() {
             <Button
               size="sm"
               variant="ghost"
+              aria-label="Refresh providers"
               onClick={() => void loadAuthStatus()}
               disabled={authLoading}
             >
@@ -217,7 +223,15 @@ export function ModelsView() {
             </Button>
           </div>
 
-          {authStatus.length === 0 && (
+          {authError && (
+            <LoadError
+              subject="providers"
+              detail={authError}
+              retry={loadAuthStatus}
+              busy={authLoading}
+            />
+          )}
+          {!authError && authStatus.length === 0 && (
             <p className="text-sm text-muted-foreground">
               {authLoading ? "Loading provider status…" : "No providers found."}
             </p>

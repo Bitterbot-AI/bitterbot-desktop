@@ -8,7 +8,7 @@ export function UsageSessionsList({ sessions }: { sessions: UsageSessionSummary[
     return <p className="text-xs text-muted-foreground">No sessions with usage in this window.</p>;
   }
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm overflow-hidden">
+    <div className="rounded-xl border border-line bg-card overflow-hidden">
       <h3 className="text-sm font-medium text-foreground px-4 py-3 border-b border-border/10">
         Sessions ({sessions.length})
       </h3>
@@ -22,7 +22,7 @@ export function UsageSessionsList({ sessions }: { sessions: UsageSessionSummary[
               <span className="text-xs text-foreground truncate block" title={s.sessionKey}>
                 {s.label}
               </span>
-              <span className="text-badge text-muted-foreground/60 truncate block">
+              <span className="text-badge text-ink-secondary truncate block">
                 {[s.agentId, s.channel, s.models.slice(0, 2).join(", ")]
                   .filter(Boolean)
                   .join(" · ")}
@@ -30,7 +30,7 @@ export function UsageSessionsList({ sessions }: { sessions: UsageSessionSummary[
               </span>
             </div>
             <div className="flex items-center gap-3 flex-shrink-0 text-xs tabular-nums">
-              <span className="text-muted-foreground/60">{s.calls} calls</span>
+              <span className="text-ink-secondary">{s.calls} calls</span>
               <span className="text-muted-foreground" title="cache hit rate">
                 {formatPct(s.cacheHitRate)}
               </span>

@@ -58,7 +58,7 @@ export function SpendCard() {
     <button
       type="button"
       onClick={() => setActiveTab("usage")}
-      className="w-full text-left rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 hover:bg-card/80 transition-colors"
+      className="w-full text-left rounded-xl border border-line bg-card p-4 hover:bg-card/80 transition-colors"
       data-testid="overview-spend-card"
     >
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -119,7 +119,7 @@ export function SpendCard() {
         </div>
       )}
       {summary.cacheHealth.lastChatTs && (
-        <p className="mt-1 text-3xs text-muted-foreground/50">
+        <p className="mt-1 text-3xs text-ink-secondary">
           last model call {formatRelativeTime(summary.cacheHealth.lastChatTs)}
         </p>
       )}

@@ -56,11 +56,11 @@ function resolveProjectKnowledgeDir(projectId: string): string {
 function readProjectsFromConfig(): ProjectConfig[] {
   const cfg = loadConfig();
   const raw = (cfg as Record<string, unknown>).projects as { list?: ProjectConfig[] } | undefined;
-  return Array.isArray(raw?.list) ? raw.list : [];
+  return Array.isArray(raw?.list) ? structuredClone(raw.list) : [];
 }
 
 async function writeProjectsToConfig(projects: ProjectConfig[]): Promise<void> {
-  const cfg = loadConfig();
+  const cfg = { ...loadConfig() };
   (cfg as Record<string, unknown>).projects = { list: projects };
   await writeConfigFile(cfg);
 }
@@ -71,7 +71,14 @@ function toProject(pc: ProjectConfig): Project {
     name: pc.name,
     systemPrompt: pc.systemPrompt ?? "",
     knowledgeBase: {
-      files: pc.knowledgeBase?.files ?? [],
+      // Never open or delete an arbitrary path from a configuration file.
+      files: (pc.knowledgeBase?.files ?? []).map((f) => ({
+        ...f,
+        path: path.join(
+          resolveProjectKnowledgeDir(pc.id),
+          f.id + "_" + f.name.replace(/[^a-zA-Z0-9._-]/g, "_"),
+        ),
+      })),
       autoRag: pc.knowledgeBase?.autoRag ?? true,
       ragThresholdTokens: pc.knowledgeBase?.ragThresholdTokens ?? 100_000,
     },

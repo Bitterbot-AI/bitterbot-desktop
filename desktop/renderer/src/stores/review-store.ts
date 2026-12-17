@@ -73,6 +73,7 @@ export const useReviewStore = create<ReviewStore>((set, get) => ({
         gateway.request<{ actions: unknown[] }>("review.list", { status: "pending" }),
         gateway.request<{ actions: unknown[] }>("review.list", { status: "all", limit: 100 }),
       ]);
+      if (useGatewayStore.getState().client !== gateway.client) return;
       set({
         pending: pendingRes.actions.filter(isAction),
         history: allRes.actions.filter(isAction),
@@ -96,6 +97,7 @@ export const useReviewStore = create<ReviewStore>((set, get) => ({
         decision,
         ...(opts?.always ? { always: true } : {}),
       });
+      if (useGatewayStore.getState().client !== gateway.client) return null;
       if (isAction(action)) {
         set((s) => ({
           pending: s.pending.filter((a) => a.id !== id),
@@ -136,6 +138,8 @@ export const useReviewStore = create<ReviewStore>((set, get) => ({
     const unsubscribeEvents = useGatewayStore.getState().subscribe(onEvent);
     // A reconnect may have missed events; reload.
     const unsubscribeConnection = useGatewayStore.subscribe((next, prev) => {
+      if (next.client !== prev.client || next.status !== "connected")
+        set({ pending: [], history: [], loaded: false, unsupported: false });
       if (next.status === "connected" && prev.status !== "connected") {
         void get().load();
       }

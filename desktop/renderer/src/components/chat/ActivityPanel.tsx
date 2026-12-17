@@ -4,6 +4,7 @@ import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { type ReviewAction, type ReviewStatus, useReviewStore } from "../../stores/review-store";
 import { BrowserReplays, ReplayPlayer, type ReplaySession } from "./BrowserReplays";
+import { ReviewRequests } from "./ReviewRequests";
 
 const CLASS_LABEL: Record<string, string> = {
   spend: "spend",
@@ -22,9 +23,7 @@ export function ActivityPanel() {
   const history = useReviewStore((s) => s.history);
   const loaded = useReviewStore((s) => s.loaded);
   const unsupported = useReviewStore((s) => s.unsupported);
-  const listen = useReviewStore((s) => s.listen);
 
-  useEffect(() => listen(), [listen]);
   const status = useGatewayStore((s) => s.status);
   const request = useGatewayStore((s) => s.request);
   const [replays, setReplays] = useState<ReplaySession[]>([]);
@@ -46,6 +45,8 @@ export function ActivityPanel() {
   }
   return (
     <div className="flex-1 overflow-auto">
+      <h3 className="p-4 text-sm font-semibold">Activity across all chats</h3>
+      <ReviewRequests global />
       <Payments />
       <BrowserReplays
         sessions={replays}

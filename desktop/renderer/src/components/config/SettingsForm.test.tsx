@@ -249,8 +249,8 @@ describe("SettingsForm truth layer (PLAN-56 Phase 1)", () => {
     );
     const sw = screen.getByRole("switch", { name: "Update Check on Start" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    const row = sw.closest("div.flex.items-center.gap-3") as HTMLElement;
-    expect(row.textContent).toContain("default");
+    const row = sw.closest("[data-setting]");
+    expect(row?.textContent).toContain("default");
   });
 
   it("shows the default badge for a load-time default that is absent from the file", () => {
@@ -264,12 +264,13 @@ describe("SettingsForm truth layer (PLAN-56 Phase 1)", () => {
     );
     const sw = screen.getByRole("switch", { name: "P2P Mesh Enabled" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    const row = sw.closest("div.flex.items-center.gap-3") as HTMLElement;
-    expect(row.textContent).toContain("default");
+    const row = sw.closest("[data-setting]");
+    expect(row?.textContent).toContain("default");
     // A key that IS in the file carries no badge.
     const channel = screen.getByRole("combobox", { name: "Update Channel" });
-    const channelRow = channel.closest("div.flex.items-center.gap-3") as HTMLElement;
-    expect(channelRow.textContent).not.toContain("default");
+    const channelRow = channel.closest("[data-setting]");
+    expect(channelRow).toBeTruthy();
+    expect(channelRow?.textContent).not.toContain("default");
   });
 
   it("pins a default explicitly when toggled and saved", async () => {

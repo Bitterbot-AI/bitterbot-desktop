@@ -3,6 +3,7 @@ import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import { cn } from "../../lib/utils";
 import { useCirclesStore } from "../../stores/circles-store";
 import { EnableFlagButton } from "../config/EnableFlagButton";
+import { LoadError } from "../ui/load-error";
 import { CIRCLE_STARTERS, type CircleStarter } from "./circle-starters";
 import { CircleChat } from "./CircleChat";
 import { CircleRail } from "./CircleRail";
@@ -86,6 +87,20 @@ export function CirclesView() {
   );
   useGatewayEvent("circles", onCirclesEvent);
 
+  if (!status && noticeLevel === "error" && notice)
+    return (
+      <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:p-6">
+        <h1 className="text-2xl font-semibold">Circles</h1>
+        <LoadError
+          subject="circles"
+          detail={notice}
+          retry={() => {
+            setNotice(null);
+            void refresh();
+          }}
+        />
+      </div>
+    );
   if (loading) {
     return <div className="p-8 text-muted-foreground">Loading your circles…</div>;
   }
@@ -121,7 +136,7 @@ export function CirclesView() {
               : "bg-circle-you-soft/60 text-foreground",
           )}
         >
-          <span>{notice}</span>
+          <span className="[overflow-wrap:anywhere]">{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="underline shrink-0">
             dismiss
           </button>

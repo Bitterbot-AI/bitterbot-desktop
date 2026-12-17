@@ -300,7 +300,7 @@ export function UpdateCard() {
 
   if (!supported) {
     return (
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+      <div className="rounded-xl border border-line bg-card p-4">
         <h2 className="text-sm font-medium text-foreground mb-1">Node Version</h2>
         <p className="text-xs text-muted-foreground">
           This gateway predates in-UI updates. Update it once from the terminal (
@@ -311,7 +311,7 @@ export function UpdateCard() {
   }
 
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-sm font-medium text-foreground">Node Version</h2>
         {info && (
@@ -401,7 +401,7 @@ export function UpdateCard() {
                 </li>
               ))}
               {(behind ?? 0) > 8 && (
-                <li className="text-xs text-muted-foreground/60">…and {(behind ?? 0) - 8} more</li>
+                <li className="text-xs text-ink-secondary">…and {(behind ?? 0) - 8} more</li>
               )}
             </ul>
           </div>

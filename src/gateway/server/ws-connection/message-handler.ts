@@ -927,7 +927,12 @@ export function attachGatewayWsMessageHandler(params: {
             host: os.hostname(),
             connId,
           },
-          features: { methods: gatewayMethods, events },
+          features: {
+            methods: scopes.includes("operator.admin")
+              ? gatewayMethods
+              : gatewayMethods.filter((method) => method !== "sessions.search"),
+            events,
+          },
           snapshot,
           canvasHostUrl,
           auth: deviceToken

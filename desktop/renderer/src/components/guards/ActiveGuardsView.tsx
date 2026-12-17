@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { LoadError } from "../ui/load-error";
 import { InterventionEventCard, type InterventionFiredEvent } from "./InterventionEventCard";
 
 interface InterceptorSummary {
@@ -60,14 +61,8 @@ interface GuardsStatusPayload {
 
 const MAX_LIVE_EVENTS = 30;
 
-function valueScore(s: InterceptorSummary): number {
-  const denom = s.successCount + s.failureCount;
-  if (denom === 0) return 0;
-  return s.successCount / denom;
-}
-
 function valueLabel(score: number, fires: number): { label: string; tone: string } {
-  if (fires === 0) return { label: "no data yet", tone: "text-muted-foreground/60" };
+  if (fires === 0) return { label: "no data yet", tone: "text-ink-secondary" };
   if (score >= 0.8) return { label: "strong", tone: "text-success" };
   if (score >= 0.5) return { label: "useful", tone: "text-warning" };
   return { label: "weak", tone: "text-danger" };
@@ -123,10 +118,10 @@ export function ActiveGuardsView() {
   }, [status]);
 
   return (
-    <div className="h-full overflow-y-auto px-4 py-6 space-y-6">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-center gap-4">
         <div>
-          <h1 className="text-xl font-semibold">Active Guards</h1>
+          <h1 className="text-2xl font-semibold">Active Guards</h1>
           <p className="text-sm text-muted-foreground">
             Safety rules that run before your agent acts — deterministic checks on tool use,
             independent of model judgment.
@@ -146,17 +141,13 @@ export function ActiveGuardsView() {
         </button>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg border border-danger/30 bg-danger/10 text-danger text-xs">
-          {error}
-        </div>
-      )}
+      {error && <LoadError subject="active guards" detail={error} retry={refresh} />}
 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-brand-cyan">
-          Registered Interceptors ({status?.registered.length ?? 0})
+          Registered Interceptors {status ? "(" + status.registered.length + ")" : ""}
         </h2>
-        {(!status || status.registered.length === 0) && !loading && (
+        {status && status.registered.length === 0 && !loading && !error && (
           <div className="p-4 rounded-lg border border-border/20 bg-card/60 text-sm text-muted-foreground">
             No safety rules registered yet. Restart the gateway to pick up the built-in set.
           </div>
@@ -170,10 +161,7 @@ export function ActiveGuardsView() {
               totalFires === 0 ? 0 : totalSuccess / Math.max(1, totalSuccess + totalFailure);
             const vl = valueLabel(score, totalFires);
             return (
-              <div
-                key={skill}
-                className="rounded-xl border border-border/30 bg-card/70 backdrop-blur-sm p-3 space-y-2"
-              >
+              <div key={skill} className="rounded-xl border border-line bg-card p-3 space-y-2">
                 <div className="flex items-center gap-2">
                   <div className="font-medium">{skill}</div>
                   <span className={cn("text-badge ml-auto", vl.tone)}>{vl.label}</span>

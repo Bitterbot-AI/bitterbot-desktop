@@ -19,6 +19,8 @@ import {
   type SpendGrantRow,
 } from "../../stores/spend-grants-store";
 import { EnableFlagButton } from "../config/EnableFlagButton";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../ui/dialog";
+import { LoadError } from "../ui/load-error";
 
 const DAY = 86_400;
 
@@ -50,7 +52,7 @@ function fmtPeriod(sec: number): string {
 }
 function fmtPayee(a: string): string {
   if (a === "*") return "any payee";
-  return a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
+  return a;
 }
 function fmtDate(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleString(undefined, {
@@ -83,20 +85,20 @@ function ApprovalCard({
 }) {
   return (
     <div className="rounded-xl border border-warning/30 bg-warning/5 p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-44 [overflow-wrap:anywhere]">
           <div className="text-lg font-semibold text-foreground">
             {fmtUsd(approval.amountUsd)}{" "}
             <span className="text-sm font-normal text-muted-foreground">
               to {fmtPayee(approval.payee)}
             </span>
           </div>
-          <p className="text-xs text-muted-foreground truncate">{approval.reason}</p>
+          <p className="text-sm text-ink-secondary">{approval.reason}</p>
           <p className="text-2xs text-muted-foreground/70 mt-0.5">
             {fmtAgo(approval.createdAt)}
             {stepUp && (
               <span className="ml-2 inline-flex items-center gap-1 text-brand">
-                <Fingerprint className="h-3 w-3" /> passkey required
+                <Fingerprint className="h-3 w-3" /> confirmation needed
               </span>
             )}
           </p>
@@ -107,7 +109,7 @@ function ApprovalCard({
             disabled={busy}
             className={cn(
               "flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg font-medium transition-colors",
-              "bg-success text-white hover:bg-success/90 disabled:opacity-50",
+              "bg-success text-success-foreground hover:bg-success/90 disabled:opacity-50",
             )}
           >
             <Check className="h-3.5 w-3.5" /> Approve
@@ -145,41 +147,52 @@ function StepUpModal({
 }) {
   const [phase, setPhase] = useState<"passkey" | "typed">("passkey");
   const [typed, setTyped] = useState("");
-  const attempted = useRef(false);
-
+  const ceremony = useRef<Promise<boolean> | null>(null);
+  const confirmRef = useRef(onConfirm);
+  confirmRef.current = onConfirm;
   useEffect(() => {
-    if (attempted.current) return;
-    attempted.current = true;
-    void (async () => {
-      const ok = await passkeyCeremony();
-      if (ok) onConfirm("passkey");
-      else setPhase("typed");
-    })();
-  }, [onConfirm]);
+    let active = true;
+    ceremony.current ??= passkeyCeremony();
+    void ceremony.current.then(
+      (ok) => {
+        if (!active) return;
+        if (ok) confirmRef.current("passkey");
+        else setPhase("typed");
+      },
+      () => {
+        if (active) setPhase("typed");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
     >
-      <div className="w-full max-w-sm rounded-xl border border-border/30 bg-card p-5 space-y-4 shadow-xl">
+      <DialogContent className="max-w-sm max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center gap-2">
           <Fingerprint className="h-5 w-5 text-brand" />
-          <h3 className="text-sm font-semibold text-foreground">Confirm a high-value spend</h3>
+          <DialogTitle className="pr-5 text-base">Confirm a high-value spend</DialogTitle>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Approving {fmtUsd(approval.amountUsd)} to {fmtPayee(approval.payee)} needs your
-          confirmation.
-        </p>
+        <DialogDescription className="break-all">
+          Approve {fmtUsd(approval.amountUsd)} to {approval.payee}?
+        </DialogDescription>
+        <p className="text-sm text-ink-secondary [overflow-wrap:anywhere]">{approval.reason}</p>
         {phase === "passkey" ? (
           <p className="text-xs text-muted-foreground">Waiting for your passkey / biometric…</p>
         ) : (
           <div className="space-y-2">
-            <label className="text-xs text-muted-foreground">
-              No passkey available — type <span className="font-semibold">APPROVE</span> to confirm.
+            <label htmlFor="spend-approval" className="text-xs text-muted-foreground">
+              Type <span className="font-semibold">APPROVE</span> to confirm.
             </label>
             <input
+              id="spend-approval"
               autoFocus
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
@@ -204,15 +217,15 @@ function StepUpModal({
               disabled={typed.trim().toUpperCase() !== "APPROVE"}
               className={cn(
                 "px-3 py-1.5 text-xs rounded-lg font-medium transition-colors",
-                "bg-success text-white hover:bg-success/90 disabled:opacity-50 disabled:cursor-not-allowed",
+                "bg-success text-success-foreground hover:bg-success/90 disabled:opacity-50 disabled:cursor-not-allowed",
               )}
             >
               Confirm
             </button>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -227,7 +240,7 @@ function GrantRow({
 }) {
   const payees = grant.scope.allowed_payees.map(fmtPayee).join(", ");
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
+    <div className="rounded-xl border border-line bg-card p-4 flex items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <div className="text-sm font-medium text-foreground">
           {fmtUsd(grant.allowance.amount)}{" "}
@@ -239,7 +252,7 @@ function GrantRow({
             </span>
           )}
         </div>
-        <p className="text-xs text-muted-foreground truncate">to {payees}</p>
+        <p className="text-xs text-ink-secondary [overflow-wrap:anywhere]">to {payees}</p>
         <p className="text-2xs text-muted-foreground/70">expires {fmtDate(grant.exp)}</p>
       </div>
       <button
@@ -292,10 +305,7 @@ function AddGrantForm({
   };
 
   return (
-    <form
-      onSubmit={submit}
-      className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-3"
-    >
+    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-4 space-y-3">
       <h3 className="text-sm font-medium text-foreground">Create a spend grant</h3>
       <div>
         <label className="text-xs text-muted-foreground">
@@ -361,7 +371,7 @@ function AddGrantForm({
         disabled={busy || !allowanceUsd || Number(allowanceUsd) <= 0}
         className={cn(
           "px-4 py-1.5 text-xs rounded-lg font-medium transition-colors",
-          "bg-brand text-white hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed",
+          "bg-brand text-brand-foreground hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed",
         )}
       >
         Create Grant
@@ -396,6 +406,8 @@ export function SpendGrantsView() {
       return false;
     }
   });
+  const revision = useRef(0);
+  const [ready, setReady] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const dismissFirstRun = useCallback(() => {
@@ -426,6 +438,7 @@ export function SpendGrantsView() {
 
   const refresh = useCallback(async () => {
     if (gwStatus !== "connected") return;
+    const ticket = ++revision.current;
     setLoading(true);
     try {
       const [gRes, aRes, cRes] = await Promise.allSettled([
@@ -435,9 +448,34 @@ export function SpendGrantsView() {
         }>,
         request("config.get", {}) as Promise<{ config?: Record<string, unknown> }>,
       ]);
-      if (gRes.status === "fulfilled") setGrants(gRes.value?.grants ?? []);
-      if (aRes.status === "fulfilled") setApprovals(aRes.value?.approvals ?? []);
-      if (cRes.status === "fulfilled") {
+      if (ticket !== revision.current) return;
+      if (
+        gRes.status !== "fulfilled" ||
+        !Array.isArray(gRes.value?.grants) ||
+        aRes.status !== "fulfilled" ||
+        !Array.isArray(aRes.value?.approvals) ||
+        cRes.status !== "fulfilled" ||
+        !cRes.value?.config
+      ) {
+        throw new Error(
+          "The gateway did not return all grants, requests and policy settings. Retry to review the current limits.",
+        );
+      }
+      setGrants(gRes.value.grants);
+      setApprovals(aRes.value.approvals);
+      setStepUp((previous) =>
+        previous &&
+        aRes.value.approvals?.some(
+          (a) =>
+            a.approvalId === previous.approvalId &&
+            a.amountUsd === previous.amountUsd &&
+            a.payee === previous.payee &&
+            a.status === "pending",
+        )
+          ? previous
+          : null,
+      );
+      {
         const cfg = cRes.value?.config as
           | {
               a2a?: {
@@ -453,10 +491,13 @@ export function SpendGrantsView() {
         setStepUpThresholdUsd(typeof threshold === "number" && threshold > 0 ? threshold : null);
       }
       setError(null);
+      setReady(true);
     } catch (err) {
+      setReady(false);
+      setStepUp(null);
       setError(err instanceof Error ? err.message : "Failed to load spend grants");
     } finally {
-      setLoading(false);
+      if (ticket === revision.current) setLoading(false);
     }
   }, [
     gwStatus,
@@ -470,10 +511,12 @@ export function SpendGrantsView() {
   ]);
 
   useEffect(() => {
+    setReady(false);
     void refresh();
     // Poll so a newly-raised escalation appears without a manual refresh.
     intervalRef.current = setInterval(() => void refresh(), 15_000);
     return () => {
+      revision.current++;
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
   }, [refresh]);
@@ -519,10 +562,10 @@ export function SpendGrantsView() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+          <h1 className="text-2xl font-semibold text-foreground flex items-center gap-2">
             <Coins className="h-6 w-6 text-brand" /> Spend Grants
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -543,123 +586,134 @@ export function SpendGrantsView() {
         </button>
       </div>
 
-      {error && <p className="text-sm text-danger">{error}</p>}
-
-      {/* First-run conservative defaults (D-4) */}
-      {showFirstRun && (
-        <div className="rounded-xl border border-brand/30 bg-brand/5 p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-brand flex-shrink-0" />
-            <h3 className="text-sm font-semibold text-foreground">Start safe</h3>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            No spend policy is set yet. Apply conservative defaults so your agent can’t spend
-            unbidden: it must have a grant to pay (out-of-scope spends pause for your approval), and
-            approvals of {fmtUsd(SAFE_DEFAULT_STEPUP_USD)}+ ask for a passkey confirmation. You can
-            loosen this any time.
-          </p>
-          <div className="flex items-center gap-2">
-            <EnableFlagButton
-              patch={SAFE_DEFAULTS_PATCH}
-              label="Apply safe defaults"
-              onDone={() => {
-                dismissFirstRun();
-                void refresh();
-              }}
-            />
-            <button
-              onClick={dismissFirstRun}
-              className="px-3 py-1.5 text-xs rounded-lg border border-border/30 text-muted-foreground hover:bg-card/80"
-            >
-              Not now
-            </button>
-          </div>
+      {error && <LoadError subject="spend grants" detail={error} retry={refresh} busy={loading} />}
+      {!ready && !error && (
+        <div role="status">
+          {gwStatus === "connected"
+            ? "Loading spend grants…"
+            : "Connect to the gateway to review grants."}
         </div>
       )}
-
-      {/* Enforcement status + toggle */}
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheck
-            className={cn(
-              "h-5 w-5 flex-shrink-0",
-              grantsRequired ? "text-success" : "text-muted-foreground",
-            )}
-          />
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              {grantsRequired ? "Grants required" : "Grants optional"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {grantsRequired
-                ? "Spends without a covering grant are paused for your approval."
-                : "The agent may spend within its caps even without a grant. Turn this on to require approval for out-of-scope spends."}
-            </p>
-            {stepUpThresholdUsd !== null && (
-              <p className="text-2xs text-brand mt-0.5 flex items-center gap-1">
-                <Fingerprint className="h-3 w-3" /> Approvals of {fmtUsd(stepUpThresholdUsd)}+
-                require a passkey confirmation.
+      {ready && !error && gwStatus === "connected" && (
+        <>
+          {/* First-run conservative defaults (D-4) */}
+          {showFirstRun && (
+            <div className="rounded-xl border border-brand/30 bg-brand/5 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-brand flex-shrink-0" />
+                <h3 className="text-sm font-semibold text-foreground">Start safe</h3>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                No spend policy is set yet. Apply conservative defaults so your agent can’t spend
+                unbidden: it must have a grant to pay (out-of-scope spends pause for your approval),
+                and approvals of {fmtUsd(SAFE_DEFAULT_STEPUP_USD)}+ ask for a passkey confirmation.
+                You can loosen this any time.
               </p>
-            )}
+              <div className="flex items-center gap-2">
+                <EnableFlagButton
+                  patch={SAFE_DEFAULTS_PATCH}
+                  label="Apply safe defaults"
+                  onDone={() => {
+                    dismissFirstRun();
+                    void refresh();
+                  }}
+                />
+                <button
+                  onClick={dismissFirstRun}
+                  className="px-3 py-1.5 text-xs rounded-lg border border-border/30 text-muted-foreground hover:bg-card/80"
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Enforcement status + toggle */}
+          <div className="rounded-xl border border-line bg-card p-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck
+                className={cn(
+                  "h-5 w-5 flex-shrink-0",
+                  grantsRequired ? "text-success" : "text-muted-foreground",
+                )}
+              />
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  {grantsRequired ? "Grants required" : "Grants optional"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {grantsRequired
+                    ? "Spends without a covering grant are paused for your approval."
+                    : "The agent may spend within its caps even without a grant. Turn this on to require approval for out-of-scope spends."}
+                </p>
+                {stepUpThresholdUsd !== null && (
+                  <p className="text-2xs text-brand mt-0.5 flex items-center gap-1">
+                    <Fingerprint className="h-3 w-3" /> Approvals of {fmtUsd(stepUpThresholdUsd)}+
+                    require additional confirmation.
+                  </p>
+                )}
+              </div>
+            </div>
+            <EnableFlagButton
+              patch={{ a2a: { payment: { consent: { grantsRequired: !grantsRequired } } } }}
+              label={grantsRequired ? "Make optional" : "Require grants"}
+              onDone={() => void refresh()}
+            />
           </div>
-        </div>
-        <EnableFlagButton
-          patch={{ a2a: { payment: { consent: { grantsRequired: !grantsRequired } } } }}
-          label={grantsRequired ? "Make optional" : "Require grants"}
-          onDone={() => void refresh()}
-        />
-      </div>
 
-      {/* Pending approvals — the escalation surface, most urgent */}
-      {approvals.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">
-            Awaiting your approval <span className="text-warning">({approvals.length})</span>
-          </h2>
-          {approvals.map((a) => (
-            <ApprovalCard
-              key={a.approvalId}
-              approval={a}
-              busy={busy}
-              stepUp={needsStepUp(a.amountUsd)}
-              onApprove={() => requestApprove(a)}
-              onDeny={(id) => void act("spendGrant.deny", { approvalId: id }, "Denied")}
+          {/* Pending approvals — the escalation surface, most urgent */}
+          {approvals.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Awaiting your approval <span className="text-warning">({approvals.length})</span>
+              </h2>
+              {approvals.map((a) => (
+                <ApprovalCard
+                  key={a.approvalId}
+                  approval={a}
+                  busy={busy}
+                  stepUp={needsStepUp(a.amountUsd)}
+                  onApprove={() => requestApprove(a)}
+                  onDeny={(id) => void act("spendGrant.deny", { approvalId: id }, "Denied")}
+                />
+              ))}
+            </section>
+          )}
+
+          {/* Active grants */}
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">Active grants</h2>
+            {grants.length === 0 ? (
+              <p className="text-sm text-muted-foreground rounded-xl border border-border/20 bg-card/40 p-4">
+                No active grants. Create one below to let your agent spend autonomously within a
+                budget.
+              </p>
+            ) : (
+              grants.map((g) => (
+                <GrantRow
+                  key={g.grant_id}
+                  grant={g}
+                  busy={busy}
+                  onRevoke={(id) => void act("spendGrant.revoke", { grantId: id }, "Grant revoked")}
+                />
+              ))
+            )}
+          </section>
+
+          <AddGrantForm onAdd={handleAdd} busy={busy} />
+
+          {stepUp && (
+            <StepUpModal
+              approval={stepUp}
+              onConfirm={(method) => {
+                const id = stepUp.approvalId;
+                setStepUp(null);
+                doApprove(id, method);
+              }}
+              onCancel={() => setStepUp(null)}
             />
-          ))}
-        </section>
-      )}
-
-      {/* Active grants */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-foreground">Active grants</h2>
-        {grants.length === 0 ? (
-          <p className="text-sm text-muted-foreground rounded-xl border border-border/20 bg-card/40 p-4">
-            No active grants. Create one below to let your agent spend autonomously within a budget.
-          </p>
-        ) : (
-          grants.map((g) => (
-            <GrantRow
-              key={g.grant_id}
-              grant={g}
-              busy={busy}
-              onRevoke={(id) => void act("spendGrant.revoke", { grantId: id }, "Grant revoked")}
-            />
-          ))
-        )}
-      </section>
-
-      <AddGrantForm onAdd={handleAdd} busy={busy} />
-
-      {stepUp && (
-        <StepUpModal
-          approval={stepUp}
-          onConfirm={(method) => {
-            const id = stepUp.approvalId;
-            setStepUp(null);
-            doApprove(id, method);
-          }}
-          onCancel={() => setStepUp(null)}
-        />
+          )}
+        </>
       )}
     </div>
   );

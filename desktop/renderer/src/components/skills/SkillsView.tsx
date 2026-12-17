@@ -10,6 +10,7 @@ import {
   type SkillStatus,
   useSkillsStore,
 } from "../../stores/skills-store";
+import { LoadError } from "../ui/load-error";
 import { AgentAllowlistEditor } from "./AgentAllowlistEditor";
 import { EvolutionPanel } from "./EvolutionPanel";
 import { IncomingPanel } from "./IncomingPanel";
@@ -363,9 +364,9 @@ export function SkillsView() {
   }, [subscribe, refreshIncomingCount]);
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">Skills</h1>
+        <h1 className="text-2xl font-semibold text-foreground">Skills</h1>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowTrustSettings(true)}
@@ -440,6 +441,7 @@ function InstalledSkillsView() {
   const request = useGatewayStore((s) => s.request);
   const subscribe = useGatewayStore((s) => s.subscribe);
   const skills = useSkillsStore((s) => s.skills);
+  const loadError = useSkillsStore((s) => s.error);
   const loading = useSkillsStore((s) => s.loading);
   const filter = useSkillsStore((s) => s.filter);
   const setSkills = useSkillsStore((s) => s.setSkills);
@@ -592,7 +594,7 @@ function InstalledSkillsView() {
       list.push(skill);
       map.set(cat, list);
     }
-    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return [...map.entries()].toSorted(([a], [b]) => a.localeCompare(b));
   }, [filtered]);
 
   const readyCount = skills.filter((s) => s.state === "ready").length;
@@ -655,6 +657,9 @@ function InstalledSkillsView() {
         </div>
       </div>
 
+      {loadError && (
+        <LoadError subject="skills" detail={loadError} retry={refresh} busy={loading} />
+      )}
       <div className="flex flex-wrap gap-1 border-b border-border/20">
         {TABS.map((t) => {
           const active = t.id === tab;
@@ -687,8 +692,8 @@ function InstalledSkillsView() {
         )}
       />
 
-      {groups.length === 0 && !loading ? (
-        <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm">
+      {groups.length === 0 && !loading && !loadError ? (
+        <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-line bg-card">
           No skills match this view
         </div>
       ) : (
@@ -800,7 +805,7 @@ export function SkillApiKeyField({ skill }: { skill: SkillStatus }) {
       <button
         type="submit"
         disabled={saving || !value.trim()}
-        className="px-2 py-1 text-xs rounded bg-brand text-white disabled:opacity-50"
+        className="px-2 py-1 text-xs rounded bg-brand text-brand-foreground disabled:opacity-50"
       >
         Save
       </button>

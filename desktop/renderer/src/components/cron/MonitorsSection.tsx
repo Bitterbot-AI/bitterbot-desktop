@@ -57,7 +57,7 @@ const TONE = {
   ok: "text-success",
   warn: "text-warning",
   bad: "text-danger",
-  idle: "text-muted-foreground/60",
+  idle: "text-ink-secondary",
 } as const;
 
 /**
@@ -133,7 +133,7 @@ export function MonitorsSection() {
       </div>
       <form
         onSubmit={add}
-        className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 grid grid-cols-1 md:grid-cols-4 gap-3"
+        className="rounded-xl border border-line bg-card p-4 grid grid-cols-1 md:grid-cols-4 gap-3"
       >
         <input
           value={url}
@@ -159,7 +159,7 @@ export function MonitorsSection() {
         <button
           type="submit"
           disabled={!url.trim()}
-          className="md:col-span-4 justify-self-start px-4 py-1.5 text-xs rounded-lg font-medium bg-brand text-white hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="md:col-span-4 justify-self-start px-4 py-1.5 text-xs rounded-lg font-medium bg-brand text-brand-foreground hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Add monitor
         </button>
@@ -172,10 +172,7 @@ export function MonitorsSection() {
         monitors.map((m) => {
           const health = monitorHealth(m);
           return (
-            <div
-              key={m.id}
-              className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4"
-            >
+            <div key={m.id} className="rounded-xl border border-line bg-card p-4">
               <div className="flex items-start gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-foreground">{m.name}</div>
@@ -187,12 +184,12 @@ export function MonitorsSection() {
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs">
                     <span className={cn(TONE[health.tone], "break-words")}>{health.text}</span>
-                    <span className="text-muted-foreground/60">
+                    <span className="text-ink-secondary">
                       Tells you {describeCondition(m.condition)}, every{" "}
                       {Math.round(m.intervalMs / 60_000)} min
                     </span>
                     {m.health.lastChangeAt && (
-                      <span className="text-muted-foreground/60">
+                      <span className="text-ink-secondary">
                         Last change {formatRelativeTime(m.health.lastChangeAt)}
                       </span>
                     )}

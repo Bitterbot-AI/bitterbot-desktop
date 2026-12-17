@@ -53,79 +53,98 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   setError: (error) => set({ error }),
 
   fetchProjects: async () => {
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
+    const stale = () => useGatewayStore.getState().client !== client;
+    set({ error: null });
     set({ loading: true, error: null });
     try {
       const res = await request<{ projects: Project[] }>("projects.list");
+      if (stale()) return;
       set({ projects: res.projects ?? [], loading: false });
     } catch (err) {
-      set({
-        error: err instanceof Error ? err.message : "Failed to fetch projects",
-        loading: false,
-      });
+      if (!stale())
+        set({
+          error: err instanceof Error ? err.message : "Failed to fetch projects",
+          loading: false,
+        });
     }
   },
 
   createProject: async (name, systemPrompt) => {
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
+    const stale = () => useGatewayStore.getState().client !== client;
+    set({ error: null });
     try {
       const res = await request<{ project: Project }>("projects.create", { name, systemPrompt });
+      if (stale()) return null;
       if (res.project) {
         set((s) => ({ projects: [...s.projects, res.project] }));
         return res.project;
       }
       return null;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : "Failed to create project" });
+      if (!stale()) set({ error: err instanceof Error ? err.message : "Failed to create project" });
       return null;
     }
   },
 
   updateProject: async (id, updates) => {
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
+    const stale = () => useGatewayStore.getState().client !== client;
+    set({ error: null });
     try {
       const res = await request<{ project: Project }>("projects.update", { id, ...updates });
+      if (stale()) return;
       if (res.project) {
         set((s) => ({
           projects: s.projects.map((p) => (p.id === id ? res.project : p)),
         }));
       }
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : "Failed to update project" });
+      if (!stale()) set({ error: err instanceof Error ? err.message : "Failed to update project" });
     }
   },
 
   deleteProject: async (id) => {
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
+    const stale = () => useGatewayStore.getState().client !== client;
+    set({ error: null });
     try {
       await request("projects.delete", { id });
+      if (stale()) return;
       set((s) => ({
         projects: s.projects.filter((p) => p.id !== id),
         activeProjectId: s.activeProjectId === id ? null : s.activeProjectId,
       }));
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : "Failed to delete project" });
+      if (!stale()) set({ error: err instanceof Error ? err.message : "Failed to delete project" });
     }
   },
 
   uploadFile: async (projectId, fileName, content) => {
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
+    const stale = () => useGatewayStore.getState().client !== client;
+    set({ error: null });
     try {
       await request("projects.files.upload", { projectId, fileName, content });
+      if (stale()) return;
       // Re-fetch to get updated file list
       await get().fetchProjects();
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : "Failed to upload file" });
+      if (!stale()) set({ error: err instanceof Error ? err.message : "Failed to upload file" });
     }
   },
 
   deleteFile: async (projectId, fileId) => {
-    const request = useGatewayStore.getState().request;
+    const { request, client } = useGatewayStore.getState();
+    const stale = () => useGatewayStore.getState().client !== client;
+    set({ error: null });
     try {
       await request("projects.files.delete", { projectId, fileId });
+      if (stale()) return;
       await get().fetchProjects();
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : "Failed to delete file" });
+      if (!stale()) set({ error: err instanceof Error ? err.message : "Failed to delete file" });
     }
   },
 }));

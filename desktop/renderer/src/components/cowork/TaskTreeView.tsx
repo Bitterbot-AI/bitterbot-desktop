@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ChevronRight,
   ChevronDown,
+  Square,
 } from "lucide-react";
 import { useState, useCallback } from "react";
 import { cn } from "../../lib/utils";
@@ -20,12 +21,15 @@ function getStatusIcon(status: TaskStatus) {
       return <CheckCircle className="w-3.5 h-3.5 text-success" />;
     case "error":
       return <AlertTriangle className="w-3.5 h-3.5 text-danger" />;
+    case "stopped":
+      return <Square className="w-3.5 h-3.5 text-muted-foreground" />;
   }
 }
 
 function getStatusColor(status: TaskStatus) {
   switch (status) {
     case "pending":
+    case "stopped":
       return "text-muted-foreground";
     case "running":
       return "text-info";
@@ -57,6 +61,8 @@ function TaskNode({ task, depth = 0 }: { task: CoworkTask; depth?: number }) {
         {hasChildren ? (
           <button
             onClick={toggle}
+            aria-label={`${expanded ? "Collapse" : "Expand"} ${task.label}`}
+            aria-expanded={expanded}
             className="mt-0.5 flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors"
           >
             {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -73,6 +79,14 @@ function TaskNode({ task, depth = 0 }: { task: CoworkTask; depth?: number }) {
           <span className={cn("text-xs font-medium", getStatusColor(task.status))}>
             {task.label}
           </span>
+
+          <p className="text-2xs text-muted-foreground">
+            {task.status === "completed"
+              ? task.kind === "plan"
+                ? "Reported complete"
+                : "Returned"
+              : task.status}
+          </p>
 
           {task.reasoning && (
             <p className="text-badge text-muted-foreground/60 mt-0.5 line-clamp-2">

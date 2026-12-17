@@ -27,6 +27,7 @@ export const ChatHistoryParamsSchema = Type.Object(
   {
     sessionKey: NonEmptyString,
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })),
+    through: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { additionalProperties: false },
 );
@@ -40,6 +41,11 @@ export const ChatSendParamsSchema = Type.Object(
     attachments: Type.Optional(Type.Array(Type.Unknown())),
     timeoutMs: Type.Optional(Type.Integer({ minimum: 0 })),
     idempotencyKey: NonEmptyString,
+    resumeOnly: Type.Optional(Type.Boolean()),
+    // Project the message belongs to. The handler reads it to assemble project
+    // context; without it here, additionalProperties:false rejected every send
+    // from a client with an active project.
+    projectId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

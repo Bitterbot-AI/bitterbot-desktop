@@ -6,10 +6,11 @@ import { formatRelativeTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useNodesStore, type NodeEntry, type PairRequest } from "../../stores/nodes-store";
+import { LoadError } from "../ui/load-error";
 
 function NodeCard({ node }: { node: NodeEntry }) {
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-start gap-3">
         <div
           className={cn(
@@ -85,7 +86,7 @@ function PairRequestCard({
   onReject: (requestId: string) => void;
 }) {
   return (
-    <div className="rounded-xl border border-warning/30 bg-warning/5 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-warning/30 bg-warning/5 p-4">
       <div className="flex items-center justify-between">
         <div>
           <span className="text-sm font-medium text-foreground">
@@ -122,6 +123,7 @@ export function NodesView() {
   const request = useGatewayStore((s) => s.request);
   const nodes = useNodesStore((s) => s.nodes);
   const pairRequests = useNodesStore((s) => s.pairRequests);
+  const loadError = useNodesStore((s) => s.error);
   const loading = useNodesStore((s) => s.loading);
   const setNodes = useNodesStore((s) => s.setNodes);
   const setPairRequests = useNodesStore((s) => s.setPairRequests);
@@ -193,10 +195,10 @@ export function NodesView() {
   const connectedCount = nodes.filter((n) => n.connected).length;
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Nodes</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Nodes</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {connectedCount} connected, {nodes.length} total
           </p>
@@ -216,6 +218,7 @@ export function NodesView() {
       </div>
 
       {/* Pending pair requests */}
+      {loadError && <LoadError subject="nodes" detail={loadError} retry={refresh} busy={loading} />}
       {pairRequests.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-xs font-semibold text-warning uppercase tracking-wider px-1">
@@ -234,8 +237,8 @@ export function NodesView() {
 
       {/* Node list */}
       <div className="space-y-3">
-        {nodes.length === 0 && !loading ? (
-          <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm">
+        {nodes.length === 0 && !loading && !loadError ? (
+          <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-line bg-card">
             No nodes paired or connected
           </div>
         ) : (

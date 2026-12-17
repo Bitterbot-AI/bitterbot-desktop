@@ -1,14 +1,15 @@
 "use client";
 
-import { Toaster as Sonner, ToasterProps } from "sonner";
+import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useUIStore } from "../../stores/ui-store";
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const isDark = document.documentElement.classList.contains("dark");
-  const theme = isDark ? "dark" : "light";
+  const theme = useUIStore((s) => s.theme);
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={theme}
+      closeButton
       className="toaster group"
       style={
         {

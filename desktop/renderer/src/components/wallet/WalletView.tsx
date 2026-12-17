@@ -22,6 +22,7 @@ import {
   type MoneyView,
 } from "../../stores/wallet-store";
 import { EnableFlagButton } from "../config/EnableFlagButton";
+import { LoadError } from "../ui/load-error";
 
 function fmtUsd(n: number): string {
   const sign = n < 0 ? "-" : "";
@@ -60,13 +61,13 @@ function StatCard({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-center gap-2 mb-1">
         {icon}
         <p className="text-xs text-muted-foreground">{label}</p>
       </div>
       <p className="text-xl font-semibold text-foreground">{value}</p>
-      {sub && <p className="text-xs text-muted-foreground/60 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-ink-secondary mt-1">{sub}</p>}
     </div>
   );
 }
@@ -103,7 +104,7 @@ function TransactionRow({ tx, network }: { tx: WalletTransaction; network: strin
             href={`${explorerBase}${tx.txHash}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-2xs text-muted-foreground/60 hover:text-brand font-mono"
+            className="text-2xs text-ink-secondary hover:text-brand font-mono"
           >
             {truncateHash(tx.txHash)}
           </a>
@@ -115,7 +116,7 @@ function TransactionRow({ tx, network }: { tx: WalletTransaction; network: strin
           {tx.amount} {tx.token}
         </span>
         {tx.timestamp > 0 && (
-          <p className="text-badge text-muted-foreground/40">
+          <p className="text-badge text-ink-secondary">
             {new Date(tx.timestamp).toLocaleDateString()}
           </p>
         )}
@@ -148,7 +149,7 @@ function LedgerRow({ e }: { e: LedgerEntry }) {
         </div>
         <div className="min-w-0">
           <span className="text-sm text-foreground block truncate">{e.description}</span>
-          <span className="text-2xs text-muted-foreground/60">
+          <span className="text-2xs text-ink-secondary">
             {relativeTime(e.at)}
             {e.feeUsd ? ` · ${fmtUsd(e.feeUsd)} fee` : ""}
           </span>
@@ -193,7 +194,7 @@ function MoneySection({ money, testnet }: { money: MoneyView; testnet: boolean }
       </div>
 
       {/* Plain-English activity */}
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm overflow-hidden">
+      <div className="rounded-xl border border-line bg-card overflow-hidden">
         <h3 className="text-sm font-medium text-foreground px-4 py-3 border-b border-border/10">
           Activity
         </h3>
@@ -206,13 +207,13 @@ function MoneySection({ money, testnet }: { money: MoneyView; testnet: boolean }
         ) : (
           <div className="px-4 py-8 text-center">
             <p className="text-sm text-muted-foreground">No activity yet</p>
-            <p className="text-xs text-muted-foreground/60 mt-1">
+            <p className="text-xs text-ink-secondary mt-1">
               Add funds and your agent can start transacting
             </p>
           </div>
         )}
         {money.note && (
-          <p className="text-2xs text-muted-foreground/60 px-4 py-2 border-t border-border/5">
+          <p className="text-2xs text-ink-secondary px-4 py-2 border-t border-border/5">
             {money.note}
           </p>
         )}
@@ -229,6 +230,7 @@ export function WalletView() {
   const balances = useWalletStore((s) => s.balances);
   const transactions = useWalletStore((s) => s.transactions);
   const moneyView = useWalletStore((s) => s.moneyView);
+  const error = useWalletStore((s) => s.error);
   const loading = useWalletStore((s) => s.loading);
   const setAddress = useWalletStore((s) => s.setAddress);
   const setBalances = useWalletStore((s) => s.setBalances);
@@ -280,6 +282,10 @@ export function WalletView() {
         request<MoneyView>("wallet.getMoneyView", { limit: 50 }),
       ]);
 
+      if ([ethBal, usdcBal, historyRes, moneyRes].some((res) => res.status === "rejected"))
+        setError(
+          "Some balances or activity could not be refreshed. Last known values may be out of date.",
+        );
       const bals = [];
       if (ethBal.status === "fulfilled") bals.push(ethBal.value);
       if (usdcBal.status === "fulfilled") bals.push(usdcBal.value);
@@ -295,7 +301,7 @@ export function WalletView() {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("disabled")) {
         setFailReason("disabled");
-      } else {
+      } else if (/not configured|missing .*key|credentials|unconfigured/i.test(msg)) {
         setFailReason("unconfigured");
       }
       setError(msg);
@@ -367,16 +373,23 @@ export function WalletView() {
   const explorerBase =
     network === "base" ? "https://basescan.org/address/" : "https://sepolia.basescan.org/address/";
 
+  if (error && !failReason && !address)
+    return (
+      <div className="mx-auto h-full max-w-6xl space-y-4 p-4 md:p-6">
+        <h1 className="text-2xl font-semibold">Wallet</h1>
+        <LoadError subject="wallet" detail={error} retry={refresh} busy={loading} />
+      </div>
+    );
   // Empty state: wallet disabled or provider failed to initialize
-  if (!address && !loading && failReason) {
+  if (!loading && failReason) {
     const isDisabled = failReason === "disabled";
     return (
-      <div className="h-full overflow-y-auto p-6 space-y-4">
+      <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Wallet</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Wallet</h1>
           <p className="text-sm text-muted-foreground mt-1">Coinbase AgentKit wallet on Base L2</p>
         </div>
-        <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-6 space-y-4">
+        <div className="rounded-xl border border-line bg-card p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-warning/10 flex items-center justify-center">
               <KeyRound className="w-5 h-5 text-warning" />
@@ -439,12 +452,12 @@ export function WalletView() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-foreground">Wallet</h1>
+            <h1 className="text-2xl font-semibold text-foreground">Wallet</h1>
             {network && (
               <span
                 className={cn(
@@ -474,6 +487,9 @@ export function WalletView() {
         </button>
       </div>
 
+      {error && (
+        <LoadError subject="wallet details" detail={error} retry={refresh} busy={loading} />
+      )}
       {/* Dollars-first money view (PLAN-49 Phase 1) */}
       {uiDollars && moneyView && (
         <MoneySection money={moneyView} testnet={network === "base-sepolia"} />
@@ -516,7 +532,7 @@ export function WalletView() {
 
       {/* Address card */}
       {cryptoOpen && address && (
-        <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+        <div className="rounded-xl border border-line bg-card p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-brand/10 flex items-center justify-center">
@@ -599,7 +615,7 @@ export function WalletView() {
 
       {/* Transaction history (raw, crypto view) */}
       {cryptoOpen && (
-        <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm overflow-hidden">
+        <div className="rounded-xl border border-line bg-card overflow-hidden">
           <h3 className="text-sm font-medium text-foreground px-4 py-3 border-b border-border/10">
             Transaction History
           </h3>
@@ -612,7 +628,7 @@ export function WalletView() {
           ) : (
             <div className="px-4 py-8 text-center">
               <p className="text-sm text-muted-foreground">No transactions yet</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">
+              <p className="text-xs text-ink-secondary mt-1">
                 Fund your wallet and start transacting
               </p>
             </div>

@@ -16,14 +16,16 @@ import {
   FileEdit,
 } from "lucide-react";
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useWorkspaceLayout } from "../../hooks/useWorkspaceLayout";
 import { useToolOutputLease } from "../../lib/tool-output-lease";
 import { cn } from "../../lib/utils";
-import { useArtifactStore, type RightPanelMode } from "../../stores/artifact-store";
+import { useArtifactStore } from "../../stores/artifact-store";
 import { useChatStore, type ActiveToolCall } from "../../stores/chat-store";
 import { useCoworkStore } from "../../stores/cowork-store";
 import { useReviewStore } from "../../stores/review-store";
 import { TOOL_PANEL_DEFAULT_WIDTH, useUIStore } from "../../stores/ui-store";
 import { CoworkPanel } from "../cowork/CoworkPanel";
+import { TasksSection } from "../cron/TasksSection";
 import { WorkspaceFilesPanel } from "../workspace/WorkspaceFilesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { ArtifactPanel } from "./ArtifactPanel";
@@ -36,21 +38,17 @@ import {
 import { ToolView } from "./tool-views/ToolViewRegistry";
 
 /** Map tool names to icons + colors */
-function getToolMeta(name: string): { icon: typeof Terminal; color: string; gradient: string } {
+function getToolMeta(name: string): { icon: typeof Terminal } {
   const lower = name.toLowerCase();
   if (lower === "complete" || lower.includes("task_complete") || lower.includes("task-complete"))
     return {
       icon: CheckCircle,
-      color: "text-success",
-      gradient: "from-success/20 to-success/10",
     };
   if (lower === "ask" || lower.includes("ask_user") || lower.includes("ask-user"))
-    return { icon: Wrench, color: "text-info", gradient: "from-info/20 to-info/10" };
+    return { icon: Wrench };
   if (lower === "plan")
     return {
       icon: ListTree,
-      color: "text-brand",
-      gradient: "from-brand/20 to-brand/10",
     };
   if (
     lower === "exec" ||
@@ -63,14 +61,10 @@ function getToolMeta(name: string): { icon: typeof Terminal; color: string; grad
   )
     return {
       icon: Terminal,
-      color: "text-brand",
-      gradient: "from-brand/20 to-brand/10",
     };
   if (lower.includes("str-replace") || lower.includes("str_replace"))
     return {
       icon: FileEdit,
-      color: "text-warning",
-      gradient: "from-warning/20 to-warning/10",
     };
   if (
     lower.includes("file") ||
@@ -78,9 +72,9 @@ function getToolMeta(name: string): { icon: typeof Terminal; color: string; grad
     lower.includes("read") ||
     lower.includes("edit")
   )
-    return { icon: FileCode, color: "text-info", gradient: "from-info/20 to-info/10" };
+    return { icon: FileCode };
   if (lower.includes("search") || lower.includes("find") || lower.includes("grep"))
-    return { icon: Search, color: "text-info", gradient: "from-info/20 to-info/10" };
+    return { icon: Search };
   if (
     lower.includes("browser") ||
     lower.includes("web") ||
@@ -89,11 +83,9 @@ function getToolMeta(name: string): { icon: typeof Terminal; color: string; grad
     lower.includes("fetch") ||
     lower.includes("screenshot")
   )
-    return { icon: Globe, color: "text-success", gradient: "from-success/20 to-success/10" };
+    return { icon: Globe };
   return {
     icon: Wrench,
-    color: "text-brand",
-    gradient: "from-brand/20 to-brand/10",
   };
 }
 
@@ -148,7 +140,7 @@ type NavigationMode = "live" | "manual";
 export function ToolCallPanel() {
   const toolCalls = useChatStore((s) => s.toolCalls);
   const setToolPanelOpen = useUIStore((s) => s.setToolPanelOpen);
-  const toolPanelWidth = useUIStore((s) => s.toolPanelWidth);
+  const { panelWidth: toolPanelWidth, overlay, full, maxWidth } = useWorkspaceLayout();
   const setToolPanelWidth = useUIStore((s) => s.setToolPanelWidth);
   const [resizing, setResizing] = useState(false);
 
@@ -157,7 +149,8 @@ export function ToolCallPanel() {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = toolPanelWidth;
-    const onMove = (ev: MouseEvent) => setToolPanelWidth(startWidth + (startX - ev.clientX));
+    const onMove = (ev: MouseEvent) =>
+      setToolPanelWidth(Math.min(maxWidth, startWidth + (startX - ev.clientX)));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -177,7 +170,6 @@ export function ToolCallPanel() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [navMode, setNavMode] = useState<NavigationMode>("live");
   const prevLengthRef = useRef(0);
-  const hasAutoSwitchedToTasks = useRef(false);
 
   // While the pane is open, ask the gateway for tool output (command output,
   // file contents). Without the lease the gateway strips it from tool events.
@@ -192,14 +184,6 @@ export function ToolCallPanel() {
       setCurrentIndex(toolCalls.length - 1);
     }
   }, [toolCalls.length, navMode]);
-
-  // Auto-switch to Tasks tab when tasks first appear (once per session)
-  useEffect(() => {
-    if (hasTasks && !hasAutoSwitchedToTasks.current && panelMode === "tools") {
-      hasAutoSwitchedToTasks.current = true;
-      setPanelMode("tasks");
-    }
-  }, [hasTasks, panelMode, setPanelMode]);
 
   const displayIndex = toolCalls.length === 0 ? 0 : Math.min(currentIndex, toolCalls.length - 1);
   const currentCall: ActiveToolCall | undefined = toolCalls[displayIndex];
@@ -228,50 +212,85 @@ export function ToolCallPanel() {
     setCurrentIndex(Math.max(0, toolCalls.length - 1));
   }, [toolCalls.length]);
 
-  // Keyboard navigation
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "i") {
-        e.preventDefault();
+    if (overlay) return;
+    const close = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"],[role="menu"],[data-radix-popper-content-wrapper]')
+      )
+        return;
+      if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "i")) {
+        event.preventDefault();
         setToolPanelOpen(false);
-      }
-      if (panelMode === "tools") {
-        if (e.key === "ArrowLeft" && hasPrev) navigateTo(displayIndex - 1);
-        if (e.key === "ArrowRight" && hasNext) navigateTo(displayIndex + 1);
+        document.querySelector<HTMLButtonElement>('button[title="Close Computer"]')?.focus();
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [displayIndex, hasPrev, hasNext, navigateTo, setToolPanelOpen, panelMode]);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [overlay, setToolPanelOpen]);
 
   return (
     <div
       style={{ width: toolPanelWidth }}
-      className="fixed inset-y-0 right-0 z-30 flex flex-col bg-card/95 backdrop-blur-xl border-l border-border/50"
+      className={cn(
+        "flex flex-col border-l border-line bg-canvas",
+        overlay ? "h-full" : "fixed inset-y-0 right-0 z-30",
+      )}
     >
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize pane"
-        data-testid="tool-panel-resize"
-        onMouseDown={startResize}
-        onDoubleClick={() => setToolPanelWidth(TOOL_PANEL_DEFAULT_WIDTH)}
-        title="Drag to resize · double-click to reset"
-        className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-40 hover:bg-brand/40"
-      />
+      {!overlay && (
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-valuemin={360}
+          aria-valuenow={toolPanelWidth}
+          aria-valuemax={maxWidth}
+          onKeyDown={(event) => {
+            const step = event.key === "ArrowLeft" ? 16 : event.key === "ArrowRight" ? -16 : 0;
+            if (!step && event.key !== "Home") return;
+            event.preventDefault();
+            setToolPanelWidth(
+              Math.min(maxWidth, step ? toolPanelWidth + step : TOOL_PANEL_DEFAULT_WIDTH),
+            );
+          }}
+          aria-orientation="vertical"
+          aria-label="Resize pane"
+          data-testid="tool-panel-resize"
+          onMouseDown={startResize}
+          onDoubleClick={() => setToolPanelWidth(TOOL_PANEL_DEFAULT_WIDTH)}
+          title="Drag to resize · double-click to reset"
+          className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-40 transition-colors hover:bg-control focus-visible:bg-control"
+        />
+      )}
       {/* An artifact or the live browser is an iframe or an image that would
           swallow the mouse mid-drag; cover the pane while resizing. */}
       {resizing && <div className="absolute inset-0 z-30 cursor-col-resize" />}
-      {/* Header with tab bar */}
-      <div className="flex-shrink-0 border-b border-border/30">
-        {/* Branding */}
-        <div className="px-3 pt-2 pb-0.5">
-          <span className="text-badge font-semibold uppercase tracking-widest text-muted-foreground/50">
-            BitterBot&apos;s Computer
-          </span>
+      {/* Header: what this pane is, then its tabs */}
+      <div className="shrink-0 border-b border-line">
+        <div className="flex h-14 items-center justify-between gap-2 pl-5 pr-3">
+          <h2 className="text-base font-semibold text-ink">Computer</h2>
+          <div className="flex items-center gap-2">
+            {/* Live/Manual status button (tools mode only) */}
+            {panelMode === "tools" && toolCalls.length > 0 && (
+              <StatusButton navMode={navMode} isRunning={anyRunning} onJumpToLive={jumpToLive} />
+            )}
+            <button
+              type="button"
+              onClick={() => setToolPanelOpen(false)}
+              aria-label={full ? "Back to chat" : "Close Computer"}
+              title="Close"
+              className="grid size-8 place-items-center rounded-md text-ink-secondary transition-colors hover:bg-hover hover:text-ink"
+            >
+              {full ? (
+                <span className="text-sm">Back</span>
+              ) : (
+                <X className="size-[18px]" strokeWidth={1.75} />
+              )}
+            </button>
+          </div>
         </div>
-        <div className="h-12 flex items-center justify-between px-3">
-          <div className="flex items-center gap-1">
+        <div className="flex items-center px-2 pb-2">
+          <div className="flex w-full items-center justify-around gap-0.5 overflow-x-auto">
             {/* Tab bar */}
             <TabButton
               active={panelMode === "tools"}
@@ -293,14 +312,14 @@ export function ToolCallPanel() {
                 onClick={() => setPanelMode("artifact")}
               />
             )}
-            {hasTasks && (
+            {
               <TabButton
                 active={panelMode === "tasks"}
                 icon={<ListTree className="w-3.5 h-3.5" />}
                 label="Tasks"
                 onClick={() => setPanelMode("tasks")}
               />
-            )}
+            }
             <TabButton
               active={panelMode === "files"}
               icon={<FolderOpen className="w-3.5 h-3.5" />}
@@ -314,20 +333,6 @@ export function ToolCallPanel() {
               onClick={() => setPanelMode("activity")}
             />
           </div>
-
-          <div className="flex items-center gap-2">
-            {/* Live/Manual status button (tools mode only) */}
-            {panelMode === "tools" && toolCalls.length > 0 && (
-              <StatusButton navMode={navMode} isRunning={anyRunning} onJumpToLive={jumpToLive} />
-            )}
-
-            <button
-              onClick={() => setToolPanelOpen(false)}
-              className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
         </div>
       </div>
 
@@ -337,7 +342,18 @@ export function ToolCallPanel() {
       ) : panelMode === "browser" ? (
         <BrowserLiveView />
       ) : panelMode === "tasks" ? (
-        <CoworkPanel />
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {hasTasks && (
+            <>
+              <h3 className="text-sm font-medium">This chat</h3>
+              <div className="max-h-60 overflow-auto">
+                <CoworkPanel />
+              </div>
+            </>
+          )}
+          <h3 className="mb-3 mt-4 text-sm font-medium">Saved tasks across all chats</h3>
+          <TasksSection />
+        </div>
       ) : panelMode === "files" ? (
         <WorkspaceFilesPanel />
       ) : panelMode === "activity" ? (
@@ -367,7 +383,7 @@ export function ToolCallPanel() {
 
           {/* Navigation bar */}
           {toolCalls.length > 1 && (
-            <div className="flex-shrink-0 px-3 py-2 border-t border-border/30 bg-card/60">
+            <div className="flex-shrink-0 px-3 py-2 border-t border-line">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => navigateTo(displayIndex - 1)}
@@ -409,8 +425,8 @@ export function ToolCallPanel() {
                     onChange={(e) => navigateTo(Number(e.target.value))}
                     className="w-full h-1.5 rounded-full bg-muted/50 appearance-none cursor-pointer
                       [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3
-                      [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-brand
-                      [&::-webkit-slider-thumb]:hover:bg-brand/90 [&::-webkit-slider-thumb]:transition-colors"
+                      [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-ink-secondary
+                      [&::-webkit-slider-thumb]:hover:bg-ink [&::-webkit-slider-thumb]:transition-colors"
                   />
                 </div>
 
@@ -441,12 +457,14 @@ function TabButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
-        "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors",
+        "flex min-h-11 min-w-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors",
         active
-          ? "bg-brand/10 text-brand border border-brand/20"
-          : "text-muted-foreground hover:text-foreground hover:bg-accent",
+          ? "bg-selected font-medium text-ink"
+          : "text-ink-secondary hover:bg-hover hover:text-ink",
       )}
     >
       {icon}
@@ -629,19 +647,14 @@ function getToolFooterBadges(toolCall: ActiveToolCall): Array<{ label: string; c
 
 /** Tool header bar showing icon, name, subtitle, and status badge. */
 function ToolHeader({ toolCall }: { toolCall: ActiveToolCall }) {
-  const { icon: Icon, color, gradient } = getToolMeta(toolCall.name);
+  const { icon: Icon } = getToolMeta(toolCall.name);
   const displayName = getToolDisplayName(toolCall.name);
   const subtitle = getToolSubtitle(toolCall);
 
   return (
-    <div className="flex items-center gap-2.5 px-3 py-2 border-b border-border/20 flex-shrink-0">
-      <div
-        className={cn(
-          "w-7 h-7 rounded-lg bg-gradient-to-br flex items-center justify-center flex-shrink-0",
-          gradient,
-        )}
-      >
-        <Icon className={cn("w-3.5 h-3.5", color)} />
+    <div className="flex items-center gap-2.5 px-3 py-2 border-b border-line flex-shrink-0">
+      <div className="grid size-7 shrink-0 place-items-center rounded-md bg-subtle">
+        <Icon className="size-4 text-ink-secondary" strokeWidth={1.75} />
       </div>
       <div className="flex-1 min-w-0">
         <span className="text-xs font-medium text-foreground">{displayName}</span>
@@ -658,7 +671,7 @@ function ToolHeader({ toolCall }: { toolCall: ActiveToolCall }) {
             ? "bg-success/10 text-success"
             : toolCall.status === "error"
               ? "bg-danger/10 text-danger"
-              : "bg-brand/10 text-brand",
+              : "bg-subtle text-ink-secondary",
         )}
       >
         {toolCall.status === "running" && (
@@ -683,7 +696,7 @@ function ToolFooter({ toolCall }: { toolCall: ActiveToolCall }) {
   const badges = getToolFooterBadges(toolCall);
 
   return (
-    <div className="flex items-center justify-between px-3 py-1.5 border-t border-border/20 flex-shrink-0">
+    <div className="flex items-center justify-between px-3 py-1.5 border-t border-line flex-shrink-0">
       <div className="flex items-center gap-1.5">
         {badges.map((badge, i) => (
           <span

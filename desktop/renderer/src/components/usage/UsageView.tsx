@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import { formatRelativeTime } from "../../lib/format";
@@ -10,6 +10,7 @@ import {
   type UsageLedgerSummary,
   type UsageTab,
 } from "../../stores/usage-store";
+import { LoadError } from "../ui/load-error";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { UsageFeaturesPanel } from "./UsageFeaturesPanel";
 import { UsageLiveFeed } from "./UsageLiveFeed";
@@ -32,7 +33,7 @@ const TABS: Array<{ id: UsageTab; label: string }> = [
 
 function EmptyState({ ledgerSupported }: { ledgerSupported: boolean | null }) {
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-6 text-sm text-muted-foreground space-y-2">
+    <div className="rounded-xl border border-line bg-card p-6 text-sm text-muted-foreground space-y-2">
       <p className="text-foreground font-medium">No model calls in this window yet.</p>
       {ledgerSupported === false ? (
         <p>
@@ -158,10 +159,10 @@ export function UsageView() {
   const hasData = (summary?.totals.calls ?? 0) > 0;
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Usage</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Usage</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {summary
               ? `${summary.startDate} — ${summary.endDate}`
@@ -169,11 +170,12 @@ export function UsageView() {
             {lastEventAt ? ` · last call ${formatRelativeTime(lastEventAt)}` : ""}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg overflow-hidden border border-border/20">
             {DAY_OPTIONS.map((d) => (
               <button
                 key={d}
+                aria-pressed={days === d}
                 type="button"
                 onClick={() => setDays(d)}
                 className={cn(
@@ -202,12 +204,7 @@ export function UsageView() {
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs text-danger flex items-start gap-2">
-          <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <LoadError subject="usage" detail={error} retry={refresh} busy={loading} />}
 
       {!summary && !loading && !error && gwStatus !== "connected" && (
         <p className="text-xs text-muted-foreground">Connect to the gateway to load usage.</p>
@@ -216,7 +213,7 @@ export function UsageView() {
       {summary && !hasData && <EmptyState ledgerSupported={ledgerSupported} />}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as UsageTab)}>
-        <TabsList>
+        <TabsList className="h-auto max-w-full flex-wrap">
           {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id} className="text-xs">
               {t.label}
@@ -254,7 +251,7 @@ export function UsageView() {
       </Tabs>
 
       {summary && (
-        <p className="text-2xs text-muted-foreground/60">
+        <p className="text-2xs text-ink-secondary">
           Ledger: {summary.ledger.events} rows
           {summary.ledger.dbBytes ? ` · ${(summary.ledger.dbBytes / 1_048_576).toFixed(1)} MB` : ""}
           {summary.ledger.lastReconcileAt

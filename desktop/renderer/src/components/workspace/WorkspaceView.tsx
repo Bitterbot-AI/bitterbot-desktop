@@ -13,6 +13,8 @@ import { useEffect, useCallback, useState, useMemo } from "react";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useWorkspaceStore, type FileTreeNode } from "../../stores/workspace-store";
+import { DocumentCard } from "../chat/DocumentCard";
+import { LoadError } from "../ui/load-error";
 import { ContentSearchPanel } from "./ContentSearchPanel";
 import { FileBreadcrumb } from "./FileBreadcrumb";
 import { FileEditor } from "./FileEditor";
@@ -99,6 +101,14 @@ function FileContent() {
 
   const tab = activeTabPath ? openTabs.get(activeTabPath) : undefined;
 
+  // Keep hook order stable across empty, loading and open states.
+  const handleHighlighted = useCallback(
+    (html: string) => {
+      if (activeTabPath) setHighlightedHtml(activeTabPath, html);
+    },
+    [activeTabPath, setHighlightedHtml],
+  );
+
   if (fileLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
@@ -141,13 +151,6 @@ function FileContent() {
     saveActiveFile();
   };
 
-  const handleHighlighted = useCallback(
-    (html: string) => {
-      setHighlightedHtml(tab.path, html);
-    },
-    [tab.path, setHighlightedHtml],
-  );
-
   return (
     <div className="flex-1 flex flex-col min-w-0">
       {/* File header bar */}
@@ -182,6 +185,13 @@ function FileContent() {
         </div>
       </div>
 
+      {!tab.editing && /\.csv$/i.test(tab.path) && (
+        <div className="px-3 py-2">
+          <DocumentCard
+            doc={{ name: tab.path.split("/").pop() ?? "data.csv", text: tab.content }}
+          />
+        </div>
+      )}
       {/* Viewer or Editor */}
       {tab.editing ? (
         <FileEditor
@@ -224,6 +234,8 @@ export function WorkspaceView() {
   const saveActiveFile = useWorkspaceStore((s) => s.saveActiveFile);
   const setTreeFilter = useWorkspaceStore((s) => s.setTreeFilter);
 
+  const [browse, setBrowse] = useState(false);
+  useEffect(() => setBrowse(false), [activeTabPath]);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
 
@@ -234,10 +246,8 @@ export function WorkspaceView() {
 
   // Load tree on mount / when connected
   useEffect(() => {
-    if (isConnected && tree.length === 0 && !treeLoading) {
-      loadTree();
-    }
-  }, [isConnected, tree.length, treeLoading, loadTree]);
+    if (isConnected && !useWorkspaceStore.getState().treeLoading) void loadTree();
+  }, [isConnected, loadTree]);
 
   // Subscribe to workspace file change events for auto-refresh
   useEffect(() => {
@@ -262,6 +272,7 @@ export function WorkspaceView() {
       // Ctrl+Shift+F → Toggle content search
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "F") {
         e.preventDefault();
+        setBrowse(true);
         setShowSearch((v) => !v);
         return;
       }
@@ -317,7 +328,16 @@ export function WorkspaceView() {
       {/* Toolbar */}
       <div className="flex-shrink-0 flex items-center gap-3 px-4 py-2 border-b border-border/30">
         <FolderOpen className="w-4 h-4 text-brand" />
-        <h2 className="text-sm font-semibold text-foreground">Workspace</h2>
+        <h2 className="text-sm font-semibold text-foreground">Files</h2>
+        {activeTab && (
+          <button
+            type="button"
+            onClick={() => setBrowse(!browse)}
+            className="shrink-0 rounded-md border border-line px-3 py-1 text-sm hover:bg-hover md:hidden"
+          >
+            {browse ? "Back to file" : "Browse"}
+          </button>
+        )}
         {root && (
           <span className="text-badge text-muted-foreground font-mono truncate max-w-[400px]">
             {root}
@@ -343,7 +363,12 @@ export function WorkspaceView() {
       {/* Main content: tree + viewer */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left pane: file tree or search */}
-        <div className="w-[260px] flex-shrink-0 border-r border-border/40 flex flex-col bg-card/20">
+        <div
+          className={cn(
+            "w-full shrink-0 flex-col border-r border-line bg-card md:flex md:w-[260px]",
+            browse || !activeTab ? "flex" : "hidden",
+          )}
+        >
           {showSearch ? (
             <ContentSearchPanel onClose={() => setShowSearch(false)} />
           ) : (
@@ -355,7 +380,14 @@ export function WorkspaceView() {
                     Loading workspace...
                   </div>
                 ) : treeError ? (
-                  <div className="p-4 text-xs text-danger">{treeError}</div>
+                  <div className="p-2">
+                    <LoadError
+                      subject="files"
+                      detail={treeError}
+                      retry={loadTree}
+                      busy={treeLoading}
+                    />
+                  </div>
                 ) : filteredTree.length === 0 ? (
                   <div className="p-4 text-xs text-muted-foreground">
                     {treeFilter ? "No matching files" : "Workspace is empty"}
@@ -370,7 +402,10 @@ export function WorkspaceView() {
                         expanded={expanded}
                         activeFilePath={activeTabPath}
                         onToggleDir={toggleDir}
-                        onOpenFile={openFile}
+                        onOpenFile={(path) => {
+                          setBrowse(false);
+                          void openFile(path);
+                        }}
                       />
                     ))}
                   </div>
@@ -381,7 +416,12 @@ export function WorkspaceView() {
         </div>
 
         {/* Right pane: tabs + breadcrumb + viewer */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div
+          className={cn(
+            "min-w-0 flex-1 flex-col md:flex",
+            browse || !activeTab ? "hidden" : "flex",
+          )}
+        >
           <FileTabBar
             tabs={openTabs}
             tabOrder={tabOrder}

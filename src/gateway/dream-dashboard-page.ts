@@ -4,6 +4,7 @@
  */
 
 import { VERSION } from "../version.js";
+import { dashboardStyles, dashboardThemeScript } from "./dashboard-styles.js";
 
 export function renderDreamDashboardPage(
   gatewayWsUrl: string,
@@ -21,14 +22,6 @@ export function renderDreamDashboardPage(
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Dream Engine — Bitterbot</title>
 <style>
-:root {
-  --bg: #0f0f1a; --card: #1a1a2e; --card-hover: #1f1f35;
-  --border: #2a2a4a; --text: #e2e8f0; --muted: #94a3b8;
-  --primary: #8b5cf6; --primary-dim: rgba(139,92,246,.15);
-  --blue: #3b82f6; --purple: #8b5cf6; --green: #22c55e;
-  --orange: #f97316; --pink: #ec4899; --indigo: #6366f1; --teal: #14b8a6;
-  --red: #ef4444; --yellow: #eab308;
-}
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
 .container { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
@@ -97,14 +90,16 @@ canvas { display: block; margin: 0 auto; }
 .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 .pagination { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
 .sound-toggle { cursor: pointer; font-size: 1.2rem; background: none; border: none; padding: 4px; }
+${dashboardStyles}
 </style>
 </head>
 <body>
 <div class="container">
   <div class="header">
-    <h1><span>&#129504;</span> Dream Engine <span class="conn-dot err" id="conn"></span></h1>
-    <button class="btn btn-primary" id="triggerBtn" onclick="triggerDream()">Trigger Dream</button>
+    <h1>Dreams <span class="conn-dot err" id="conn"></span></h1>
+    <button class="btn btn-primary" id="triggerBtn" disabled onclick="triggerDream()">Trigger Dream</button>
   </div>
+  <div role="alert" id="load-error" hidden></div>
   <div class="tabs">
     <button class="tab active" data-tab="status">Status</button>
     <button class="tab" data-tab="utility">Utility</button>
@@ -221,6 +216,9 @@ canvas { display: block; margin: 0 auto; }
 </div>
 
 <script>
+${dashboardThemeScript}
+const loadError = document.getElementById("load-error");
+function showError(message) {loadError.textContent = message; loadError.hidden = !message;}
 const WS_URL = ${JSON.stringify(gatewayWsUrl)};
 const SESSION_TOKEN_PATH = ${JSON.stringify(sessionTokenPath)};
 let GW_TOKEN = "";
@@ -243,10 +241,14 @@ let historyPage = 0, lastInsights = [], lastHormones = null;
 function rpc(method, params = {}) {
   return new Promise((resolve, reject) => {
     const id = String(++rpcId);
-    pending.set(id, { resolve, reject });
+    const tab = activeTab();
+    pending.set(id, { resolve, reject: (reason) => {
+      if(tab === activeTab()) showError("Couldn’t load dream data. Select the tab again to retry.");
+      reject(reason);
+    } });
     if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'req', id, method, params }));
     else reject(new Error('not connected'));
-    setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('timeout')); } }, 30000);
+    setTimeout(() => { if (pending.has(id)) { const waiter=pending.get(id); pending.delete(id); waiter.reject(new Error('timeout')); } }, 30000);
   });
 }
 
@@ -261,8 +263,8 @@ function connectWs() {
     if (msg.type === 'event' && msg.event === 'connect.challenge') {
       const connId = String(++rpcId);
       pending.set(connId, {
-        resolve: () => { wsConnected = true; document.getElementById('conn').className = 'conn-dot ok'; loadActiveTab(); },
-        reject: () => { wsConnected = true; document.getElementById('conn').className = 'conn-dot ok'; loadActiveTab(); }
+        resolve: () => { document.getElementById("triggerBtn").disabled=false; wsConnected = true; document.getElementById('conn').className = 'conn-dot ok'; loadActiveTab(); },
+        reject: () => { wsConnected = false; document.getElementById('conn').className = 'conn-dot err'; showError("Connection refused. Check your gateway access."); }
       });
       ws.send(JSON.stringify({
         type: 'req', id: connId, method: 'connect',
@@ -281,7 +283,7 @@ function connectWs() {
       msg.ok === false ? reject(new Error(msg.error?.message||'RPC error')) : resolve(msg.payload ?? {});
     }
   };
-  ws.onclose = () => { document.getElementById('conn').className = 'conn-dot err'; wsConnected = false; setTimeout(connectWs, 3000); };
+  ws.onclose = () => { document.getElementById("triggerBtn").disabled=true; showError("Disconnected. Reconnecting…"); document.getElementById('conn').className = 'conn-dot err'; wsConnected = false; setTimeout(connectWs, 3000); };
   ws.onerror = () => {};
 }
 
@@ -297,6 +299,8 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 function activeTab() { return document.querySelector('.tab.active')?.dataset?.tab || 'status'; }
 
 function loadActiveTab() {
+  if(!wsConnected) return;
+  showError("");
   const tab = activeTab();
   if (tab === 'status') loadStatus();
   else if (tab === 'utility') loadUtility();

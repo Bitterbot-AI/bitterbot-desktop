@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -253,7 +253,7 @@ describe("circle lifecycle (Phase B)", () => {
     const bar = await screen.findByRole("alert");
     expect(bar.textContent).toContain("fan-out failed");
     // Info notices keep the status role.
-    useCirclesStore.getState().setNotice("just a tip");
+    act(() => useCirclesStore.getState().setNotice("just a tip"));
     expect(await screen.findByRole("status")).toBeTruthy();
   });
 

@@ -148,14 +148,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   loadTree: async (agentId?: string) => {
     set({ treeLoading: true, treeError: null });
+    const { request, client } = useGatewayStore.getState();
     try {
-      const { request } = useGatewayStore.getState();
       const res = await request<{ root: string; tree: FileTreeNode[] }>(
         "workspace.tree",
         agentId ? { agentId } : {},
       );
+      if (useGatewayStore.getState().client !== client) return;
       set({ root: res.root, tree: res.tree, treeLoading: false });
     } catch (err) {
+      if (useGatewayStore.getState().client !== client) return;
       set({ treeError: String(err), treeLoading: false });
     }
   },
@@ -190,8 +192,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     set({ fileLoading: true, fileError: null });
+    const { request, client } = useGatewayStore.getState();
     try {
-      const { request } = useGatewayStore.getState();
       const res = await request<{
         path: string;
         content: string;
@@ -202,6 +204,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ...(agentId ? { agentId } : {}),
       });
 
+      if (useGatewayStore.getState().client !== client) return;
       // Auto-expand parent directories
       const parts = filePath.split("/");
       const expanded = new Set(get().expanded);
@@ -234,18 +237,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         fileLoading: false,
       });
     } catch (err) {
+      if (useGatewayStore.getState().client !== client) return;
       set({ fileError: String(err), fileLoading: false });
     }
   },
 
   saveFile: async (filePath: string, content: string, agentId?: string) => {
+    const { request, client } = useGatewayStore.getState();
     try {
-      const { request } = useGatewayStore.getState();
       await request("workspace.write", {
         path: filePath,
         content,
         ...(agentId ? { agentId } : {}),
       });
+      if (useGatewayStore.getState().client !== client) return;
       // Update tab state
       const tabs = new Map(get().openTabs);
       const tab = tabs.get(filePath);
@@ -263,6 +268,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         set({ openTabs: tabs });
       }
     } catch (err) {
+      if (useGatewayStore.getState().client !== client) return;
       set({ fileError: String(err) });
     }
   },
@@ -368,16 +374,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
     set({ searchLoading: true });
+    const { request, client } = useGatewayStore.getState();
     try {
-      const { request } = useGatewayStore.getState();
       const res = await request<{ results: SearchResult[] }>("workspace.search", {
         query,
         regex: opts?.regex ?? false,
         caseSensitive: opts?.caseSensitive ?? false,
         ...(agentId ? { agentId } : {}),
       });
+      if (useGatewayStore.getState().client !== client) return;
       set({ searchResults: res.results, searchLoading: false });
     } catch (err) {
+      if (useGatewayStore.getState().client !== client) return;
       set({ searchResults: [], searchLoading: false });
     }
   },

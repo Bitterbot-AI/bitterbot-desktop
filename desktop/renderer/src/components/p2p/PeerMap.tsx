@@ -51,7 +51,7 @@ export function PeerMap({ connectedPeers }: PeerMapProps) {
               r="6"
               fill="none"
               stroke="currentColor"
-              className="text-primary/30 animate-ping"
+              className="text-primary/30"
               strokeWidth="1"
               style={{ animationDelay: `${peer.id * 200}ms`, animationDuration: "3s" }}
             />
@@ -66,7 +66,7 @@ export function PeerMap({ connectedPeers }: PeerMapProps) {
           r="10"
           fill="none"
           stroke="currentColor"
-          className="text-primary/40 animate-ping"
+          className="text-primary/40"
           strokeWidth="2"
           style={{ animationDuration: "2s" }}
         />

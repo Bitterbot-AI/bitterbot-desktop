@@ -156,6 +156,32 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     });
     respond(true, result, undefined);
   },
+  // Admin only (default method policy). Search only sessions eligible for
+  // the ordinary list, using the owner's current transcript paths.
+  "sessions.search": async ({ params, respond }) => {
+    const query = typeof params.query === "string" ? params.query.trim() : "";
+    if (query.length < 2 || query.length > 160) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Use 2 to 160 characters"));
+      return;
+    }
+    const cfg = loadConfig();
+    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
+    const { sessions } = listSessionsFromStore({ cfg, storePath, store, opts: {} });
+    const { searchTranscripts } = await import("../transcript-search.js");
+    const result = await searchTranscripts(query, sessions, (row) => {
+      const target = resolveGatewaySessionStoreTarget({ cfg, key: row.key });
+      const entry = store[row.key];
+      return entry?.sessionId
+        ? resolveSessionTranscriptCandidates(
+            entry.sessionId,
+            target.storePath,
+            entry.sessionFile,
+            target.agentId,
+          )
+        : [];
+    });
+    respond(true, result);
+  },
   "sessions.preview": ({ params, respond }) => {
     if (!assertValidParams(params, validateSessionsPreviewParams, "sessions.preview", respond)) {
       return;
@@ -324,6 +350,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         contextTokens: entry?.contextTokens,
         sendPolicy: entry?.sendPolicy,
         label: entry?.label,
+        pinned: entry?.pinned,
+        archived: entry?.archived,
+        projectId: entry?.projectId,
         origin: snapshotSessionOrigin(entry),
         lastChannel: entry?.lastChannel,
         lastTo: entry?.lastTo,
