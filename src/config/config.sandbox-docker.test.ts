@@ -100,6 +100,37 @@ describe("sandbox docker config", () => {
 });
 
 describe("sandbox browser binds config", () => {
+  it("isolates browser profiles, environment and extra mounts by default", async () => {
+    const { resolveSandboxConfigForAgent, resolveSandboxBrowserDockerCreateConfig } =
+      await import("../agents/sandbox/config.js");
+    const cfg = resolveSandboxConfigForAgent({
+      agents: {
+        defaults: {
+          sandbox: {
+            mode: "all",
+            docker: {
+              binds: ["/private:/private:ro"],
+              env: { PRIVATE_KEY: "private" },
+              setupCommand: "shell-only",
+            },
+          },
+        },
+      },
+    });
+    expect(cfg.scope).toBe("session");
+    const browser = resolveSandboxBrowserDockerCreateConfig(cfg);
+    expect(browser.binds).toBeUndefined();
+    expect(browser.env).not.toHaveProperty("PRIVATE_KEY");
+    expect(browser.setupCommand).toBeUndefined();
+    expect(browser.network).toBe("bridge");
+    const explicit = ["/public:/public:ro"];
+    expect(
+      resolveSandboxBrowserDockerCreateConfig({
+        ...cfg,
+        browser: { ...cfg.browser, binds: explicit },
+      }).binds,
+    ).toEqual(explicit);
+  });
   it("accepts binds array in sandbox.browser config", () => {
     const res = validateConfigObject({
       agents: {

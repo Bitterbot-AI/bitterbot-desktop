@@ -130,6 +130,25 @@ describe("ensureSandboxContainer config-hash recreation", () => {
     registryMocks.updateRegistry.mockResolvedValue(undefined);
   });
 
+  it("refuses stale hot containers without deleting them or accepting old permissions", async () => {
+    spawnState.labelHash = "old";
+    registryMocks.readRegistry.mockResolvedValue({
+      entries: [{ containerName: "oc-test-shared", lastUsedAtMs: Date.now() }],
+    });
+    await expect(
+      ensureSandboxContainer({
+        sessionKey: "agent:main:session-1",
+        workspaceDir: "/tmp/ws",
+        agentWorkspaceDir: "/tmp/ws",
+        cfg: createSandboxConfig([]),
+      }),
+    ).rejects.toThrow("Recreate to apply");
+    expect(spawnState.calls.some((call) => ["rm", "start", "create"].includes(call.args[0]))).toBe(
+      false,
+    );
+    expect(registryMocks.updateRegistry).not.toHaveBeenCalled();
+  });
+
   it("recreates shared container when array-order change alters hash", async () => {
     const workspaceDir = "/tmp/workspace";
     const oldCfg = createSandboxConfig(["1.1.1.1", "8.8.8.8"]);

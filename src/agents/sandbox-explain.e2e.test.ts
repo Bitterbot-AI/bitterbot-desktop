@@ -59,6 +59,7 @@ describe("sandbox explain helpers", () => {
       "memory_search",
       "memory_get",
       "memory_status",
+      "self_state",
       "dream_search",
       "dream_status",
       "curiosity_state",

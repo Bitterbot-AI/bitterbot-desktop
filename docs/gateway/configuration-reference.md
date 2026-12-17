@@ -816,7 +816,7 @@ Optional **Docker sandboxing** for the embedded agent. See [Sandboxing](/gateway
     defaults: {
       sandbox: {
         mode: "non-main", // off | non-main | all
-        scope: "agent", // session | agent | shared
+        scope: "session", // session | agent | shared
         workspaceAccess: "none", // none | ro | rw
         workspaceRoot: "~/.bitterbot/sandboxes",
         docker: {
@@ -911,7 +911,7 @@ Optional **Docker sandboxing** for the embedded agent. See [Sandboxing](/gateway
 **Sandboxed browser** (`sandbox.browser.enabled`): Chromium + CDP in a container. noVNC URL injected into system prompt. Does not require `browser.enabled` in main config.
 
 - `allowHostControl: false` (default) blocks sandboxed sessions from targeting the host browser.
-- `sandbox.browser.binds` mounts additional host directories into the sandbox browser container only. When set (including `[]`), it replaces `docker.binds` for the browser container.
+- `sandbox.browser.binds` lists browser-only mounts. The networked browser has no additional mounts by default. Shell binds, environment variables and setup commands stay in the shell container.
 
 </Accordion>
 

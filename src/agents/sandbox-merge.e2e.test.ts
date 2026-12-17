@@ -4,7 +4,7 @@ describe("sandbox config merges", () => {
   it("resolves sandbox scope deterministically", { timeout: 60_000 }, async () => {
     const { resolveSandboxScope } = await import("./sandbox.js");
 
-    expect(resolveSandboxScope({})).toBe("agent");
+    expect(resolveSandboxScope({})).toBe("session");
     expect(resolveSandboxScope({ perSession: true })).toBe("session");
     expect(resolveSandboxScope({ perSession: false })).toBe("shared");
     expect(resolveSandboxScope({ perSession: true, scope: "agent" })).toBe("agent");
