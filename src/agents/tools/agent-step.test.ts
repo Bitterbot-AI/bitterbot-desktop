@@ -29,6 +29,7 @@ describe("readLatestAssistantReply", () => {
     expect(result).toBe("All checks passed and changes were pushed.");
     expect(callGatewayMock).toHaveBeenCalledWith({
       method: "chat.history",
+      readOnly: true,
       params: { sessionKey: "agent:main:child", limit: 50 },
     });
   });
