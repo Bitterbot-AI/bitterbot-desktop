@@ -44,6 +44,10 @@ vi.mock("../../infra/update-check.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../infra/update-check.js")>();
   return {
     ...actual,
+    // This fixture represents an installed tarball. Windows has no native
+    // release tarball, so exercise the fixture's Linux target there.
+    githubReleaseTargetFor: (kind: Parameters<typeof actual.githubReleaseTargetFor>[0]) =>
+      actual.githubReleaseTargetFor(kind, tarballPlatformId() ?? "linux-x64"),
     checkUpdateStatus: vi.fn(),
     fetchLatestGithubRelease: vi.fn(),
     resolveNpmChannelTag: vi.fn(),
@@ -206,15 +210,10 @@ describe("update RPCs for a release-tarball install", () => {
     expect(payload.staleness).toMatchObject({ stale: true, reason: "package-version" });
     const call = vi.mocked(fetchLatestGithubRelease).mock.calls[0]?.[0];
     expect(call?.timeoutMs).toBe(GITHUB_RELEASE_TIMEOUT_MS);
-    if (
-      process.platform === "linux" ||
-      (process.platform === "darwin" && process.arch === "arm64")
-    ) {
-      expect(call?.target).toEqual({
-        kind: "tarball",
-        platformId: `${process.platform}-${process.arch}`,
-      });
-    }
+    expect(call?.target).toEqual({
+      kind: "tarball",
+      platformId: tarballPlatformId() ?? "linux-x64",
+    });
   });
   it("update.check reports why the newest release is unknown", async () => {
     vi.mocked(fetchLatestGithubRelease).mockResolvedValue({
@@ -237,13 +236,11 @@ describe("update RPCs for a release-tarball install", () => {
     const { calls, respond } = capture();
     await updateHandlers["update.check"]!({ params: { fetch: false }, respond } as never);
     expect(fetchLatestGithubRelease).not.toHaveBeenCalled();
-    if (tarballPlatformId()) {
-      expect(calls[0]?.payload).toMatchObject({
-        registryLatest: null,
-        registryChecked: false,
-        registryError: null,
-      });
-    }
+    expect(calls[0]?.payload).toMatchObject({
+      registryLatest: null,
+      registryChecked: false,
+      registryError: null,
+    });
   });
   it("a fetching update.check is not handed a concurrent no-fetch answer", async () => {
     resetGithubReleaseCacheForTests();
@@ -261,11 +258,9 @@ describe("update RPCs for a release-tarball install", () => {
       } as never),
       updateHandlers["update.check"]!({ params: { fetch: true }, respond: full.respond } as never),
     ]);
-    if (tarballPlatformId()) {
-      expect(full.calls[0]?.payload).toMatchObject({
-        registryLatest: "999.0.0",
-        registryChecked: true,
-      });
-    }
+    expect(full.calls[0]?.payload).toMatchObject({
+      registryLatest: "999.0.0",
+      registryChecked: true,
+    });
   });
 });
