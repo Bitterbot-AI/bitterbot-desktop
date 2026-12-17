@@ -118,7 +118,10 @@ Security notes:
 
 ## Images + setup
 
-Default image: .bitterbot-sandbox:bookworm-slim`
+The default image is `bitterbot-sandbox:bookworm-slim`. It runs as an
+unprivileged user. For a custom image on Linux, set `sandbox.docker.user`
+to the numeric UID and GID that own the sandbox workspace if writes fail.
+Keep the dropped capabilities and read-only root filesystem in place.
 
 Build it once:
 

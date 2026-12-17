@@ -87,7 +87,11 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
         await shot("project-settings");
         await p.keyboard.press("Escape");
         await settings.waitFor({ state: "hidden" });
-        if (width < 1024) await p.keyboard.press("Escape");
+        if (width < 1024) {
+          // Wait for the underlying sheet to regain focus after the dialog exits.
+          await button(p, "Close sidebar").click();
+          await button(p, "Open sidebar").waitFor({ state: "visible" });
+        }
         await p.getByText("Downloads and Unique cloners by Week", { exact: true }).waitFor();
         if (width === 390 || width === 1280) {
           await button(p, "View table").click();
