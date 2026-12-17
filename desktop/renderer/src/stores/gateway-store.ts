@@ -32,6 +32,7 @@ const unsupportedMethods = new Set<string>();
 // receive the rejection. Never mute writes by a broad method prefix.
 const INLINE_READ_METHODS = new Set([
   "chat.history",
+  "chat.delivery",
   "memory.list",
   "cron.list",
   "workspace.tree",

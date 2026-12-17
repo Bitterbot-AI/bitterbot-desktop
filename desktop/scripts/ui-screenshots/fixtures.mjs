@@ -86,8 +86,41 @@ const conversation = [
     timestamp: minutesAgo(4),
     content: [
       {
+        type: "toolCall",
+        id: "memory-1",
+        name: "memory_search",
+        arguments: { query: "report format" },
+      },
+    ],
+  },
+  {
+    role: "toolResult",
+    timestamp: minutesAgo(4),
+    toolCallId: "memory-1",
+    content: [
+      {
         type: "text",
-        text: "The crossover is on the release day. Open the weekly totals to compare the two measures.\n\n```csv\nWeek,Downloads,Unique cloners\n46,1204,88\n47,1612,71\n```",
+        text: JSON.stringify({
+          results: [
+            {
+              source: "memory",
+              path: "memory/reports.md",
+              startLine: 3,
+              snippet:
+                "Put the key finding above the chart and keep the supporting numbers in a table.",
+            },
+          ],
+        }),
+      },
+    ],
+  },
+  {
+    role: "assistant",
+    timestamp: minutesAgo(4),
+    content: [
+      {
+        type: "text",
+        text: "Downloads rose by 408 while unique cloners fell by 17. Here’s the weekly comparison.\n\n```csv\nWeek,Downloads,Unique cloners\n46,1204,88\n47,1612,71\n```",
       },
     ],
   },
@@ -112,6 +145,7 @@ const demoMemories = [
   "Put the key finding above the chart and keep the supporting numbers in a table.",
 ].map((text, i) => ({
   id: "demo-" + i,
+  path: "memory/reports.md",
   preview: text,
   text,
   editable: true,
@@ -143,7 +177,16 @@ export const RESPONSES = {
     modifiedAt: NOW,
   },
   "review.list": { actions: [] },
-  "memory.list": (p) => ({ memories: p.kind === "file" ? [] : demoMemories, nextCursor: null }),
+  "chat.delivery": { status: "unknown" },
+  "cron.list": { jobs: [] },
+  "cron.runs": { runs: [] },
+  "memory.list": (p) => ({
+    memories:
+      p.kind === "file"
+        ? []
+        : demoMemories.filter((m) => !p.q || m.text.toLowerCase().includes(p.q.toLowerCase())),
+    nextCursor: null,
+  }),
   "memory.facts": { facts: [] },
   "memory.preferences": { preferences: [] },
   "memory.audit": { entries: [] },

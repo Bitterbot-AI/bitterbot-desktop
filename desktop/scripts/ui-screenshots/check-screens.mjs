@@ -116,7 +116,7 @@ async function exercise(page, root, label) {
     case "Chat": {
       await page.keyboard.press("Control+f");
       const find = page.getByLabel("Find in chat");
-      await find.fill("crossover");
+      await find.fill("weekly comparison");
       await show("1 / 1");
       await find.press("Escape");
       assert.ok(

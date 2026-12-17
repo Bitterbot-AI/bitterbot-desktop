@@ -114,6 +114,22 @@ export function ChatView() {
           }
           const thinking = extractThinking(evt.message);
           const toolCalls = extractToolCalls(evt.message);
+          const state = useChatStore.getState();
+          if (state.activeRun?.runId === evt.runId) {
+            for (const call of state.toolCalls) {
+              if (call.name !== "memory_search" || call.status !== "completed" || !call.result)
+                continue;
+              const match = toolCalls.find((t) => t.id === call.id && t.name === call.name);
+              if (match) Object.assign(match, { result: call.result, isSuccess: true });
+              else
+                toolCalls.push({
+                  name: call.name,
+                  id: call.id,
+                  result: call.result,
+                  isSuccess: true,
+                });
+            }
+          }
 
           if (text || toolCalls.length > 0) {
             finalizeRun(evt.runId, {

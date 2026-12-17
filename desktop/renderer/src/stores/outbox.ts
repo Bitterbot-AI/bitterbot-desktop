@@ -6,7 +6,7 @@ import { useDraftStore } from "./draft-store";
 import { useGatewayStore } from "./gateway-store";
 import { useModelsStore } from "./models-store";
 import { useProjectsStore } from "./projects-store";
-import { beginRun } from "./session-runs";
+import { beginRun, useSessionRuns } from "./session-runs";
 
 export interface Attempt {
   id: string;
@@ -63,6 +63,7 @@ export function submitDraft(session: string) {
   void deliver(attempt);
 }
 export async function deliver(attempt: Attempt) {
+  if (attempt.status !== "sending" && attempt.status !== "failed") return;
   if (!sameContext(attempt) || !useOutbox.getState().attempts.includes(attempt)) return;
   update(attempt, { status: "sending" });
   try {
@@ -80,23 +81,45 @@ export async function deliver(attempt: Attempt) {
     });
   }
 }
+export async function reconcileOutbox() {
+  const gateway = useGatewayStore.getState();
+  if (!gateway.hello?.features?.methods?.includes("chat.delivery")) return;
+  for (const attempt of useOutbox.getState().attempts) {
+    const current = useGatewayStore.getState();
+    if (current.client !== gateway.client || current.status !== "connected") return;
+    if (attempt.status === "unknown") await checkDelivery(attempt);
+  }
+}
+
 export async function checkDelivery(attempt: Attempt) {
-  if (attempt.status !== "unknown") return;
+  if (attempt.status !== "unknown" || !useOutbox.getState().attempts.includes(attempt)) return;
+  const gateway = useGatewayStore.getState();
   update(attempt, { status: "checking" });
   try {
-    const result = await useGatewayStore.getState().request<{ status: string }>("chat.send", {
-      sessionKey: attempt.session,
-      message: "",
-      idempotencyKey: attempt.id,
-      resumeOnly: true,
-    });
-    if (!useOutbox.getState().attempts.some((a) => a.id === attempt.id)) return;
+    const result = gateway.hello?.features?.methods?.includes("chat.delivery")
+      ? await gateway.request<{ status: string }>("chat.delivery", {
+          sessionKey: attempt.session,
+          runId: attempt.id,
+        })
+      : await gateway.request<{ status: string }>("chat.send", {
+          sessionKey: attempt.session,
+          message: "",
+          idempotencyKey: attempt.id,
+          resumeOnly: true,
+        });
+    if (
+      gateway.client !== useGatewayStore.getState().client ||
+      !useOutbox.getState().attempts.some((a) => a.id === attempt.id && a.status === "checking")
+    )
+      return;
     if (result.status === "ok" || result.status === "in_flight") {
       discardAttempt(attempt.id);
       const chat = useChatStore.getState();
-      if (result.status === "in_flight") beginRun(attempt.session, attempt.id);
+      const tracked = useSessionRuns.getState().byChat[attempt.session];
+      const resume = result.status === "in_flight" && (!tracked || tracked.id === attempt.id);
+      if (resume) beginRun(attempt.session, attempt.id);
       if (chat.sessionKey === attempt.session) {
-        if (result.status === "in_flight" && !chat.activeRun) chat.startRun(attempt.id);
+        if (resume && !chat.activeRun) chat.startRun(attempt.id);
         chat.refreshHistory();
       }
       return;
@@ -109,6 +132,7 @@ export async function checkDelivery(attempt: Attempt) {
           : "Delivery could not be verified. Check chat history before sending again.",
     });
   } catch {
+    if (gateway.client !== useGatewayStore.getState().client) return;
     update(attempt, { status: "unknown", error: "Cannot check delivery on this gateway." });
   }
 }

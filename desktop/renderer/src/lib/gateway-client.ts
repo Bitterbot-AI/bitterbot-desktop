@@ -152,6 +152,12 @@ export class GatewayClient {
     this.flushPending(new Error("gateway client stopped"));
   }
 
+  async openDraftBackup() {
+    if (!this.opts.token || !globalThis.crypto?.subtle) return null;
+    const { createDraftBackup } = await import("./draft-backup");
+    return createDraftBackup(this.opts.url, this.opts.token, localStorage);
+  }
+
   get url(): string {
     return this.opts.url;
   }

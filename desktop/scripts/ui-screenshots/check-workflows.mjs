@@ -73,6 +73,54 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
         await reachable(button(p, "Send"));
         await p.evaluate(() => document.fonts.ready);
         await shot("chat");
+        await p.getByText("Downloads and Unique cloners by Week", { exact: true }).waitFor();
+        if (width === 390 || width === 1280) {
+          await button(p, "View table").click();
+          await p.getByRole("cell", { name: "1612", exact: true }).waitFor();
+          await button(p, "View chart").click();
+          await p.getByText("1 memory result", { exact: true }).click();
+          await button(p, "Check saved memory").click();
+          await button(p, "Correct").click();
+          await p
+            .getByRole("textbox", { name: "Correct memory" })
+            .fill("Show the weekly trend first.");
+          await button(p, "Review change").click();
+          await p.getByText(/2 links closed/).waitFor();
+          await shot("memory-source");
+          await p.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+          if (width === 1280) {
+            const correction = theme === "dark";
+            const writes = [];
+            gateway.scenario.intercept = (ws, frame) => {
+              if (!["memory.edit", "memory.forget"].includes(frame.method)) return false;
+              writes.push(frame);
+              ws.send(
+                JSON.stringify({ type: "res", id: frame.id, ok: true, payload: { ok: true } }),
+              );
+              return true;
+            };
+            if (!correction) await button(p, "Cancel").click();
+            await button(p, correction ? "Review change" : "Forget").click();
+            await p
+              .getByRole("alertdialog")
+              .getByRole("button", { name: correction ? "Replace memory" : "Forget" })
+              .click();
+            await p
+              .getByText(correction ? "Memory corrected." : "Memory forgotten.", { exact: true })
+              .waitFor();
+            assert.equal(writes.length, 1);
+            assert.equal(writes[0].method, correction ? "memory.edit" : "memory.forget");
+            assert.equal(writes[0].params.id, "demo-2");
+            assert.equal(writes[0].params.planHash, "fixture-only");
+            assert.equal(
+              writes[0].params.text,
+              correction ? "Show the weekly trend first." : undefined,
+            );
+            gateway.scenario.intercept = undefined;
+          }
+          await p.getByText("1 memory result", { exact: true }).click();
+          await draft.focus();
+        }
         await p.locator('button[title="Open Computer"]').click();
         await p.getByRole("heading", { name: "Computer", exact: true }).last().waitFor();
         if (width >= 1024) await reachable(button(p, "Send"));
@@ -97,7 +145,7 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
             [6, 10],
           );
           await p.keyboard.press("Control+k");
-          await p.getByPlaceholder(/Search conversations/).fill("crossover");
+          await p.getByPlaceholder(/Search conversations/).fill("weekly comparison");
           await p.locator("mark").first().waitFor();
           await shot("search");
           await p.locator("mark").first().click();
@@ -149,6 +197,12 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
           assert.equal(await draft.inputValue(), "Second draft");
           assert.ok(await button(p, "Edit").isDisabled());
           await shot("failed");
+          await p.getByRole("button", { name: /Needs you,/ }).click();
+          const inbox = p.getByRole("region", { name: "Needs you" });
+          await inbox.getByText(/Message not sent/).waitFor();
+          await shot("needs-you");
+          await inbox.getByRole("button", { name: /Open chat/ }).click();
+          assert.equal(await draft.inputValue(), "Second draft");
           await button(p, "Discard").click();
           gateway.scenario.intercept = (ws, frame) => {
             if (frame.method !== "chat.history") return false;
@@ -238,6 +292,39 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
           await p.keyboard.press("Escape");
           gateway.scenario.intercept = undefined;
         }
+        if (width === 1280 && theme === "dark") {
+          const toggle = async () => {
+            await button(p, "Appearance, help and version").click();
+            await p.getByRole("menuitemcheckbox", { name: "Recover text drafts" }).click();
+          };
+          await toggle();
+          await button(p, "Enable recovery").click();
+          const sample = "Unsaved local note 8842";
+          await draft.fill(sample);
+          await p.waitForFunction(() =>
+            Object.keys(localStorage).some(
+              (k) => k.startsWith("bitterbot:drafts:v1:") && localStorage.getItem(k).includes("."),
+            ),
+          );
+          assert.ok(
+            !(await p.evaluate((text) => JSON.stringify(localStorage).includes(text), sample)),
+          );
+          await p.reload();
+          await p.getByText(title).first().click();
+          await p.waitForFunction(
+            (text) => document.querySelector("textarea")?.value === text,
+            sample,
+          );
+          await shot("recovered");
+          await toggle();
+          await p.waitForFunction(
+            () => !Object.keys(localStorage).some((k) => k.startsWith("bitterbot:drafts:v1:")),
+          );
+          await p.reload();
+          await p.getByText(title).first().click();
+          await p.getByText("Downloads rose and clones fell").waitFor();
+          assert.equal(await editor(p).inputValue(), "");
+        }
         if (width === 1440 && theme === "dark") {
           const sessionList = structuredClone(RESPONSES["sessions.list"]);
           gateway.scenario.intercept = (ws, frame) => {
@@ -298,6 +385,73 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
           await p.getByText(/2 links closed/).waitFor();
           await shot("memory-preview");
           await p.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+        }
+        if (width === 820 && theme === "dark") {
+          const sent = [],
+            checks = [];
+          gateway.scenario.intercept = (ws, frame) => {
+            if (frame.method === "chat.send") {
+              sent.push(frame.params);
+              ws.close(1012, "Gateway restarting");
+              return true;
+            }
+            if (frame.method !== "chat.delivery") return false;
+            checks.push(frame.params);
+            ws.send(
+              JSON.stringify({
+                type: "res",
+                id: frame.id,
+                ok: true,
+                payload: { status: "ok", runId: frame.params.runId },
+              }),
+            );
+            return true;
+          };
+          await draft.fill("Confirm receipt exactly once");
+          await button(p, "Send").click();
+          await p.getByText("Delivery unconfirmed").waitFor();
+          await draft.fill("A separate draft");
+          await p.getByText("Delivery unconfirmed").waitFor({ state: "hidden" });
+          assert.equal(sent.length, 1);
+          assert.deepEqual(checks, [
+            { sessionKey: sent[0].sessionKey, runId: sent[0].idempotencyKey },
+          ]);
+          assert.equal(await draft.inputValue(), "A separate draft");
+          gateway.scenario.intercept = undefined;
+        }
+        if (width === 390 && theme === "light") {
+          const job = {
+            id: "report",
+            label: "Weekly report",
+            schedule: "0 9 * * 1",
+            enabled: true,
+            text: "Review",
+            lastRunStatus: "error",
+          };
+          gateway.scenario.intercept = (ws, frame) => {
+            if (!["cron.list", "cron.runs"].includes(frame.method)) return false;
+            const payload =
+              frame.method === "cron.list"
+                ? { jobs: [job] }
+                : {
+                    runs: [
+                      {
+                        ts: HELLO.ts,
+                        jobId: job.id,
+                        status: "error",
+                        error: "Test provider offline",
+                      },
+                    ],
+                  };
+            ws.send(JSON.stringify({ type: "res", id: frame.id, ok: true, payload }));
+            return true;
+          };
+          await p.reload();
+          await p.getByRole("button", { name: /Needs you,/ }).click();
+          await p.getByRole("button", { name: /Weekly report.*View history/ }).click();
+          await p.getByTestId("cron-runs").getByText("Test provider offline").waitFor();
+          await shot("job-history");
+          gateway.scenario.intercept = undefined;
         }
         console.log("PASS", width, theme);
       } catch (err) {

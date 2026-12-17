@@ -1,9 +1,11 @@
 import { ChevronsUpDown, ExternalLink } from "lucide-react";
 import { productName } from "../../lib/runtime";
 import { cn } from "../../lib/utils";
+import { setDraftRecovery, useDraftRecovery } from "../../stores/draft-recovery";
 import { useGatewayStore, type ConnectionStatus } from "../../stores/gateway-store";
 import { useUIStore, type ThemePreference } from "../../stores/ui-store";
 import { BitterBotAvatar } from "../chat/BitterBotAvatar";
+import { useConfirm } from "../ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,6 +53,8 @@ const APPEARANCE: { value: ThemePreference; label: string }[] = [
 
 /** Identity and connection, with Appearance, Help and version behind one menu. */
 export function SidebarFooter() {
+  const { vault, enabled } = useDraftRecovery();
+  const [confirm, dialog] = useConfirm();
   const status = useGatewayStore((s) => s.status);
   const error = useGatewayStore((s) => s.error);
   const themePreference = useUIStore((s) => s.themePreference);
@@ -102,6 +106,26 @@ export function SidebarFooter() {
           <DropdownMenuCheckboxItem checked={showCosts} onCheckedChange={setShowCosts}>
             Show reply costs
           </DropdownMenuCheckboxItem>
+          {vault && (
+            <DropdownMenuCheckboxItem
+              checked={enabled}
+              onCheckedChange={async (on) => {
+                if (
+                  on &&
+                  !(await confirm({
+                    title: "Recover drafts on this device?",
+                    description:
+                      "Save unsent text for up to 24 hours in this browser. Anyone using this browser with your gateway access can see it. Files are excluded. Turning this off clears saved copies.",
+                    actionLabel: "Enable recovery",
+                  }))
+                )
+                  return;
+                if (useDraftRecovery.getState().vault === vault) setDraftRecovery(on);
+              }}
+            >
+              Recover text drafts
+            </DropdownMenuCheckboxItem>
+          )}
           <DropdownMenuSeparator />
           {HELP_LINKS.map((link) => (
             <DropdownMenuItem key={link.href} asChild>
@@ -121,6 +145,7 @@ export function SidebarFooter() {
           </DropdownMenuLabel>
         </DropdownMenuContent>
       </DropdownMenu>
+      {dialog}
     </div>
   );
 }

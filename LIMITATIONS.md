@@ -180,9 +180,10 @@ open an issue.
 
 ## Automations
 
-- **A failed scheduled job does not tell you.** The failure is recorded in the
-  job's run history and the log (and sent to the webhook if you set one), but
-  nothing is sent to your chat.
+- **Check failed jobs in the Control UI.** The latest failure for a listed job
+  appears in **Needs you** with a link to the run history. Earlier failures
+  remain in the logs. A configured webhook can also receive updates. There
+  is no guaranteed chat notification when you are offline.
 - Scheduled jobs and dream cycles only run while the gateway is running. A
   one-shot job whose time passed in the meantime runs late, after the next
   start, if it is at most 7 days late; older ones stay unrun. A one-shot that

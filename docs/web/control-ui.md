@@ -64,6 +64,38 @@ you revoke it with `bitterbot devices revoke --device <id> --role <role>`. See
 - Each browser profile generates a unique device ID, so switching browsers or
   clearing browser data will require re-pairing.
 
+## Recover work and review replies
+
+Open **Needs you** in the chat header to see pending approvals, browser handoffs,
+unsent messages, background replies and interrupted runs. The button appears
+when something needs attention. **Computer → Activity** opens the same list.
+A failed scheduled job links to its run history in **Automations**.
+
+If a connection drops during Send, keep the window open. On reconnect, gateways
+advertising `chat.delivery` can look up the original run without submitting a
+second message. A missing receipt can mean the gateway restarted. **Delivery
+unconfirmed** means you should check the chat and any external action before
+trying again. Unconfirmed sends and file attachments only live in the current
+window.
+
+**Recover text drafts** is off by default. On a trusted device, open the menu
+at the bottom of the sidebar to enable it. The browser can restore up to 50
+unsent text drafts, each up to 64,000 characters, on the same gateway and
+credential. It skips and removes copies older than 24 hours when it loads them.
+Turning recovery off clears the saved copies. This requires a token and browser
+support for Web Crypto. Anyone with access to the same browser profile and
+credential can read the drafts. Reattach files before sending.
+
+Expand a **memory result** to inspect snippets returned by a recorded search.
+These are historical results. Other context may also have influenced the reply.
+Administrators can select **Check saved memory** on eligible results. If the
+agent still has one matching editable memory, use **Correct** or **Forget** and
+review the effects before confirming. Earlier transcripts keep their original
+text. Open **Manage memories** to investigate partial or changed matches.
+
+Short numeric CSV replies can display a chart inline. Choose **View table** for
+exact values or open the file card to download the data.
+
 ## What it can do (today)
 
 - Chat with the model via Gateway WS (`chat.history`, `chat.send`, `chat.abort`, `chat.inject`)

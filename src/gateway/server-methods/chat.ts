@@ -412,7 +412,29 @@ function broadcastChatError(params: {
   params.context.agentRunSeq.delete(params.runId);
 }
 
+// A missing receipt (including after restart) is never permission to resend.
+function deliveryStatus(context: GatewayRequestContext, sessionKey: string, runId: string) {
+  const active = context.chatAbortControllers.get(runId);
+  const cached = context.dedupe.get(`chat:${runId}`);
+  if (active?.sessionKey === sessionKey) return "in_flight";
+  if (cached?.sessionKey !== sessionKey) return "unknown";
+  return cached.ok ? "ok" : "error";
+}
+
 export const chatHandlers: GatewayRequestHandlers = {
+  "chat.delivery": ({ params, context, respond }) => {
+    // Same session + run identifier shape as abort, with a required run ID.
+    if (!validateChatAbortParams(params) || !params.runId) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Expected sessionKey and runId"),
+      );
+      return;
+    }
+    const { sessionKey, runId } = params;
+    respond(true, { runId, status: deliveryStatus(context, sessionKey, runId) });
+  },
   "chat.history": async ({ params, respond, context }) => {
     if (!validateChatHistoryParams(params)) {
       respond(
@@ -572,16 +594,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // A status probe must never record another user turn or dispatch work.
     // A cache miss after restart or eviction is ambiguous, not a refusal.
     if (p.resumeOnly) {
-      const active = context.chatAbortControllers.get(p.idempotencyKey);
-      const cached = context.dedupe.get(`chat:${p.idempotencyKey}`);
-      const status =
-        active?.sessionKey === p.sessionKey
-          ? "in_flight"
-          : cached?.sessionKey === p.sessionKey
-            ? cached.ok
-              ? "ok"
-              : "error"
-            : "unknown";
+      const status = deliveryStatus(context, p.sessionKey, p.idempotencyKey);
       respond(true, { runId: p.idempotencyKey, status });
       return;
     }

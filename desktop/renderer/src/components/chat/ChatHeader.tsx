@@ -3,9 +3,9 @@ import { useState } from "react";
 import { useWorkspaceLayout } from "../../hooks/useWorkspaceLayout";
 import { cn } from "../../lib/utils";
 import { useArtifactStore } from "../../stores/artifact-store";
+import { useAttention } from "../../stores/attention";
 import { useChatStore } from "../../stores/chat-store";
 import { useProjectsStore } from "../../stores/projects-store";
-import { useReviewStore } from "../../stores/review-store";
 import { sessionTitle, useSessionsStore } from "../../stores/sessions-store";
 import { useUIStore } from "../../stores/ui-store";
 import { UsageStatusStrip } from "../usage/UsageStatusStrip";
@@ -29,7 +29,7 @@ export function ChatHeader() {
   const [draft, setDraft] = useState<string | null>(null);
 
   const project = useProjectsStore((s) => s.projects.find((p) => p.id === s.activeProjectId));
-  const pending = useReviewStore((s) => s.pending.length);
+  const { count: pending } = useAttention();
   const title = session ? sessionTitle(session) : "New chat";
 
   const save = () => {
@@ -90,13 +90,13 @@ export function ChatHeader() {
       {pending > 0 && (
         <button
           className="shrink-0 rounded-lg bg-warning-soft px-2 py-1 text-sm"
-          aria-label={`Review ${pending} requests across all chats`}
+          aria-label={`Needs you, ${pending} across all chats`}
           onClick={() => {
             useArtifactStore.getState().setPanelMode("activity");
             useUIStore.getState().setToolPanelOpen(true);
           }}
         >
-          Review {pending}
+          Needs you · {pending}
         </button>
       )}
       <button

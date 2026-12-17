@@ -137,6 +137,7 @@ const READ_METHODS = new Set([
   "node.list",
   "node.describe",
   "chat.history",
+  "chat.delivery",
   "config.get",
   "talk.config",
   "projects.list",

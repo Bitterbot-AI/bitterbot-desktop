@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { useCanOrganize } from "../lib/organize";
+import { watchJobFailures } from "../stores/attention";
 import { useChatStore } from "../stores/chat-store";
 import { useGatewayStore } from "../stores/gateway-store";
+import { reconcileOutbox } from "../stores/outbox";
 import { useProjectsStore } from "../stores/projects-store";
 import { observeRun, reconcileRuns } from "../stores/session-runs";
 import { useSessionsStore } from "../stores/sessions-store";
@@ -24,6 +26,7 @@ export function useSessionsSync(): void {
     s.hello?.features?.methods?.includes("projects.list"),
   );
   const client = useGatewayStore((s) => s.client);
+  useEffect(watchJobFailures, [status, client]);
   useEffect(() => {
     if (status === "connected" && loadProjects && supportsProjects)
       void useProjectsStore.getState().fetchProjects();
@@ -33,6 +36,7 @@ export function useSessionsSync(): void {
   useEffect(() => {
     if (status !== "connected") return;
     void reconcileRuns();
+    void reconcileOutbox();
     void useSessionsStore.getState().refresh();
     const timer = setInterval(() => void useSessionsStore.getState().refresh(), POLL_MS);
     return () => clearInterval(timer);

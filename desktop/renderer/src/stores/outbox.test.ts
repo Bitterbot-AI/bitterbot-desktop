@@ -3,7 +3,14 @@ import { useAttachmentStore } from "./attachment-store";
 import { useChatStore } from "./chat-store";
 import { useDraftStore } from "./draft-store";
 import { useGatewayStore } from "./gateway-store";
-import { useOutbox, submitDraft, checkDelivery, deliver, forgetLocalChat } from "./outbox";
+import {
+  useOutbox,
+  submitDraft,
+  checkDelivery,
+  deliver,
+  forgetLocalChat,
+  reconcileOutbox,
+} from "./outbox";
 
 const request = vi.fn();
 beforeEach(() => {
@@ -22,7 +29,28 @@ beforeEach(() => {
       ],
     },
   });
-  useGatewayStore.setState({ status: "connected", request: request.mockReset() });
+  useGatewayStore.setState({ status: "connected", request: request.mockReset(), hello: null });
+});
+it("probes lost acknowledgements once on a capable reconnect and never resends the payload", async () => {
+  request.mockRejectedValueOnce(Object.assign(new Error("lost"), { kind: "timeout" }));
+  submitDraft("a");
+  await vi.waitFor(() => expect(useOutbox.getState().attempts[0].status).toBe("unknown"));
+  const attempt = useOutbox.getState().attempts[0];
+  await deliver(attempt);
+  await reconcileOutbox();
+  expect(request).toHaveBeenCalledTimes(1);
+  useGatewayStore.setState({
+    hello: { type: "hello-ok", protocol: 3, features: { methods: ["chat.delivery"] } },
+  });
+  request.mockResolvedValueOnce({ status: "unknown" });
+  await Promise.all([reconcileOutbox(), reconcileOutbox()]);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1]).toEqual(["chat.delivery", { sessionKey: "a", runId: attempt.id }]);
+  expect(useOutbox.getState().attempts[0].status).toBe("unknown");
+  request.mockResolvedValueOnce({ status: "ok" });
+  await reconcileOutbox();
+  expect(useOutbox.getState().attempts).toEqual([]);
+  expect(request.mock.calls.filter(([name]) => name === "chat.send")).toHaveLength(1);
 });
 it("separates late failures, later text, and the selected chat", async () => {
   let reject!: (err: Error) => void;

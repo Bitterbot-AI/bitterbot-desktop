@@ -88,6 +88,58 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: pnpm test:gateway
 
+  desktop:
+    name: Desktop tests and browser workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter bitterbot-control-ui test
+      - run: pnpm --filter bitterbot-control-ui build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Test conversations and recovery
+        run: node desktop/scripts/ui-screenshots/capture.mjs --no-build --check --out ui-results/workflows
+      - name: Check every destination in both themes
+        run: node desktop/scripts/ui-screenshots/capture.mjs --no-build --screens --out ui-results/current
+      - name: Check out comparison revision
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: ui-base
+          persist-credentials: false
+      - name: Build comparison renderer
+        if: github.event_name == 'pull_request'
+        working-directory: ui-base
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter bitterbot-control-ui build
+      - name: Compare populated screens against the base renderer using identical fixtures
+        if: github.event_name == 'pull_request'
+        env:
+          BITTERBOT_UI_DIST: ${{ github.workspace }}/ui-base/desktop/dist-renderer
+        run: |
+          node desktop/scripts/ui-screenshots/capture.mjs --no-build --screens --only populated --out ui-results/base
+          node desktop/scripts/ui-screenshots/compare.mjs ui-results/base ui-results/current ui-results/index.html
+      - name: Save synthetic screen captures for review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-screens
+          path: ui-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   docker:
     # Verifies V1 audit blocker 4: this Dockerfile could not build from the
     # initial commit until 2026-08-26 and had zero CI coverage, which is how it

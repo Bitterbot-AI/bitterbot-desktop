@@ -42,8 +42,11 @@ function ControlApp() {
   useEffect(() => {
     if (hasCredentials !== undefined) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     void (async () => {
-      const token = await fetchSessionToken();
+      const token = await fetchSessionToken({ signal: controller.signal });
+      clearTimeout(timer);
       if (cancelled) return;
       if (token) {
         persistGatewayCredentials({ url: readStoredGatewayUrl(), token });
@@ -54,6 +57,8 @@ function ControlApp() {
     })();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [hasCredentials]);
 
@@ -74,10 +79,15 @@ function ControlApp() {
     setHasCredentials(true);
   }, []);
 
-  // Still asking the gateway for a token: render nothing rather than flashing
-  // FirstRun at a user who is about to be connected automatically.
   if (hasCredentials === undefined) {
-    return null;
+    return (
+      <div
+        role="status"
+        className="grid min-h-dvh place-items-center bg-canvas text-sm text-ink-secondary"
+      >
+        Connecting to Bitterbot…
+      </div>
+    );
   }
 
   if (!hasCredentials) {

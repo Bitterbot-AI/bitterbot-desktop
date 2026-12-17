@@ -55,16 +55,23 @@ export function observeRun(payload: unknown) {
 
 export async function reconcileRuns() {
   const gateway = useGatewayStore.getState();
-  if (!gateway.hello?.features?.methods?.includes("sessions.search")) return;
+  const methods = gateway.hello?.features?.methods;
+  const supportsDelivery = methods?.includes("chat.delivery");
+  if (!supportsDelivery && !methods?.includes("sessions.search")) return;
   for (const [key, run] of Object.entries(useSessionRuns.getState().byChat)) {
     if (run.status !== "Working") continue;
     try {
-      const { status } = await gateway.request<{ status: string }>("chat.send", {
-        sessionKey: key,
-        message: "",
-        idempotencyKey: run.id,
-        resumeOnly: true,
-      });
+      const { status } = supportsDelivery
+        ? await gateway.request<{ status: string }>("chat.delivery", {
+            sessionKey: key,
+            runId: run.id,
+          })
+        : await gateway.request<{ status: string }>("chat.send", {
+            sessionKey: key,
+            message: "",
+            idempotencyKey: run.id,
+            resumeOnly: true,
+          });
       if (useGatewayStore.getState().client !== gateway.client) return;
       if (status === "in_flight" || useSessionRuns.getState().byChat[key] !== run) continue;
       complete(
