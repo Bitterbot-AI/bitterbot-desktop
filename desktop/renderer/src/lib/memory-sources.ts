@@ -1,6 +1,7 @@
 import type { ToolCallItem } from "../stores/chat-store";
 
 export interface MemorySource {
+  name?: string;
   path: string;
   snippet: string;
   line?: number;
@@ -32,7 +33,7 @@ export function memorySources(call: ToolCallItem): MemorySource[] {
         hit.path.length > 1024 ||
         typeof hit.snippet !== "string" ||
         hit.snippet.length > 8000 ||
-        !["memory", "sessions", "skills"].includes(hit.source)
+        !["memory", "sessions", "skills", "project"].includes(hit.source)
       )
         continue;
       const snippet = hit.snippet.replace(/\n\nSource: [^\n]+$/, "").trim();
@@ -41,6 +42,9 @@ export function memorySources(call: ToolCallItem): MemorySource[] {
       seen.add(key);
       sources.push({
         path: hit.path,
+        ...(hit.source === "project" && typeof hit.name === "string"
+          ? { name: hit.name.slice(0, 256) }
+          : {}),
         snippet,
         source: hit.source,
         line: Number.isSafeInteger(hit.startLine) && hit.startLine > 0 ? hit.startLine : undefined,

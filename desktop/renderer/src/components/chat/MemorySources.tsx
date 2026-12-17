@@ -7,14 +7,17 @@ import type { MemorySummary } from "../memory/MemoryView";
 import { useMemoryReview } from "../memory/useMemoryReview";
 
 export function MemorySources({ sources }: { sources: MemorySource[] }) {
+  const project = sources.every((source) => source.source === "project");
   return (
     <details className="mb-2 min-w-0 max-w-full rounded-lg border border-line text-sm">
       <summary className="cursor-pointer px-3 py-2 font-medium text-ink-secondary hover:text-ink">
-        {sources.length} memory {sources.length === 1 ? "result" : "results"}
+        {sources.length} {project ? "project" : "memory"}{" "}
+        {sources.length === 1 ? "result" : "results"}
       </summary>
       <p className="px-3 pb-2 text-xs text-ink-secondary">
-        Returned by memory search at the time of this reply. Changes affect future searches. This
-        transcript stays the same.
+        {project
+          ? "These excerpts came from project files at the time of this reply."
+          : "Returned by memory search at the time of this reply. Changes affect future searches. This transcript stays the same."}
       </p>
       <ul>
         {sources.map((source) => (
@@ -24,13 +27,15 @@ export function MemorySources({ sources }: { sources: MemorySource[] }) {
           />
         ))}
       </ul>
-      <button
-        type="button"
-        onClick={() => useUIStore.getState().setActiveTab("memory")}
-        className="px-3 py-2 text-link"
-      >
-        Manage memories
-      </button>
+      {!project && (
+        <button
+          type="button"
+          onClick={() => useUIStore.getState().setActiveTab("memory")}
+          className="px-3 py-2 text-link"
+        >
+          Manage memories
+        </button>
+      )}
     </details>
   );
 }
@@ -142,7 +147,7 @@ function SourceRow({ source }: { source: MemorySource }) {
   return (
     <li className="space-y-2 border-t border-line px-3 py-3 [overflow-wrap:anywhere]">
       <p className="text-xs text-ink-secondary">
-        {source.path}
+        {source.name || source.path}
         {source.line ? " · Line " + source.line : ""}
         {source.superseded ? " · Superseded" : ""}
       </p>

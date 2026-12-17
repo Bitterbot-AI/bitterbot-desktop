@@ -21,6 +21,7 @@ export type ClientToolDefinition = {
 export type RunEmbeddedPiAgentParams = {
   sessionId: string;
   sessionKey?: string;
+  projectId?: string;
   agentId?: string;
   /**
    * PLAN-34 Phase 2 adversarial fix: true when this run is a background

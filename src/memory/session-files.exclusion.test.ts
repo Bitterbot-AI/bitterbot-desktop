@@ -17,7 +17,11 @@ vi.mock("../config/sessions/paths.js", () => ({
   resolveSessionTranscriptsDirForAgent: () => fixtureDir,
 }));
 
-import { listSessionFilesForAgent } from "./session-files.js";
+import {
+  listSessionFilesForAgent,
+  personalTranscriptFilter,
+  buildSessionEntry,
+} from "./session-files.js";
 
 describe("listSessionFilesForAgent — a2a-task exclusion", () => {
   beforeAll(async () => {
@@ -38,9 +42,12 @@ describe("listSessionFilesForAgent — a2a-task exclusion", () => {
       // Self-describing id minted by the task executor: excluded by NAME
       // even though it has no sessions.json entry (survives store pruning).
       "a2a-5555",
+      "project-6666",
+      "moved-7777",
     ]) {
       await fs.writeFile(path.join(fixtureDir, `${id}.jsonl`), "");
     }
+    await fs.writeFile(path.join(fixtureDir, "moved-7777.jsonl.project-private"), "");
   });
 
   afterAll(async () => {
@@ -52,6 +59,25 @@ describe("listSessionFilesForAgent — a2a-task exclusion", () => {
     expect(files).toEqual(["group-3333.jsonl", "owner-1111.jsonl", "unmapped-4444.jsonl"]);
   });
 
+  it("excludes project and mixed transcripts before a stale-index sweep", async () => {
+    const store = path.join(fixtureDir, "custom.json");
+    await fs.writeFile(
+      store,
+      JSON.stringify({
+        private: {
+          sessionId: "legacy",
+          sessionFile: path.join(fixtureDir, "custom.jsonl"),
+          projectId: "alpha",
+        },
+        removed: { sessionId: "removed", excludeFromPersonalMemory: true },
+      }),
+    );
+    const allowed = personalTranscriptFilter("main", store);
+    for (const name of ["project-6666", "moved-7777", "legacy", "custom", "removed"])
+      expect(allowed("sessions/" + name + ".jsonl")).toBe(false);
+    expect(allowed("sessions/owner-1111.jsonl")).toBe(true);
+    expect(await buildSessionEntry(path.join(fixtureDir, "project-6666.jsonl"))).toBeNull();
+  });
   it("keeps the name-shape filter even when sessions.json is unreadable", async () => {
     await fs.rm(path.join(fixtureDir, "sessions.json"));
     const files = (await listSessionFilesForAgent("main")).map((p) => path.basename(p));

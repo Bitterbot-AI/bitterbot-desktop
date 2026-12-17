@@ -222,6 +222,7 @@ export function createSessionsHistoryTool(opts?: {
       const includeTools = Boolean(params.includeTools);
       const result = await callGateway<{ messages: Array<unknown> }>({
         method: "chat.history",
+        readOnly: true,
         params: { sessionKey: resolvedKey, limit },
       });
       const rawMessages = Array.isArray(result?.messages) ? result.messages : [];

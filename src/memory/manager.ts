@@ -49,6 +49,7 @@ import {
   skillEvolutionEnabled,
   skillSeekersEnabled,
 } from "../config/feature-switches.js";
+import { resolveStorePath } from "../config/sessions/paths.js";
 import { getCronEngine } from "../cron/active.js";
 import { isBackgroundUsagePaused } from "../infra/usage-budgets.js";
 import { USAGE_FEATURES } from "../infra/usage-features.js";
@@ -232,7 +233,7 @@ import { attachResultMetadata } from "./search-result-metadata.js";
 import { runSeedCrystalMigration, runSkillBootstrap } from "./seed-crystal-migration.js";
 import { SessionCoherenceTracker } from "./session-coherence.js";
 import { extractSessionFacts, type HormonalBias } from "./session-extractor.js";
-import { listSessionFilesForAgent } from "./session-files.js";
+import { listSessionFilesForAgent, personalTranscriptFilter } from "./session-files.js";
 import { formatHandoverBrief, handoverPath, briefToChunkText } from "./session-handover.js";
 import { stripHeartbeatTurns } from "./session-transcript-prep.js";
 import { setActiveEvolutionLlm } from "./skill-evolution/active-llm.js";
@@ -1709,8 +1710,19 @@ export class MemoryIndexManager implements MemorySearchManager {
     const vectors = hasVector
       ? await this.searchVector(queryVec, candidates, cleaned).catch(() => [])
       : [];
+    let personal: ReturnType<typeof personalTranscriptFilter> | undefined;
+    const canRecall = (file: string) => {
+      personal ??= personalTranscriptFilter(
+        this.agentId,
+        resolveStorePath(this.cfg.session?.store, { agentId: this.agentId }),
+      );
+      return personal(file);
+    };
     const eligible = <T extends GuestCandidate & { id: string }>(rows: T[]) => {
-      const live = activeCandidates(this.db, rows);
+      const live = activeCandidates(
+        this.db,
+        rows.filter((row) => row.source !== "sessions" || canRecall(row.path)),
+      );
       return opts?.guest ? filterGuestResults(this.db, live) : live;
     };
     const keywordResults = eligible(keywords);

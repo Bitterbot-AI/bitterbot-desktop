@@ -93,7 +93,7 @@ export function resolveAnnouncePlan(params: {
     missing = "delivery.to needs delivery.channel";
   } else {
     const target = resolveSessionDeliveryTarget({
-      entry: explicitTo ? undefined : params.mainEntry,
+      entry: explicitTo || params.mainEntry?.projectId ? undefined : params.mainEntry,
       requestedChannel: (explicitChannel ?? "last") as Parameters<
         typeof resolveSessionDeliveryTarget
       >[0]["requestedChannel"],

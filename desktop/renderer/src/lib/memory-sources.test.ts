@@ -18,6 +18,14 @@ it("reports retrieved snippets once with their recorded paths", () => {
     { source: "memory", path: hit.path, line: 2, snippet: "Original", superseded: false },
   ]);
 });
+it("retains a project reference's file name and keeps it separate from personal memory", () => {
+  const result = JSON.stringify({
+    results: [{ ...hit, source: "project", name: "report.md", path: "project/id/file" }],
+  });
+  expect(memorySources({ ...call, result })).toMatchObject([
+    { source: "project", name: "report.md", path: "project/id/file", line: 2 },
+  ]);
+});
 it("rejects unrelated, unsuccessful, oversized, and malformed data", () => {
   for (const patch of [
     { name: "exec" },

@@ -20,6 +20,7 @@ export function guardSessionManager(
   opts?: {
     agentId?: string;
     sessionKey?: string;
+    disableHooks?: boolean;
     inputProvenance?: InputProvenance;
     allowSyntheticToolResults?: boolean;
   },
@@ -28,7 +29,7 @@ export function guardSessionManager(
     return sessionManager as GuardedSessionManager;
   }
 
-  const hookRunner = getGlobalHookRunner();
+  const hookRunner = opts?.disableHooks ? undefined : getGlobalHookRunner();
   const transform = hookRunner?.hasHooks("tool_result_persist")
     ? // oxlint-disable-next-line typescript/no-explicit-any
       (message: any, meta: { toolCallId?: string; toolName?: string; isSynthetic?: boolean }) => {

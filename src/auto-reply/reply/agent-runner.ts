@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -14,6 +13,7 @@ import {
   updateSessionStore,
   updateSessionStoreEntry,
 } from "../../config/sessions.js";
+import { newConversationId } from "../../config/sessions/project-transcript.js";
 import type { TypingMode } from "../../config/types.js";
 import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -186,7 +186,8 @@ export async function runReplyAgent(params: {
       // PLAN-55 Phase 1 review (item 9): the steered message joins the
       // running turn; its correction is captured when that turn completes.
       if (followupRun.run.senderIsOwner === true) {
-        rememberSteeredUserTurn(followupRun.run.sessionId, followupRun.userBody ?? commandBody);
+        if (!followupRun.run.projectId)
+          rememberSteeredUserTurn(followupRun.run.sessionId, followupRun.userBody ?? commandBody);
       }
       await touchActiveSessionEntry();
       typing.cleanup();
@@ -249,7 +250,7 @@ export async function runReplyAgent(params: {
       return false;
     }
     const prevSessionId = cleanupTranscripts ? prevEntry.sessionId : undefined;
-    const nextSessionId = crypto.randomUUID();
+    const nextSessionId = newConversationId(prevEntry.projectId);
     const nextEntry: SessionEntry = {
       ...prevEntry,
       sessionId: nextSessionId,

@@ -13,7 +13,7 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 const projectsList: GatewayRequestHandler = async ({ respond }) => {
   const projects = listProjects();
-  respond(true, { projects });
+  respond(true, { projects, isolation: "references-only" });
 };
 
 const projectsGet: GatewayRequestHandler = async ({ params, respond }) => {

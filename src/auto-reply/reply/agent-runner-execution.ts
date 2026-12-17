@@ -174,6 +174,10 @@ export async function runAgentTurnWithFallback(params: {
           });
 
           if (isCliProvider(provider, params.followupRun.run.config)) {
+            if (params.followupRun.run.projectId)
+              throw new Error(
+                "Project chats require an embedded model. CLI providers cannot enforce project permissions.",
+              );
             const startedAt = Date.now();
             emitAgentEvent({
               runId,
@@ -278,6 +282,7 @@ export async function runAgentTurnWithFallback(params: {
               ? params.followupRun.run.authProfileId
               : undefined;
           return runEmbeddedPiAgent({
+            projectId: params.followupRun.run.projectId,
             sessionId: params.followupRun.run.sessionId,
             sessionKey: params.sessionKey,
             agentId: params.followupRun.run.agentId,

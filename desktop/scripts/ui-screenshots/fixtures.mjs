@@ -157,6 +157,7 @@ const demoMemories = [
 
 export const RESPONSES = {
   "projects.list": {
+    isolation: "references-only",
     projects: [
       {
         id: "research",

@@ -14,6 +14,19 @@ const withLastRoute = {
 } as unknown as SessionEntry;
 
 describe("resolveAnnouncePlan", () => {
+  it("never borrows a project conversation's recipient for a scheduled announcement", () => {
+    const mainEntry = { ...withLastRoute, projectId: "private" };
+    expect(resolveAnnouncePlan({ mainEntry })).toMatchObject({ kind: "main-only" });
+    expect(() =>
+      resolveAnnouncePlan({ mainEntry, delivery: { mode: "announce", channel: "last" } }),
+    ).toThrow(NO_ANNOUNCE_TARGET);
+    expect(
+      resolveAnnouncePlan({
+        mainEntry,
+        delivery: { mode: "announce", channel: "telegram", to: "999" },
+      }),
+    ).toMatchObject({ kind: "deliver", to: "999" });
+  });
   it("does nothing for delivery.mode none", () => {
     expect(resolveAnnouncePlan({ delivery: { mode: "none" }, mainEntry: withLastRoute })).toEqual({
       kind: "none",

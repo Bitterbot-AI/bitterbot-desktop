@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -24,6 +23,7 @@ import {
   type SessionScope,
   updateSessionStore,
 } from "../../config/sessions.js";
+import { newConversationId } from "../../config/sessions/project-transcript.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { archiveSessionTranscripts } from "../../gateway/session-utils.fs.js";
 import { deliverSessionMaintenanceWarning } from "../../infra/session-maintenance-warning.js";
@@ -237,7 +237,7 @@ export async function initSessionState(params: {
     persistedModelOverride = entry.modelOverride;
     persistedProviderOverride = entry.providerOverride;
   } else {
-    sessionId = crypto.randomUUID();
+    sessionId = newConversationId(entry?.projectId);
     isNewSession = true;
     systemSent = false;
     abortedLastRun = false;
@@ -272,6 +272,7 @@ export async function initSessionState(params: {
   const lastThreadId = deliveryFields.lastThreadId ?? lastThreadIdRaw;
   sessionEntry = {
     ...baseEntry,
+    ...(entry?.projectId ? { projectId: entry.projectId, excludeFromPersonalMemory: true } : {}),
     sessionId,
     updatedAt: Date.now(),
     systemSent,
@@ -324,6 +325,8 @@ export async function initSessionState(params: {
     isNewSession &&
     parentSessionKey &&
     parentSessionKey !== sessionKey &&
+    !entry?.projectId &&
+    !sessionStore[parentSessionKey]?.projectId &&
     sessionStore[parentSessionKey]
   ) {
     console.warn(
@@ -417,6 +420,7 @@ export async function initSessionState(params: {
   const replacedSessionEntry = previousSessionEntry ?? (isNewSession ? entry : undefined);
   if (
     isNewSession &&
+    !replacedSessionEntry?.projectId &&
     replacedSessionEntry?.sessionId &&
     replacedSessionEntry.sessionId !== (sessionId ?? "")
   ) {
@@ -442,7 +446,7 @@ export async function initSessionState(params: {
 
   // Run session plugin hooks (fire-and-forget)
   const hookRunner = getGlobalHookRunner();
-  if (hookRunner && isNewSession) {
+  if (!entry?.projectId && hookRunner && isNewSession) {
     const effectiveSessionId = sessionId ?? "";
 
     // If replacing an existing session, fire session_end for the old one
@@ -486,7 +490,7 @@ export async function initSessionState(params: {
     previousSessionEntry,
     sessionStore,
     sessionKey,
-    sessionId: sessionId ?? crypto.randomUUID(),
+    sessionId: sessionId ?? newConversationId(entry?.projectId),
     isNewSession,
     resetTriggered,
     systemSent,

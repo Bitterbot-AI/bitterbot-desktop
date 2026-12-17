@@ -56,6 +56,7 @@ export async function runMemoryFlushIfNeeded(params: {
   storePath?: string;
   isHeartbeat: boolean;
 }): Promise<SessionEntry | undefined> {
+  if (params.followupRun.run.projectId) return params.sessionEntry;
   const memoryFlushSettings = resolveMemoryFlushSettings(params.cfg);
   if (!memoryFlushSettings) {
     return params.sessionEntry;
@@ -389,6 +390,7 @@ export async function runCorrectionCaptureAfterTurn(params: {
   runStartedAt: number;
 }): Promise<GeneratedTurnLine | null> {
   const run = params.followupRun.run;
+  if (run.projectId) return null;
   // The owner's own words (review item 3): the raw inbound body, never the
   // prompt with its reply/quote/forward blocks, thread history, untrusted
   // context or system events. Steered messages join this turn.

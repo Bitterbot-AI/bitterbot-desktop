@@ -113,9 +113,7 @@ const READ_METHODS = new Set([
   "status",
   "usage.status",
   "usage.cost",
-  "sessions.usage",
-  "sessions.usage.timeseries",
-  "sessions.usage.logs",
+  // Usage RPCs also resolve unlisted transcript IDs and expose private chat data.
   "usage.ledger.summary",
   "usage.ledger.events",
   "usage.ledger.whatif",
@@ -171,15 +169,7 @@ const READ_METHODS = new Set([
   "dream.suggestSkills",
   "dream.trigger",
   "memory.retrievalHealth",
-  "memory.list",
-  "memory.get",
-  "memory.preferences",
-  "memory.audit",
-  "memory.facts",
-  // PLAN-64 Phase 1: listing practices changes nothing.
-  "memory.practices",
-  // PLAN-55 Phase 3: the cascade preview changes nothing.
-  "memory.forgetPreview",
+  // Raw memory, previews and audit history contain owner-only material.
   "forage.tape",
   "forage.stats",
   "forage.post",

@@ -139,6 +139,7 @@ export function createFollowupRunner(params: {
             const authProfileId =
               provider === queued.run.provider ? queued.run.authProfileId : undefined;
             return runEmbeddedPiAgent({
+              projectId: queued.run.projectId,
               sessionId: queued.run.sessionId,
               sessionKey: queued.run.sessionKey,
               agentId: queued.run.agentId,

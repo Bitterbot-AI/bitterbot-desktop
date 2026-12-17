@@ -199,6 +199,16 @@ export async function handleToolsInvokeHttpRequest(
   const rawSessionKey = resolveSessionKeyFromBody(body);
   const sessionKey =
     !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
+  {
+    const { requiresProjectAccess } = await import("./server-methods/project-access.js");
+    if (requiresProjectAccess(sessionKey)) {
+      sendJson(res, 403, {
+        ok: false,
+        error: { type: "forbidden", message: "Project tools are available only in project chat." },
+      });
+      return true;
+    }
+  }
 
   // Resolve message channel/account hints (optional headers) for policy inheritance.
   const messageChannel = normalizeMessageChannel(

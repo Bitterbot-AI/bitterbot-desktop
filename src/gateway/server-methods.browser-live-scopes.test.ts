@@ -63,6 +63,9 @@ describe("project scope gating", () => {
     "projects.files.delete",
     "sessions.search",
     "sessions.patch",
+    "sessions.usage",
+    "sessions.usage.logs",
+    "sessions.usage.timeseries",
   ])("%s requires owner access", (method) => {
     expect(
       authorizeGatewayMethod(method, operatorWith(["operator.read", "operator.write"]))?.message,
@@ -123,7 +126,7 @@ describe("review RPC scope gating", () => {
 });
 
 describe("memory control scopes (PLAN-53 G1)", () => {
-  it("lets a reader look, and only an admin change or export", () => {
+  it("requires the owner to inspect, change or export personal data", () => {
     for (const method of [
       "memory.list",
       "memory.get",
@@ -134,7 +137,9 @@ describe("memory control scopes (PLAN-53 G1)", () => {
       "memory.practices",
     ]) {
       expect(coreGatewayHandlers[method], `${method} has a handler`).toBeTypeOf("function");
-      expect(authorizeGatewayMethod(method, operatorWith(["operator.read"]))).toBeNull();
+      expect(authorizeGatewayMethod(method, operatorWith(["operator.read"]))).not.toBeNull();
+      expect(authorizeGatewayMethod(method, operatorWith(["operator.write"]))).not.toBeNull();
+      expect(authorizeGatewayMethod(method, operatorWith(["operator.admin"]))).toBeNull();
     }
     for (const method of [
       "memory.edit",
@@ -166,11 +171,11 @@ describe("memory control scopes (PLAN-53 G1)", () => {
     }
   });
 
-  it("PLAN-55 Phase 3: the cascade preview is a read; a guest or a node gets nothing", () => {
+  it("protects cascade previews from readers and nodes", () => {
     expect(coreGatewayHandlers["memory.forgetPreview"]).toBeTypeOf("function");
     expect(
       authorizeGatewayMethod("memory.forgetPreview", operatorWith(["operator.read"])),
-    ).toBeNull();
+    ).not.toBeNull();
     const node = { connect: { role: "node", scopes: ["operator.admin"] } } as Parameters<
       typeof authorizeGatewayMethod
     >[1];

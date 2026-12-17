@@ -29,6 +29,7 @@ export function ChatHeader() {
   const [draft, setDraft] = useState<string | null>(null);
 
   const project = useProjectsStore((s) => s.projects.find((p) => p.id === s.activeProjectId));
+  const referenceOnly = useProjectsStore((s) => s.referenceOnly);
   const { count: pending } = useAttention();
   const title = session ? sessionTitle(session) : "New chat";
 
@@ -57,7 +58,21 @@ export function ChatHeader() {
       )}
 
       <div className="min-w-0 flex-1">
-        {project && <div className="truncate text-xs text-ink-secondary">{project.name}</div>}
+        {project && (
+          <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
+            <span className="truncate">{project.name}</span>
+            <span
+              className="shrink-0"
+              title={
+                referenceOnly
+                  ? "This chat uses project references. Personal memory and computer tools are off."
+                  : "This gateway hasn’t confirmed project isolation."
+              }
+            >
+              {referenceOnly ? "· Project only" : "· Isolation unverified"}
+            </span>
+          </div>
+        )}
         {draft !== null ? (
           <input
             maxLength={64}

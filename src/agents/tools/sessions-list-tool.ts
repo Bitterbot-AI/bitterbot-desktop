@@ -74,6 +74,7 @@ export function createSessionsListTool(opts?: {
 
       const list = await callGateway<{ sessions: Array<SessionListRow>; path: string }>({
         method: "sessions.list",
+        readOnly: true,
         params: {
           limit,
           activeMinutes,
@@ -223,6 +224,7 @@ export function createSessionsListTool(opts?: {
             const target = historyTargets[next];
             const history = await callGateway<{ messages: Array<unknown> }>({
               method: "chat.history",
+              readOnly: true,
               params: { sessionKey: target.resolvedKey, limit: messageLimit },
             });
             const rawMessages = Array.isArray(history?.messages) ? history.messages : [];

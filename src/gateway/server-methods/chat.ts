@@ -760,19 +760,21 @@ export const chatHandlers: GatewayRequestHandlers = {
     // client sending "main" wrote turns under "main" while records landed
     // under "agent:main:main", so no record was ever matched and outcome_tag
     // stayed NULL for every intervention.
-    const interceptorSessionKey = sessionKey.toLowerCase();
-    void import("../../agents/skills/session-context-tracker.js")
-      .then((m) => m.recordTurn(interceptorSessionKey, "user", inboundMessage))
-      .catch(() => {
-        /* tracker is best-effort */
-      });
-    void import("../../agents/skills/outcome-backfill.js")
-      .then(({ backfillFromUserMessage }) => {
-        backfillFromUserMessage(interceptorSessionKey, inboundMessage);
-      })
-      .catch(() => {
-        /* best-effort */
-      });
+    if (!projectId) {
+      const interceptorSessionKey = sessionKey.toLowerCase();
+      void import("../../agents/skills/session-context-tracker.js")
+        .then((m) => m.recordTurn(interceptorSessionKey, "user", inboundMessage))
+        .catch(() => {
+          /* tracker is best-effort */
+        });
+      void import("../../agents/skills/outcome-backfill.js")
+        .then(({ backfillFromUserMessage }) => {
+          backfillFromUserMessage(interceptorSessionKey, inboundMessage);
+        })
+        .catch(() => {
+          /* best-effort */
+        });
+    }
 
     try {
       const abortController = new AbortController();
@@ -812,7 +814,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         Surface: INTERNAL_MESSAGE_CHANNEL,
         OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
         ChatType: "direct",
-        CommandAuthorized: true,
+        CommandAuthorized: !projectId,
         MessageSid: clientRunId,
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,

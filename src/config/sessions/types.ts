@@ -89,6 +89,8 @@ export type SessionEntry = {
   pinned?: boolean;
   archived?: boolean;
   projectId?: string;
+  /** A mixed transcript stays private after leaving a project. */
+  excludeFromPersonalMemory?: boolean;
   label?: string;
   displayName?: string;
   channel?: string;

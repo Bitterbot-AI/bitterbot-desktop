@@ -22,6 +22,7 @@ export interface Project {
 }
 
 interface ProjectsState {
+  referenceOnly: boolean;
   projects: Project[];
   activeProjectId: string | null;
   loading: boolean;
@@ -42,12 +43,13 @@ interface ProjectsState {
 }
 
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
+  referenceOnly: false,
   projects: [],
   activeProjectId: null,
   loading: false,
   error: null,
 
-  setProjects: (projects) => set({ projects }),
+  setProjects: (projects) => set({ projects, referenceOnly: false }),
   setActiveProjectId: (id) => set({ activeProjectId: id }),
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
@@ -58,13 +60,18 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
     set({ error: null });
     set({ loading: true, error: null });
     try {
-      const res = await request<{ projects: Project[] }>("projects.list");
+      const res = await request<{ projects: Project[]; isolation?: string }>("projects.list");
       if (stale()) return;
-      set({ projects: res.projects ?? [], loading: false });
+      set({
+        projects: res.projects ?? [],
+        referenceOnly: res.isolation === "references-only",
+        loading: false,
+      });
     } catch (err) {
       if (!stale())
         set({
           error: err instanceof Error ? err.message : "Failed to fetch projects",
+          referenceOnly: false,
           loading: false,
         });
     }

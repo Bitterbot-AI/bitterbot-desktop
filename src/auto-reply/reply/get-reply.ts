@@ -134,7 +134,7 @@ export async function getReplyFromConfig(
 
   const finalized = finalizeInboundContext(ctx);
 
-  if (!isFastTestEnv) {
+  if (!opts?.projectId && !isFastTestEnv) {
     await applyMediaUnderstanding({
       ctx: finalized,
       cfg,
@@ -147,7 +147,7 @@ export async function getReplyFromConfig(
     });
   }
 
-  const commandAuthorized = finalized.CommandAuthorized;
+  const commandAuthorized = !opts?.projectId && finalized.CommandAuthorized;
   resolveCommandAuthorization({
     ctx: finalized,
     cfg,
@@ -158,6 +158,10 @@ export async function getReplyFromConfig(
     cfg,
     commandAuthorized,
   });
+  if (sessionState.sessionEntry?.projectId !== opts?.projectId) {
+    typing.cleanup();
+    throw new Error("Project membership changed. Reopen this chat.");
+  }
   let {
     sessionCtx,
     sessionEntry,

@@ -131,8 +131,8 @@ function toProject(pc: ProjectConfig): Project {
       autoRag: pc.knowledgeBase?.autoRag ?? true,
       ragThresholdTokens: pc.knowledgeBase?.ragThresholdTokens ?? 100_000,
     },
-    createdAt: pc.createdAt ?? Date.now(),
-    updatedAt: pc.updatedAt ?? Date.now(),
+    createdAt: pc.createdAt ?? 0,
+    updatedAt: pc.updatedAt ?? pc.createdAt ?? 0,
   };
 }
 

@@ -42,6 +42,7 @@ export async function listSpawnedSessionKeys(params: {
   try {
     const list = await callGateway<{ sessions: Array<{ key?: unknown }> }>({
       method: "sessions.list",
+      readOnly: true,
       params: {
         includeGlobal: false,
         includeUnknown: false,

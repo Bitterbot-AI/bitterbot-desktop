@@ -207,13 +207,14 @@ export async function runEmbeddedPiAgent(
       // (not per failover attempt). The skill-evolution trace pipeline reads
       // it back as the trace's task header; origin/trust is derived from the
       // session key at read time.
-      emitUserTurnEvent({
-        runId: params.runId,
-        text: params.prompt,
-        sessionKey: params.sessionKey ?? params.sessionId,
-        isHeartbeat: params.isHeartbeat,
-        channel: channelHint,
-      });
+      if (!params.projectId)
+        emitUserTurnEvent({
+          runId: params.runId,
+          text: params.prompt,
+          sessionKey: params.sessionKey ?? params.sessionId,
+          isHeartbeat: params.isHeartbeat,
+          channel: channelHint,
+        });
 
       const provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
       const modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
@@ -440,6 +441,7 @@ export async function runEmbeddedPiAgent(
             provider === "anthropic" ? scrubAnthropicRefusalMagic(params.prompt) : params.prompt;
 
           const attempt = await runEmbeddedAttempt({
+            projectId: params.projectId,
             sessionId: params.sessionId,
             sessionKey: params.sessionKey,
             isHeartbeat: params.isHeartbeat,
@@ -573,6 +575,7 @@ export async function runEmbeddedPiAgent(
             // Attempt explicit overflow compaction only when this attempt did not
             // already auto-compact.
             if (
+              !params.projectId &&
               !isCompactionFailure &&
               !hadAttemptLevelCompaction &&
               overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS

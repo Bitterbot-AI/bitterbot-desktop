@@ -139,6 +139,12 @@ describe("sessions tools", () => {
     }
 
     const result = await tool.execute("call1", { messageLimit: 1 });
+    expect(callGatewayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "sessions.list", readOnly: true }),
+    );
+    expect(callGatewayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "chat.history", readOnly: true }),
+    );
     const details = result.details as {
       sessions?: Array<Record<string, unknown>>;
     };

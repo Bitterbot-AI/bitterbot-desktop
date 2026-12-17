@@ -44,6 +44,7 @@ import {
 } from "../protocol/index.js";
 import {
   canonicalizeSpawnedByForAgent,
+  loadCombinedSessionStoreForGateway,
   loadSessionEntry,
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
@@ -321,6 +322,25 @@ export const agentHandlers: GatewayRequestHandlers = {
     let resolvedSessionKey = requestedSessionKey;
     let skipTimestampInjection = false;
 
+    // The generic agent path can reset a session and launch a CLI provider.
+    // Only chat.send carries the project binding through the full turn.
+    const rejectProject = () =>
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Use chat.send for project conversations."),
+      );
+    if (
+      (requestedSessionKey && loadSessionEntry(requestedSessionKey).entry?.projectId) ||
+      (resolvedSessionId &&
+        (resolvedSessionId.startsWith("project-") ||
+          Object.values(loadCombinedSessionStoreForGateway(cfg).store).some(
+            (entry) => entry.sessionId === resolvedSessionId && entry.projectId,
+          )))
+    ) {
+      rejectProject();
+      return;
+    }
     const resetCommandMatch = message.match(RESET_COMMAND_RE);
     if (resetCommandMatch && requestedSessionKey) {
       const resetReason = resetCommandMatch[1]?.toLowerCase() === "new" ? "new" : "reset";
@@ -359,6 +379,10 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (requestedSessionKey) {
       const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      if (entry?.projectId) {
+        rejectProject();
+        return;
+      }
       cfgForAgent = cfg;
       const now = Date.now();
       const sessionId = entry?.sessionId ?? randomUUID();
@@ -390,6 +414,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       const deliveryFields = normalizeSessionDeliveryFields(entry);
       const nextEntry: SessionEntry = {
         sessionId,
+        excludeFromPersonalMemory: entry?.excludeFromPersonalMemory,
         updatedAt: now,
         thinkingLevel: entry?.thinkingLevel,
         verboseLevel: entry?.verboseLevel,
@@ -435,19 +460,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       const agentId = resolveAgentIdFromSessionKey(canonicalSessionKey);
       const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
       if (storePath) {
-        await updateSessionStore(storePath, (store) => {
+        const projectConflict = await updateSessionStore(storePath, (store) => {
           const target = resolveGatewaySessionStoreTarget({
             cfg,
             key: requestedSessionKey,
             store,
           });
+          if (target.storeKeys.some((key) => store[key]?.projectId)) return true;
           pruneLegacyStoreKeys({
             store,
             canonicalKey: target.canonicalKey,
             candidates: target.storeKeys,
           });
           store[canonicalSessionKey] = nextEntry;
+          return false;
         });
+        if (projectConflict) {
+          rejectProject();
+          return;
+        }
       }
       if (canonicalSessionKey === mainSessionKey || canonicalSessionKey === "global") {
         context.addChatRun(idem, {

@@ -50,6 +50,7 @@ import { listChannelAgentTools } from "./channel-tools.js";
 import { otherAgentGenomeFiles, wrapToolWithGenomeGuard } from "./genome-guard.js";
 import { wrapToolWithMemoryOwnerGuard } from "./memory-owner-guard.js";
 import type { ModelAuthMode } from "./model-auth.js";
+import { createProjectMemoryTools, type ProjectTurn } from "./project-turn.js";
 import { isNativeToolSearchActive } from "./providers/anthropic/config.js";
 import { wrapToolWithOwnerContext } from "./run-owner-context.js";
 import {
@@ -59,6 +60,7 @@ import {
   createWriteTool,
 } from "./runtime/tools/coding/index.js";
 import type { SandboxContext } from "./sandbox.js";
+import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import {
   resolveSkillValidationToolPolicy,
   validationExecEnabled,
@@ -173,6 +175,7 @@ export const __testing = {
 } as const;
 
 export function createBitterbotCodingTools(options?: {
+  project?: ProjectTurn;
   exec?: ExecToolDefaults & ProcessToolDefaults;
   messageProvider?: string;
   agentAccountId?: string;
@@ -316,6 +319,31 @@ export function createBitterbotCodingTools(options?: {
   const skillValidationPolicy = isSkillValidationSession
     ? resolveSkillValidationToolPolicy(options?.config)
     : undefined;
+  // Restrict capabilities before creating any host tools, plugins or shared caches.
+  if (options?.project) {
+    const policy = resolveSandboxRuntimeStatus({
+      cfg: options.config,
+      sessionKey: options.sessionKey,
+    });
+    return createProjectMemoryTools(options.project)
+      .filter((tool) =>
+        isToolAllowedByPolicies(tool.name, [
+          profilePolicyWithAlsoAllow,
+          providerProfilePolicyWithAlsoAllow,
+          globalPolicy,
+          globalProviderPolicy,
+          agentPolicy,
+          agentProviderPolicy,
+          groupPolicy,
+          sandbox?.tools,
+          policy.sandboxed ? policy.toolPolicy : undefined,
+          subagentPolicy,
+          a2aRemotePolicy,
+          skillValidationPolicy,
+        ]),
+      )
+      .map(normalizeToolParameters);
+  }
   const allowBackground = isToolAllowedByPolicies("process", [
     profilePolicyWithAlsoAllow,
     providerProfilePolicyWithAlsoAllow,

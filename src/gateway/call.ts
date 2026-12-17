@@ -26,6 +26,8 @@ export type CallGatewayOptions = {
   tlsFingerprint?: string;
   config?: BitterbotConfig;
   method: string;
+  /** Agent transcript reads must not inherit the operator's owner access. */
+  readOnly?: boolean;
   params?: unknown;
   expectFinal?: boolean;
   timeoutMs?: number;
@@ -275,7 +277,9 @@ export async function callGateway<T = Record<string, unknown>>(
       platform: opts.platform,
       mode: opts.mode ?? GATEWAY_CLIENT_MODES.CLI,
       role: "operator",
-      scopes: ["operator.admin", "operator.approvals", "operator.pairing"],
+      scopes: opts.readOnly
+        ? ["operator.read"]
+        : ["operator.admin", "operator.approvals", "operator.pairing"],
       deviceIdentity: loadOrCreateDeviceIdentity(),
       minProtocol: opts.minProtocol ?? PROTOCOL_VERSION,
       maxProtocol: opts.maxProtocol ?? PROTOCOL_VERSION,

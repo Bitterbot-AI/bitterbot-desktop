@@ -73,6 +73,21 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
         await reachable(button(p, "Send"));
         await p.evaluate(() => document.fonts.ready);
         await shot("chat");
+        if (width < 1024) await button(p, "Open sidebar").click();
+        await button(p, "Manage Release reports").click();
+        const settings = p.getByRole("dialog", { name: "Project settings" });
+        await settings
+          .getByText(/Personal memory, browsing and computer controls are off/)
+          .waitFor();
+        assert.ok(
+          await settings.evaluate(
+            (el) => el.scrollWidth <= el.clientWidth && el.clientWidth <= 540,
+          ),
+        );
+        await shot("project-settings");
+        await p.keyboard.press("Escape");
+        await settings.waitFor({ state: "hidden" });
+        if (width < 1024) await p.keyboard.press("Escape");
         await p.getByText("Downloads and Unique cloners by Week", { exact: true }).waitFor();
         if (width === 390 || width === 1280) {
           await button(p, "View table").click();
@@ -380,7 +395,12 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
           await choose("Restore");
           await choose("Move to Release reports");
           await p.locator("header").getByText("Release reports", { exact: true }).first().waitFor();
+          await p.locator("header").getByText("· Project only", { exact: true }).first().waitFor();
           await button(p, "Manage Release reports").click();
+          await p
+            .getByText(/Personal memory, browsing and computer controls are off/)
+            .first()
+            .waitFor();
           await p.getByRole("textbox", { name: "Instructions" }).waitFor();
           await shot("project");
           await p.keyboard.press("Escape");

@@ -23,6 +23,7 @@ export async function resolveAnnounceTarget(params: {
   try {
     const list = await callGateway<{ sessions: Array<SessionListRow> }>({
       method: "sessions.list",
+      readOnly: true,
       params: {
         includeGlobal: true,
         includeUnknown: true,
