@@ -51,6 +51,7 @@ export type CronRunEntry = {
 };
 
 type CronState = {
+  focusJob: string | null;
   jobs: CronJob[];
   runLogs: Record<string, CronRunEntry[]>;
   loading: boolean;
@@ -65,6 +66,7 @@ type CronState = {
 };
 
 export const useCronStore = create<CronState>((set) => ({
+  focusJob: null,
   jobs: [],
   runLogs: {},
   loading: false,

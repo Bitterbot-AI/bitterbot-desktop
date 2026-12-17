@@ -2,6 +2,7 @@ import { useArtifactStore } from "./artifact-store";
 import { useAttachmentStore } from "./attachment-store";
 import { useChatStore } from "./chat-store";
 import { useCoworkStore } from "./cowork-store";
+import { useCronStore } from "./cron-store";
 import { useDraftStore } from "./draft-store";
 import { useGatewayStore } from "./gateway-store";
 import { useModelsStore } from "./models-store";
@@ -17,6 +18,7 @@ export function watchConversationOwner() {
   return useGatewayStore.subscribe(({ client }, previous) => {
     if (!previous.client || previous.client === client) return;
     useSessionRuns.setState(useSessionRuns.getInitialState());
+    useCronStore.setState(useCronStore.getInitialState());
     useWorkspaceStore.getState().reset();
     useChatStore.setState(useChatStore.getInitialState());
     useDraftStore.setState(useDraftStore.getInitialState());

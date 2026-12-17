@@ -22,7 +22,7 @@
  * Run via:  pnpm docs:check-links   (or)   node scripts/docs-link-audit.mjs
  */
 
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,11 +44,19 @@ const VERBOSE = argv.has("--verbose") || argv.has("-v");
 function listTrackedDocs() {
   // Use git ls-files so we honor .gitignore and don't pick up build
   // artifacts. README.md is the only top-level doc we lint.
-  const out = execSync(`git ls-files 'docs/**/*.md' 'docs/**/*.mdx' 'README.md'`, {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  });
-  return out.split("\n").filter(Boolean);
+  // Pass pathspecs as arguments. Windows shells otherwise treat single
+  // quotes as literal filename characters and report zero documents.
+  const out = execFileSync(
+    "git",
+    ["ls-files", "--", "docs/**/*.md", "docs/**/*.mdx", "README.md"],
+    {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    },
+  );
+  const files = out.split("\n").filter(Boolean);
+  if (!files.length) throw new Error("No tracked documentation files found");
+  return files;
 }
 
 /**
@@ -59,7 +67,7 @@ function listTrackedDocs() {
  * on a clean CI checkout — exactly the failure that produced this gate.
  */
 function loadTrackedFiles() {
-  const out = execSync("git ls-files", { cwd: REPO_ROOT, encoding: "utf8" });
+  const out = execFileSync("git", ["ls-files"], { cwd: REPO_ROOT, encoding: "utf8" });
   const set = new Set();
   for (const line of out.split("\n")) {
     if (line) set.add(line);

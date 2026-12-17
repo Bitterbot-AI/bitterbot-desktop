@@ -205,6 +205,7 @@ const BASE_METHODS = [
   "compute.trust",
   // WebChat WebSocket-native chat methods
   "chat.history",
+  "chat.delivery",
   "chat.abort",
   "chat.send",
   // Projects

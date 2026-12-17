@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { type ReviewAction, type ReviewStatus, useReviewStore } from "../../stores/review-store";
+import { AttentionInbox } from "./AttentionInbox";
 import { BrowserReplays, ReplayPlayer, type ReplaySession } from "./BrowserReplays";
-import { ReviewRequests } from "./ReviewRequests";
 
 const CLASS_LABEL: Record<string, string> = {
   spend: "spend",
@@ -38,15 +38,10 @@ export function ActivityPanel() {
       });
   }, [status, request]);
 
-  if (unsupported) {
-    return (
-      <Empty text="This gateway build does not record reviewed actions yet. Update the gateway." />
-    );
-  }
   return (
     <div className="flex-1 overflow-auto">
+      <AttentionInbox />
       <h3 className="p-4 text-sm font-semibold">Activity across all chats</h3>
-      <ReviewRequests global />
       <Payments />
       <BrowserReplays
         sessions={replays}
@@ -58,18 +53,22 @@ export function ActivityPanel() {
         at={playing?.at}
         onClose={() => setPlaying(null)}
       />
-      {loaded && history.length === 0 ? (
-        <Empty text="Nothing has needed your approval yet." />
+      {unsupported ? (
+        <Empty text="Review history is unavailable on this gateway." />
+      ) : loaded && !history.some((action) => action.status !== "pending") ? (
+        <Empty text="No completed reviews yet." />
       ) : (
         <ul className="divide-y divide-border/30">
-          {history.map((action) => (
-            <ActivityRow
-              key={action.id}
-              action={action}
-              replay={replayFor(replays, action)}
-              onReplay={(session) => setPlaying({ session, at: action.createdAt })}
-            />
-          ))}
+          {history
+            .filter((action) => action.status !== "pending")
+            .map((action) => (
+              <ActivityRow
+                key={action.id}
+                action={action}
+                replay={replayFor(replays, action)}
+                onReplay={(session) => setPlaying({ session, at: action.createdAt })}
+              />
+            ))}
         </ul>
       )}
     </div>

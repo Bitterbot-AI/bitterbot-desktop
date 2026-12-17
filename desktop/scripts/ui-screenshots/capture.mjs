@@ -64,7 +64,9 @@ function solidPng(width, height, [r, g, b]) {
 }
 const desktopDir = path.resolve(here, "..", "..");
 const repoRoot = path.resolve(desktopDir, "..");
-const distDir = process.env.BITTERBOT_UI_DIST || path.join(desktopDir, "dist-renderer");
+const distDir = path.resolve(
+  process.env.BITTERBOT_UI_DIST || path.join(desktopDir, "dist-renderer"),
+);
 const require = createRequire(path.join(repoRoot, "package.json"));
 
 function parseArgs(argv) {

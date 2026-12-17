@@ -12,9 +12,9 @@ function download(doc: TextDocument) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-function CsvTable({ text }: { text: string }) {
+export function CsvTable({ text, inline = false }: { text: string; inline?: boolean }) {
   const rows = csvPreview(text);
-  const [chart, setChart] = useState(false);
+  const [chart, setChart] = useState(inline);
   const clipped = rows.length > 50 || rows.some((r) => r.length > 16);
   // Only offer a chart for a complete table with explicit column labels,
   // a category column and finite non-negative values. Keep raw values visible.
@@ -34,6 +34,12 @@ function CsvTable({ text }: { text: string }) {
           .slice(1)
           .every((value) => /^\d+(\.\d+)?$/.test(value.trim()) && Number.isFinite(Number(value))),
     );
+  if (
+    inline &&
+    (!chartable || data.length > 6 || rows.some((row) => row.some((value) => value.length > 64)))
+  )
+    return null;
+  const maximum = chartable ? Math.max(...data.flatMap((row) => row.slice(1).map(Number))) : 0;
   return (
     <>
       {chartable && (
@@ -44,7 +50,7 @@ function CsvTable({ text }: { text: string }) {
             aria-pressed={!chart}
             onClick={() => setChart(false)}
           >
-            Table
+            {inline ? "View table" : "Table"}
           </button>
           <button
             type="button"
@@ -52,7 +58,7 @@ function CsvTable({ text }: { text: string }) {
             aria-pressed={chart}
             onClick={() => setChart(true)}
           >
-            Chart
+            {inline ? "View chart" : "Chart"}
           </button>
         </div>
       )}
@@ -62,33 +68,62 @@ function CsvTable({ text }: { text: string }) {
         </p>
       )}
       {chart && chartable ? (
-        <div className="space-y-5 overflow-auto py-1 text-sm">
-          {headers.slice(1).map((label, i) => {
-            const max = Math.max(...data.map((row) => Number(row[i + 1])));
-            return (
-              <figure className="space-y-2" key={i}>
-                <figcaption className="break-words font-medium">
-                  {label} by {headers[0] || "row"}
-                </figcaption>
-                {data.map((row, j) => (
-                  <div
-                    className="grid grid-cols-[26%_1fr_auto] items-center gap-3 text-xs tabular-nums"
-                    key={j}
-                  >
-                    <span className="break-words">{row[0]}</span>
-                    <div aria-hidden="true" className="h-2 rounded bg-subtle">
-                      <div
-                        className="h-full rounded bg-brand"
-                        style={{ width: (max ? (Number(row[i + 1]) / max) * 100 : 0) + "%" }}
-                      />
+        <figure className="min-w-0 rounded-xl border border-line bg-canvas p-4 text-sm">
+          <figcaption className="mb-3 break-words font-medium">
+            {headers.slice(1).join(" and ")} by {headers[0] || "row"}
+          </figcaption>
+          <div className="space-y-3">
+            {data.map(([category, ...values], i) => (
+              <div
+                key={i}
+                className="grid grid-cols-[16%_1fr] items-center gap-3 text-xs tabular-nums"
+              >
+                <span className="break-words text-ink-secondary">{category}</span>
+                <div className="space-y-2">
+                  {values.map((value, j) => (
+                    <div key={j} className="grid grid-cols-[1fr_4em] items-center gap-2">
+                      <span className="sr-only">{headers[j + 1]}</span>
+                      <div aria-hidden="true" className="h-2 rounded bg-subtle">
+                        <div
+                          className={
+                            [
+                              "h-full rounded bg-brand",
+                              "h-full rounded bg-ink-secondary",
+                              "h-full rounded bg-success",
+                            ][j]
+                          }
+                          style={{ width: (maximum ? (Number(value) / maximum) * 100 : 0) + "%" }}
+                        />
+                      </div>
+                      <span className="break-all text-right">{value}</span>
                     </div>
-                    <span className="break-all">{row[i + 1]}</span>
-                  </div>
-                ))}
-              </figure>
-            );
-          })}
-        </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          {headers.length > 2 && (
+            <div
+              aria-hidden="true"
+              className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-secondary"
+            >
+              {headers.slice(1).map((h, i) => (
+                <span key={i} className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={
+                      [
+                        "size-2 shrink-0 rounded-full bg-brand",
+                        "size-2 shrink-0 rounded-full bg-ink-secondary",
+                        "size-2 shrink-0 rounded-full bg-success",
+                      ][i]
+                    }
+                  />
+                  <span className="break-words">{h}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </figure>
       ) : (
         <div className="overflow-auto rounded-md border border-line">
           <table className="w-full text-left text-sm">

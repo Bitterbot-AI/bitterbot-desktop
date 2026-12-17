@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import { CodeBlock, CodeBlockCode } from "@/components/ui/code-block";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { cn } from "@/lib/utils";
-import { DocumentCard } from "../chat/DocumentCard";
+import { CsvTable, DocumentCard } from "../chat/DocumentCard";
 
 export type MarkdownProps = {
   children: string;
@@ -74,9 +74,12 @@ const INITIAL_COMPONENTS: Partial<Components> = {
     if (["csv", "markdown", "md", "txt"].includes(language.toLowerCase()) && code.length > 0) {
       const ext = language.toLowerCase() === "markdown" ? "md" : language.toLowerCase();
       return (
-        <div className="not-prose my-3 flex items-center gap-2">
-          <DocumentCard doc={{ name: "Output." + ext, text: code }} />
-          <CopyCodeButton code={code} />
+        <div className="not-prose my-3 flex min-w-0 flex-col gap-3 text-sm">
+          {ext === "csv" && code.length <= 4096 && <CsvTable text={code} inline />}
+          <div className="flex min-w-0 items-center gap-2">
+            <DocumentCard doc={{ name: "Output." + ext, text: code }} />
+            <CopyCodeButton code={code} />
+          </div>
         </div>
       );
     }

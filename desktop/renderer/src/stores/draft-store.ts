@@ -2,8 +2,8 @@ import { create } from "zustand";
 
 /**
  * What a person left behind in each conversation: the unsent text and where
- * they were reading. Switching away and back restores both. Kept for the life
- * of the window only; an unsent draft is not something to write to disk.
+ * they were reading. Switching away and back restores both. Text stays in
+ * this window unless the owner explicitly enables local draft recovery.
  */
 export type ReadingAnchor = { signature: string; fraction: number };
 interface DraftState {

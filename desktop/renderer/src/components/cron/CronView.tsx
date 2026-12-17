@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import { describeError } from "../../lib/describe-error";
@@ -61,13 +61,27 @@ function CronJobCard({
   runs: CronRunEntry[] | undefined;
 }) {
   const [showRuns, setShowRuns] = useState(false);
+  const requested = useCronStore((s) => s.focusJob === job.id);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!requested || useCronStore.getState().focusJob !== job.id) return;
+    useCronStore.setState({ focusJob: null });
+    setShowRuns(true);
+    onLoadRuns(job.id);
+    card.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView?.({ block: "center" });
+  }, [requested, job.id, onLoadRuns]);
   const health = cronJobHealth(job);
   const toggleRuns = () => {
     if (!showRuns) onLoadRuns(job.id);
     setShowRuns(!showRuns);
   };
   return (
-    <div className="rounded-xl border border-line bg-card p-4">
+    <div
+      ref={card}
+      tabIndex={-1}
+      className="rounded-xl border border-line bg-card p-4 focus-visible:ring-2 focus-visible:ring-focus"
+    >
       <div className="flex flex-wrap items-start gap-3">
         <button
           role="switch"
@@ -297,17 +311,21 @@ export function CronView() {
 
   const refresh = useCallback(async () => {
     if (gwStatus !== "connected") return;
+    const owner = useGatewayStore.getState().client;
+    const before = useCronStore.getState().jobs;
     setLoading(true);
     try {
       const res = (await request("cron.list", { includeDisabled: true })) as {
         jobs?: CronJob[];
       };
-      if (res?.jobs) setJobs(res.jobs);
+      if (owner !== useGatewayStore.getState().client) return;
+      if (res?.jobs && useCronStore.getState().jobs === before) setJobs(res.jobs);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load cron jobs");
+      if (owner === useGatewayStore.getState().client)
+        setError(err instanceof Error ? err.message : "Failed to load cron jobs");
     } finally {
-      setLoading(false);
+      if (owner === useGatewayStore.getState().client) setLoading(false);
     }
   }, [gwStatus, request, setJobs, setLoading, setError]);
 
@@ -317,14 +335,16 @@ export function CronView() {
 
   const loadRuns = useCallback(
     async (id: string) => {
+      const owner = useGatewayStore.getState().client;
       try {
         const res = (await request("cron.runs", { id, limit: 10 })) as { runs?: CronRunEntry[] };
+        if (owner !== useGatewayStore.getState().client) return;
         setRunLogs(
           id,
           (res?.runs ?? []).toSorted((a, b) => b.ts - a.ts),
         );
       } catch {
-        setRunLogs(id, []);
+        if (owner === useGatewayStore.getState().client) setRunLogs(id, []);
       }
     },
     [request, setRunLogs],

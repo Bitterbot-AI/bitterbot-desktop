@@ -14,6 +14,7 @@ import {
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { splitDocuments } from "../../lib/documents";
 import { formatCost, formatTokens } from "../../lib/format";
+import { memorySources } from "../../lib/memory-sources";
 import { cn } from "../../lib/utils";
 import type { ChatMessage, ToolCallItem } from "../../stores/chat-store";
 import { useUIStore } from "../../stores/ui-store";
@@ -22,6 +23,7 @@ import { Markdown } from "../ui/markdown";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ArtifactChip } from "./ArtifactChip";
 import { DocumentCard } from "./DocumentCard";
+import { MemorySources } from "./MemorySources";
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -245,6 +247,9 @@ export const MessageBubble = memo(function MessageBubble({
       {message.toolCalls && message.toolCalls.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {message.toolCalls.map((tc, i) => {
+            const sources = memorySources(tc);
+            if (isAssistant && sources.length)
+              return <MemorySources key={tc.id ?? i} sources={sources} />;
             // Render artifact chips for create_artifact tool calls
             const isArtifactTool = tc.name === "create_artifact" || tc.name === "create-artifact";
             if (isArtifactTool) {

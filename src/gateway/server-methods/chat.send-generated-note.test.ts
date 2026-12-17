@@ -115,7 +115,21 @@ it("checks a lost acknowledgment without ever dispatching a message", async () =
       client: null,
     } as never);
     expect(respond.mock.calls[0]?.[1]).toEqual({ runId: id, status });
+    await chatHandlers["chat.delivery"]({
+      params: { sessionKey: key, runId: id },
+      respond,
+      context,
+      client: null,
+    } as never);
+    expect(respond.mock.calls[1]?.[1]).toEqual({ runId: id, status });
   }
+  const invalid = vi.fn();
+  await chatHandlers["chat.delivery"]({
+    params: { sessionKey: "main", message: "do work" },
+    respond: invalid,
+    context,
+  } as never);
+  expect(invalid.mock.calls[0]?.[0]).toBe(false);
   expect(context.chatAbortControllers.size).toBe(0);
   expect(context.broadcast).not.toHaveBeenCalled();
   expect(context.dedupe.size).toBe(1);
