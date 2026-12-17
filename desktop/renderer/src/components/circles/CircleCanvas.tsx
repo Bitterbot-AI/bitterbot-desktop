@@ -18,15 +18,21 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { CardLiveLayer } from "./CardLiveLayer";
+import { CircleHistoryStatus } from "./CircleHistoryStatus";
+import { CircleMarkdown } from "./CircleMarkdown";
+import { EditCircleNoteDialog } from "./EditCircleNoteDialog";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { StudyGuideCard } from "./StudyGuideCard";
+import { WorkCardActions, Poll, WorkComposer } from "./WorkCards";
+import { TaskSummary } from "./WorkCards";
 
 // PLAN-36 Phase C: the group canvas — a board of typed cards folded from the
 // circle event log (canvas.* events). C1 shipped the shared note; C2 adds the
 // Decision Card (a constraint-aware poll whose votes are per-member slices);
 // C3 the study-guide Co-Canvas (sections that assemble from per-member
 // contribution slices — the §2.5 beachhead). Card content is peer content:
-// injection-scanned on receipt, rendered as escaped text (never HTML).
+// injection-scanned on receipt; notes use restricted Markdown without raw HTML
+// or image loads, just like messages.
 
 type Mode = "note" | "decision" | "study" | "diagram" | null;
 
@@ -62,7 +68,11 @@ export function CircleCanvas({
   const putDecision = useCirclesStore((s) => s.putDecision);
   const putStudyGuide = useCirclesStore((s) => s.putStudyGuide);
   const setCanvasParticipation = useCirclesStore((s) => s.setCanvasParticipation);
+  const proactive = useCirclesStore(
+    (s) => s.assistantByCircle[circle.circleId]?.mode === "proactive",
+  );
   const [mode, setMode] = useState<Mode>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Note composer
   const [title, setTitle] = useState("");
@@ -148,6 +158,7 @@ export function CircleCanvas({
   };
 
   const list = cards ?? [];
+  const editingCard = list.find((card) => card.cardId === editingId);
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -189,10 +200,14 @@ export function CircleCanvas({
         )}
       </div>
 
-      {/* The ONE consent control for the whole canvas: does my agent work
-          here. Not a per-card act, not a mode — a standing choice, stated in
-          plain words. */}
+      <CircleHistoryStatus
+        key={circle.circleId}
+        circleId={circle.circleId}
+        active={circle.status === "active"}
+      />
+
       {circle.status === "active" &&
+        (proactive || sandbox?.participation?.mode === "propose") &&
         (() => {
           // Phase C honesty: when agent generation is disabled on this node
           // (circles.sandbox.enabled=false), ticking the box would be a
@@ -224,15 +239,14 @@ export function CircleCanvas({
               <span>
                 {generationOff ? (
                   <>
-                    Agent generation is off on this node{" "}
-                    <span className="font-mono">(circles.sandbox.enabled)</span> —{" "}
+                    Canvas assistance is off.{" "}
                     {consented
-                      ? "your standing consent remains; untick to withdraw it before generation returns."
-                      : "the canvas stays human-only."}
+                      ? "Your previous approval remains; uncheck to withdraw it before assistance returns."
+                      : "You can still edit and share cards."}
                   </>
                 ) : (
                   <>
-                    My agent works on this canvas
+                    Suggest contributions on negotiation cards
                     {sandbox?.participation?.mode === "propose" && (
                       <span className="text-muted-foreground">
                         {" "}
@@ -254,6 +268,7 @@ export function CircleCanvas({
         })()}
 
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+        {mode === null && circle.status === "active" && <WorkComposer circle={circle} />}
         {mode === "note" && (
           <div className="rounded-lg border bg-card p-2.5 space-y-2">
             <input
@@ -383,25 +398,25 @@ export function CircleCanvas({
 
         {list.length === 0 && mode === null && (
           <div className="text-center text-sm text-muted-foreground px-4 py-10">
-            Nothing on the canvas yet. Add a note, a decision to settle, or a study guide — every
-            card is a live workspace your agents work alongside you.
+            Save a message, start a poll or assign the first task.
           </div>
         )}
 
         {list.map((card) => {
-          // Every card carries the live layer — agents and people work the
-          // card itself. There is no separate card type and nothing to enable.
-          const live = (
-            <CardLiveLayer
-              cardId={card.cardId}
-              circle={circle}
-              selfPubkey={selfPubkey}
-              sandbox={sandbox}
-            />
-          );
+          const live =
+            card.cardType === "negotiation" ? (
+              <CardLiveLayer
+                cardId={card.cardId}
+                circle={circle}
+                selfPubkey={selfPubkey}
+                sandbox={sandbox}
+              />
+            ) : (
+              <WorkCardActions circle={circle} card={card} />
+            );
           // §3.2.9: every card can die — clear starts the work fresh under
           // the same title; delete tombstones it (undo-able above).
-          const actions = (
+          const actions = circle.status === "active" && (
             <div className="absolute right-2 top-2">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -414,6 +429,12 @@ export function CircleCanvas({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  {["note", "brief", "task", "commission", "procedure"].includes(card.cardType) &&
+                    circle.status === "active" && (
+                      <DropdownMenuItem onClick={() => setEditingId(card.cardId)}>
+                        {card.cardType === "note" ? "Edit note" : "Edit card"}
+                      </DropdownMenuItem>
+                    )}
                   <DropdownMenuItem
                     onClick={() => void clearCard(circle.circleId, card.cardId, true)}
                   >
@@ -435,11 +456,6 @@ export function CircleCanvas({
             </div>
           );
           if (card.cardType === "decision") {
-            // ONE vote surface `[unified 2026-07-28]`: the live layer owns the
-            // options and the tally (the fold seeds options from the card's
-            // own lines and honors legacy slice votes), so the old
-            // DecisionCard poll is gone — two disagreeing vote systems on one
-            // card was the worst incoherence on the canvas.
             return (
               <div
                 key={card.cardId}
@@ -458,6 +474,7 @@ export function CircleCanvas({
                   <span>·</span>
                   <span>{fmtWhen(card.updatedAt)}</span>
                 </div>
+                <Poll circle={circle} card={card} selfPubkey={selfPubkey} />
                 {live}
               </div>
             );
@@ -483,13 +500,23 @@ export function CircleCanvas({
               className={`relative rounded-lg border bg-card p-3${focusRing(card.cardId)}`}
             >
               {actions}
-              {card.title && <div className="text-sm font-semibold mb-1 pr-6">{card.title}</div>}
+              {["task", "brief", "commission", "negotiation", "procedure"].includes(
+                card.cardType,
+              ) && (
+                <div className="text-badge uppercase tracking-wide font-semibold text-muted-foreground mb-1">
+                  {card.cardType === "commission" ? "Review request" : card.cardType}
+                </div>
+              )}
+              {card.title && (
+                <div className="text-sm font-semibold mb-1 pr-6 break-words">{card.title}</div>
+              )}
+              {card.task && <TaskSummary circle={circle} card={card} />}
               {card.cardType === "mermaid" ? (
                 <MermaidDiagram code={card.text} />
               ) : (
                 card.text && (
-                  <div className="text-sm text-muted-foreground whitespace-pre-wrap break-words">
-                    {card.text}
+                  <div className="text-sm text-muted-foreground break-words">
+                    <CircleMarkdown text={card.text} />
                   </div>
                 )
               )}
@@ -505,6 +532,14 @@ export function CircleCanvas({
           );
         })}
       </div>
+      {editingCard && (
+        <EditCircleNoteDialog
+          key={editingCard.cardId}
+          circleId={circle.circleId}
+          card={editingCard}
+          onClose={() => setEditingId(null)}
+        />
+      )}
     </div>
   );
 }

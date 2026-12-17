@@ -8,6 +8,16 @@ import type { BitterbotConfig } from "./types.bitterbot.js";
 // operator's explicit opt-out, so both directions are pinned.
 
 describe("applyCirclesDefaults", () => {
+  it("retains explicit generation and transport preferences", () => {
+    const circles = {
+      agentDrafts: { enabled: false },
+      sandbox: { enabled: false },
+      p2pDial: { enabled: false },
+      meshTopic: { enabled: false },
+    };
+    expect(applyCirclesDefaults({ circles }).circles).toMatchObject(circles);
+  });
+
   it("defaults enabled=true when circles is unset (on by default)", () => {
     const out = applyCirclesDefaults({} as BitterbotConfig);
     expect(out.circles?.enabled).toBe(true);

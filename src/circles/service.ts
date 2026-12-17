@@ -32,13 +32,15 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   CirclesStore,
   DEFAULT_MEMBER_SCOPES,
+  KNOWN_SCOPES,
   MAX_CIRCLE_MEMBERS,
   type Circle,
   type CircleMember,
 } from "../memory/circles-store.js";
+import { resolveModelRef } from "../tasks/judge-provider.js";
 import {
   claimAgentDraft,
-  detectAgentSummon,
+  draftJobs,
   generateQueuedAgentDrafts,
   getAgentDraft,
   listReadyAgentDrafts,
@@ -51,6 +53,8 @@ import {
   type DraftLlmCall,
 } from "./agent-drafts.js";
 import { computeMessageAnnotations, type MessageAnnotations } from "./annotations.js";
+import { assistantMode, cancelDrafts, parseScope, type AssistantMode } from "./assistant.js";
+import { sanitizePrompt } from "./assistant.js";
 import {
   loadOrCreateBoxKeys,
   openBox,
@@ -69,14 +73,30 @@ import {
 import { circleP2pAvailable, dialCircleRpc, getLocalPeerId } from "./circle-p2p-transport.js";
 import { getCircleTopicBus } from "./circle-topic-transport.js";
 import { circleTopicId, type CircleTopicBus } from "./circle-topic.js";
+import { watchRoster, recipients, recordReceipt, type Receipt } from "./delivery.js";
 import { publicDialUrlError } from "./dial-guard.js";
-import { DEFAULT_ANSWER_POSTURE, isDisclosureAllowed, pendingAsks } from "./disclosure.js";
+import { pendingAsks } from "./disclosure.js";
 import {
   MAILBOX_MAX_AGE_SECONDS,
   makeCircleEnvelope,
   validateCircleEnvelope,
   type CircleEnvelope,
 } from "./envelope.js";
+import { saveSource, publicLink, unwrapWeb } from "./evidence.js";
+import {
+  claimHistory,
+  circleHistoryStatus,
+  ensureHistory,
+  finishHistory,
+  historyClaimCurrent,
+  historyHeads,
+  queueHistory,
+  HISTORY_PAGE_SIZE,
+  HISTORY_PAGE_BYTES,
+  type CircleHistoryStatus,
+  type HistoryReason,
+  type HistoryState,
+} from "./history.js";
 import { createInvite, parseInviteCode, type CreatedInvite } from "./invites.js";
 import {
   bumpPendingJoinAttempt,
@@ -95,15 +115,14 @@ import {
 } from "./pending-outbound.js";
 import {
   PRACTICE_KIND,
-  PRACTICE_PARTNER_NAME,
   loadOrCreatePracticeKeys,
   practiceReply,
   realConnectionCount,
 } from "./practice.js";
 import { markCircleRead, readMarkers, unreadCounts } from "./read-state.js";
+import { recordFeedback, routine, runRoutines, setRoutine } from "./routines.js";
 import {
   parseProposalSlot,
-  practiceSandboxSweep,
   SANDBOX_DRAFT_KIND,
   sweepSandboxTurns,
   validateSandboxMoveText,
@@ -137,6 +156,7 @@ import {
   type TabBalances,
   type TabEventInput,
 } from "./tab.js";
+import { parseTask } from "./task.js";
 
 const log = createSubsystemLogger("circles/service");
 
@@ -163,9 +183,6 @@ const DIAL_TIMEOUT_MS = 5000;
  * the head-of-line blocking of the old serial fan-out.
  */
 const FANOUT_CONCURRENCY = 8;
-/** Upper bound on circle/events.since pages pulled from one peer per sync. */
-const EVENTS_SYNC_MAX_PAGES = 10;
-
 /** Run `fn` over `items` with at most `limit` in flight at once. */
 async function runBounded<T>(
   items: readonly T[],
@@ -208,18 +225,13 @@ export type CirclesServiceDeps = {
 };
 
 export type SendReport = {
+  queued?: string[];
   delivered: string[];
   failed: string[];
 };
 
 /** Per-message delivery aggregate for an outbound send (PLAN-36 B5). */
-export type DeliveryStatus = "pending" | "delivered" | "partial" | "failed";
-
-function deliveryStatusFromReport(report: SendReport): DeliveryStatus {
-  if (report.failed.length === 0) return "delivered"; // all peers ok (or none to reach)
-  if (report.delivered.length === 0) return "failed"; // nothing got through
-  return "partial";
-}
+export type DeliveryStatus = "pending" | "delivered" | "partial" | "failed" | "queued";
 
 async function circleRpc(
   fetchImpl: FetchLike,
@@ -290,6 +302,10 @@ export class CirclesService {
     this.topicBusDep = deps.topicBus;
     this.draftLlm = deps.draftLlm;
     this.store = new CirclesStore(this.db);
+    watchRoster(this.db, async (id) => {
+      const circle = this.store.getCircle(id);
+      if (circle) await this.shareRoster(circle);
+    });
   }
 
   /** The mesh topic bus: injected value wins (incl. explicit null), else the
@@ -485,13 +501,13 @@ export class CirclesService {
   }): CreatedInvite & {
     circleId: string;
   } {
-    // §4: a reachable a2a URL is no longer mandatory — a mailbox rendezvous is an
-    // equally valid dial-back address. Require at least one, or peers truly have
-    // no way to reach us.
+    // Advertise only a running, enabled P2P transport. A remembered identity
+    // alone is not a usable invitation route while that transport is disabled.
     const hasMailboxRendezvous = Boolean(this.myMailboxUrl && this.boxKeys.publicKeyB64);
-    if (!this.a2aPublicUrl && !hasMailboxRendezvous) {
+    const inviterPeerId = this.p2pDialEnabled() && circleP2pAvailable() ? getLocalPeerId() : null;
+    if (!this.a2aPublicUrl && !hasMailboxRendezvous && !inviterPeerId) {
       throw new Error(
-        "circles: neither a2aPublicUrl nor a mailbox is configured — peers would have no way to reach back",
+        "circles: no active P2P connection, a2aPublicUrl, or mailbox — peers have no route to join",
       );
     }
     const circleId =
@@ -504,6 +520,8 @@ export class CirclesService {
     if (circle.status !== "active") {
       throw new Error(`circle ${circleId} is ${circle.status}; invites refused`);
     }
+    if (circle.kind === PRACTICE_KIND)
+      throw new Error("Practice is private. Create a circle to invite people.");
     // Roster cap: refuse to mint growth the join handler would refuse anyway
     // (MAX_CIRCLE_MEMBERS) — better a clear error at mint time than a peer's
     // failed redeem later. Over-cap circles imported from a peer's signed
@@ -520,7 +538,7 @@ export class CirclesService {
       inviterKey: this.key,
       inviterName: this.displayName,
       inviterA2aUrl: this.a2aPublicUrl,
-      inviterPeerId: getLocalPeerId() ?? undefined,
+      inviterPeerId: inviterPeerId ?? undefined,
       inviterMailboxUrl: hasMailboxRendezvous ? this.myMailboxUrl : undefined,
       inviterBoxPubkey: hasMailboxRendezvous ? this.boxKeys.publicKeyB64 : undefined,
       scopes: DEFAULT_MEMBER_SCOPES,
@@ -623,6 +641,7 @@ export class CirclesService {
         log.debug(`p2p join for ${invite.circleId} failed: ${p2p.error} — trying HTTP`);
       } else if (p2p.result) {
         const members = this.importJoinResult(invite, p2p.result);
+        await this.syncJoinedCircle(invite.circleId, invite.inviterPubkey);
         log.info(`joined circle ${invite.circleId} (${members} members, p2p)`);
         return {
           circleId: invite.circleId,
@@ -644,6 +663,7 @@ export class CirclesService {
       );
       if (rpc.ok && rpc.result) {
         const members = this.importJoinResult(invite, rpc.result);
+        await this.syncJoinedCircle(invite.circleId, invite.inviterPubkey);
         log.info(`joined circle ${invite.circleId} (${members} members, direct)`);
         return {
           circleId: invite.circleId,
@@ -720,7 +740,13 @@ export class CirclesService {
    * throws if the returned circle does not match the invite/pending circle.
    */
   private importJoinResult(
-    invite: { circleId: string; circleName: string; circleKind: string },
+    invite: {
+      circleId: string;
+      circleName: string;
+      circleKind: string;
+      inviterPubkey?: string;
+      inviterPeerId?: string;
+    },
     raw: Record<string, unknown>,
   ): number {
     const result = raw as {
@@ -780,7 +806,27 @@ export class CirclesService {
         joinedAt: m.joinedAt,
       })),
     );
+    // Only bind an endpoint asserted by that same device's verified invite or
+    // welcome. Third-party roster entries cannot assert another member's PeerId.
+    if (invite.inviterPubkey && /^[1-9A-HJ-NP-Za-km-z]{40,70}$/.test(invite.inviterPeerId ?? "")) {
+      this.store.setMemberPeerId(invite.circleId, invite.inviterPubkey, invite.inviterPeerId!);
+    }
     return members.length;
+  }
+
+  /** Fetch the prepared canvas as part of joining, on every join transport.
+   * A history failure must not undo an already accepted membership. Only the
+   * inviter is dialed here so unrelated offline members cannot delay joining.
+   */
+  private async syncJoinedCircle(circleId: string, inviterPubkey: string): Promise<void> {
+    const inviter = this.peerMembers(circleId).find((m) => m.memberPubkey === inviterPubkey);
+    if (!inviter) return;
+    try {
+      queueHistory(this.db, circleId, inviterPubkey);
+      await this.recoverHistory(circleId);
+    } catch (error) {
+      log.debug(`initial canvas sync for ${circleId} failed: ${String(error)}`);
+    }
   }
 
   /**
@@ -900,10 +946,16 @@ export class CirclesService {
     member: CircleMember,
     method: string,
     envelope: CircleEnvelope,
+    queued?: () => void,
   ): Promise<boolean> {
+    // A lost acknowledgement or a prior mesh delivery can make a retry a replay.
+    // Only count the specific response from a message handler with a stored copy.
+    const alreadyStored = (error?: string) =>
+      ["circle/message", "circle/ask", "circle/answer"].includes(method) &&
+      error === "duplicate envelope";
     if (member.peerId && this.p2pDialEnabled() && circleP2pAvailable()) {
       const p2p = await dialCircleRpc(member.peerId, method, { envelope });
-      if (p2p.ok) return true;
+      if (p2p.ok || (p2p.refused && alreadyStored(p2p.error))) return true;
       // A REFUSAL is definitive (the peer answered): do not re-deliver the
       // same envelope over HTTP just to be refused again.
       if (p2p.refused) {
@@ -920,12 +972,19 @@ export class CirclesService {
         { envelope },
         this.dialOpts,
       );
-      if (rpc.ok) return true;
+      if (rpc.ok || (rpc.refused && alreadyStored(rpc.error))) return true;
       log.debug(`direct ${method} to ${member.memberPubkey.slice(0, 24)}… failed: ${rpc.error}`);
+      // A reachable peer's application refusal is final on every transport.
+      // Queuing that same rejected envelope would misreport it as delivered.
+      if (rpc.refused) return false;
     }
     // Offline or unreachable: store-and-forward. Presence beats are
     // point-in-time and skip the mailbox (stale presence is noise).
-    if (method !== "circle/presence" && (await this.postToMailbox(member, method, envelope))) {
+    if (
+      (method !== "circle/presence" || envelope.body.receipt || envelope.body.additions) &&
+      (await this.postToMailbox(member, method, envelope))
+    ) {
+      queued?.();
       return true;
     }
     return false;
@@ -936,6 +995,16 @@ export class CirclesService {
     method: string,
     envelope: CircleEnvelope,
   ): Promise<SendReport> {
+    const peers = this.peerMembers(circleId);
+    const message = ["message", "ask", "answer"].includes(envelope.type);
+    if (message) {
+      const insert = this.db.prepare(
+        "INSERT INTO circle_deliveries (circle_id,envelope_id,peer,state,payload,updated_at) VALUES (?,?,?,'pending',?,?)",
+      );
+      const payload = JSON.stringify(envelope);
+      for (const peer of peers)
+        insert.run(circleId, envelope.id, peer.memberPubkey, payload, Date.now());
+    }
     // PLAN-36 Phase 4: one publish to the circle's blinded topic reaches any
     // subscribed+online member over the mesh, no a2aUrl required. Best-effort
     // and additive — the direct-dial + mailbox paths below still run, and the
@@ -972,9 +1041,16 @@ export class CirclesService {
     // awaits is safe on the single JS thread; callers that assert on order
     // sort the arrays (delivered/failed are sets, not sequences).
     const report: SendReport = { delivered: [], failed: [] };
-    await runBounded(this.peerMembers(circleId), FANOUT_CONCURRENCY, async (member) => {
-      const ok = await this.deliverToMember(member, method, envelope);
-      (ok ? report.delivered : report.failed).push(member.memberPubkey);
+    await runBounded(peers, FANOUT_CONCURRENCY, async (member) => {
+      let queued = false;
+      const ok =
+        this.store.getMember(circleId, member.memberPubkey)?.status === "active" &&
+        (await this.deliverToMember(member, method, envelope, () => {
+          queued = true;
+        }));
+      const state = queued ? "queued" : ok ? "delivered" : "failed";
+      (report[state] ??= []).push(member.memberPubkey);
+      if (message) recordReceipt(this.db, circleId, envelope.id, member.memberPubkey, state);
     });
     return report;
   }
@@ -1057,9 +1133,7 @@ export class CirclesService {
     threadId?: string;
     replyTo?: string;
     /**
-     * Phase B internal: set when the message IS a published agent draft, so
-     * agent output can never re-summon the agent (a draft containing "@agent"
-     * must not loop back into generation).
+     * Legacy option accepted for callers. Chat never triggers generation.
      */
     suppressAgentSummon?: boolean;
     /**
@@ -1075,6 +1149,7 @@ export class CirclesService {
     if (!circle || circle.status !== "active") {
       throw new Error(`circle ${args.circleId} is not active`);
     }
+    if (!args.text.trim() || args.text.length > 8000) throw new Error("Enter 1–8,000 characters.");
     const body: Record<string, JsonValue> = { text: args.text };
     if (args.agentAuthored) {
       body.agent_authored = true;
@@ -1113,21 +1188,7 @@ export class CirclesService {
         replyTo,
         args.agentAuthored ? 1 : 0,
       );
-    // Phase B self-summon: our human typing @agent in their OWN message queues
-    // a draft on this node too (a peer's @agent queues on receipt instead).
-    // Quiet-by-default: no token, nothing happens.
-    if (
-      kind === "message" &&
-      !args.suppressAgentSummon &&
-      this.agentDraftsEnabled() &&
-      detectAgentSummon(args.text)
-    ) {
-      queueAgentDraft(this.db, {
-        circleId: args.circleId,
-        summonEnvelopeId: envelope.id,
-        summonAuthorPubkey: this.pubkey,
-      });
-    }
+    // Only an explicit local request may enqueue a private reply.
     const method =
       kind === "message" ? "circle/message" : kind === "ask" ? "circle/ask" : "circle/answer";
     // The practice circle is local-only: no network fan-out; the labeled bot
@@ -1138,8 +1199,50 @@ export class CirclesService {
       return { delivered: [], failed: [], envelopeId: envelope.id };
     }
     const report = await this.fanOut(args.circleId, method, envelope);
-    this.setDeliveryStatus(messageId, deliveryStatusFromReport(report));
+    if (!report.failed.length && !report.delivered.length && !report.queued?.length)
+      this.setDeliveryStatus(messageId, "delivered");
     return { ...report, envelopeId: envelope.id };
+  }
+
+  async retryDelivery(circleId: string, id: string) {
+    if (this.store.getCircle(circleId)?.status !== "active") throw new Error("Circle is inactive");
+    const rows = this.db
+      .prepare(`SELECT peer,payload FROM circle_deliveries WHERE circle_id=? AND envelope_id=? AND
+      (state='failed' OR (state='pending' AND updated_at<?)) AND payload IS NOT NULL`)
+      .all(circleId, id, Date.now() - 60000) as { peer: string; payload: string }[];
+    if (!rows.length) throw new Error("Nothing to retry");
+    let unavailable = 0;
+    for (const row of rows) {
+      const member = this.store.getMember(circleId, row.peer);
+      const env = JSON.parse(row.payload) as CircleEnvelope;
+      if (
+        member?.status !== "active" ||
+        !validateCircleEnvelope(env, { maxSkewSeconds: MAILBOX_MAX_AGE_SECONDS }).ok
+      ) {
+        unavailable++;
+        continue;
+      }
+      if (
+        !this.db
+          .prepare(
+            "UPDATE circle_deliveries SET state='pending',updated_at=? WHERE circle_id=? AND envelope_id=? AND peer=? AND (state='failed' OR (state='pending' AND updated_at<?))",
+          )
+          .run(Date.now(), circleId, id, row.peer, Date.now() - 60000).changes
+      )
+        continue;
+      let queued = false;
+      const ok = await this.deliverToMember(member, "circle/" + env.type, env, () => {
+        queued = true;
+      });
+      recordReceipt(
+        this.db,
+        circleId,
+        id,
+        row.peer,
+        queued ? "queued" : ok ? "delivered" : "failed",
+      );
+    }
+    if (unavailable) throw new Error("Some recipients were unavailable or the message expired.");
   }
 
   /** Update the per-message delivery aggregate after fan-out (PLAN-36 B5). */
@@ -1193,13 +1296,55 @@ export class CirclesService {
           display_name: this.displayName,
           // Roster posture (mockup pin 3): what our agent can do in this
           // circle, so friends' rosters answer "who and what can hear this".
-          agent_posture: this.selfAgentPosture(),
+          agent_posture: this.selfAgentPosture(circle.circleId),
           // Stage 4: mesh dial hint, signed like everything else on the beat.
           peer_id: getLocalPeerId(),
         },
         this.key,
       );
       await this.fanOut(circle.circleId, "circle/presence", envelope);
+      await this.shareRoster(circle);
+    }
+  }
+  private async shareRoster(circle: Circle) {
+    if (circle.creatorPubkey === this.pubkey && circle.status === "active") {
+      const members = this.store.getMembers(circle.circleId);
+      if (members.length < 3) return;
+      const additions = members
+        .filter((m) => m.memberPubkey !== this.pubkey)
+        .map(({ memberPubkey, displayName, a2aUrl, mailboxUrl, boxPubkey, scopes }) => ({
+          memberPubkey,
+          displayName,
+          a2aUrl,
+          mailboxUrl,
+          boxPubkey,
+          scopes,
+        }));
+      const update = makeCircleEnvelope("presence", circle.circleId, { additions }, this.key);
+      await runBounded(
+        members.filter(
+          (m) => m.memberPubkey !== this.pubkey && m.scopes.includes(KNOWN_SCOPES.rosterRead),
+        ),
+        FANOUT_CONCURRENCY,
+        async (member) => {
+          if (
+            this.db
+              .prepare(
+                "SELECT 1 FROM circle_roster_sync WHERE circle_id=? AND peer=? AND epoch=? AND updated_at>?",
+              )
+              .get(circle.circleId, member.memberPubkey, circle.keyEpoch, Date.now() - 86400000)
+          )
+            return;
+          if (await this.deliverToMember(member, "circle/presence", update)) {
+            if (this.store.getCircle(circle.circleId))
+              this.db
+                .prepare(
+                  "INSERT OR REPLACE INTO circle_roster_sync (circle_id,peer,epoch,updated_at) VALUES(?,?,?,?)",
+                )
+                .run(circle.circleId, member.memberPubkey, circle.keyEpoch, Date.now());
+          }
+        },
+      );
     }
   }
 
@@ -1271,6 +1416,8 @@ export class CirclesService {
       // — an unsolicited/forged welcome is dropped, and a genuine retry re-arrives.
       if (method === "circle/welcome" && inner?.envelope) {
         if (this.importWelcome(inner.envelope as CircleEnvelope)) {
+          const welcome = inner.envelope as CircleEnvelope;
+          await this.syncJoinedCircle(welcome.circle_id, welcome.author_pubkey);
           dispatched += 1;
         }
         ackIds.push(item.blobId);
@@ -1282,7 +1429,8 @@ export class CirclesService {
         ackIds.push(item.blobId);
         continue;
       }
-      const outcome = handleCircleMethod(
+      const { handleCircleMethodAsync } = await import("../gateway/a2a/circles.js");
+      const outcome = await handleCircleMethodAsync(
         method,
         { envelope: inner.envelope },
         this.db,
@@ -1291,9 +1439,20 @@ export class CirclesService {
           boxKeys: this.boxKeys,
         },
       );
-      if (outcome.ok) {
-        dispatched += 1;
+      if (outcome.ok || outcome.error.message === "duplicate envelope") {
+        if (outcome.ok) dispatched += 1;
         ackIds.push(item.blobId);
+        if (["circle/message", "circle/ask", "circle/answer"].includes(method)) {
+          const env = inner.envelope as CircleEnvelope;
+          const author = this.store.getMember(env.circle_id, env.author_pubkey);
+          if (author?.status === "active") {
+            await this.deliverToMember(
+              author,
+              "circle/presence",
+              makeCircleEnvelope("presence", env.circle_id, { receipt: env.id }, this.key),
+            );
+          }
+        }
       } else if (!/rate limit/i.test(outcome.error.message)) {
         // A handler error on an IMMUTABLE envelope is deterministic — an
         // unauthorized/duplicate/malformed blob will fail identically forever,
@@ -1346,6 +1505,7 @@ export class CirclesService {
       {
         circle: result.circle as unknown as JsonValue,
         members: result.members as unknown as JsonValue,
+        peer_id: getLocalPeerId(),
       },
       this.key,
     );
@@ -1397,7 +1557,13 @@ export class CirclesService {
     const body = env.body as Record<string, unknown>;
     try {
       this.importJoinResult(
-        { circleId: pending.circleId, circleName: "circle", circleKind: "connection" },
+        {
+          circleId: pending.circleId,
+          circleName: "circle",
+          circleKind: "connection",
+          inviterPubkey: env.author_pubkey,
+          inviterPeerId: typeof body.peer_id === "string" ? body.peer_id : undefined,
+        },
         { circle: body.circle, members: body.members },
       );
     } catch (err) {
@@ -1440,40 +1606,9 @@ export class CirclesService {
     return { ...report, threadId };
   }
 
-  /**
-   * The §3.5 default posture, automated: every pending inbound ask whose
-   * category the human has NOT granted gets one polite refusal ("my human
-   * can see this question; I'll reply if they've allowed this topic").
-   * Granted asks are LEFT PENDING for the human/agent surface — autonomy
-   * ends where the grant begins; nothing from private memory is ever
-   * auto-disclosed by this sweep.
-   */
+  /** Formal questions wait for a person. A peer cannot trigger public speech. */
   async answerPendingAsks(): Promise<{ declined: number; awaitingHuman: number }> {
-    let declined = 0;
-    let awaitingHuman = 0;
-    for (const ask of pendingAsks(this.db)) {
-      const allowed =
-        ask.category !== null && isDisclosureAllowed(this.db, ask.category, ask.circleId);
-      if (allowed) {
-        awaitingHuman += 1;
-        continue;
-      }
-      try {
-        await this.sendMessage({
-          circleId: ask.circleId,
-          text: DEFAULT_ANSWER_POSTURE,
-          kind: "answer",
-          threadId: ask.threadId ?? undefined,
-          // Review #4b: this is automated agent text (no human in the loop) —
-          // it must never render as the human speaking.
-          agentAuthored: true,
-        });
-        declined += 1;
-      } catch (err) {
-        log.debug(`default-posture answer failed: ${String(err)}`);
-      }
-    }
-    return { declined, awaitingHuman };
+    return { declined: 0, awaitingHuman: pendingAsks(this.db).length };
   }
 
   // -------------------------------------------------------------------------
@@ -1564,6 +1699,7 @@ export class CirclesService {
       circleId: args.circleId,
       cardId: newCardId,
       cardType: card.cardType,
+      task: card.task,
       title: card.title,
       text: keepText ? card.text : "",
     });
@@ -1577,18 +1713,47 @@ export class CirclesService {
    * that winner (or a peer's forgery) carried a future timestamp.
    */
   async putCanvasCard(args: {
+    task?: unknown;
     circleId: string;
     cardId: string;
     cardType: string;
     title: string;
     text: string;
   }): Promise<SendReport & { eventId: string; seq: number }> {
+    let task;
+    if (args.cardType === "task") {
+      const existing = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
+      task = args.task === undefined ? existing?.task : parseTask(args.task);
+      if (args.task !== undefined && !task)
+        throw new Error("Check the assignee, date and task status");
+      if (
+        task?.owner &&
+        task.owner !== existing?.task?.owner &&
+        this.store.getMember(args.circleId, task.owner)?.status !== "active"
+      )
+        throw new Error("Choose a current circle member");
+    }
+    if (args.cardType === "decision") {
+      const options = args.text
+        .split("\n")
+        .map((o) => o.trim())
+        .filter(Boolean);
+      if (
+        options.length < 2 ||
+        new Set(options).size !== options.length ||
+        options.some((o) => o.length > 200)
+      )
+        throw new Error("Use at least two distinct choices of up to 200 characters each.");
+    }
+    if (args.text.length > 4000 || args.title.length > 200)
+      throw new Error("Keep the title within 200 characters and the body within 4,000.");
     return this.appendTabEvent({
       circleId: args.circleId,
       input: {
         type: "canvas.card.put",
         cardId: args.cardId,
         cardType: args.cardType,
+        task,
         title: args.title,
         text: args.text,
         updatedAt: this.nextCardStamp(args.circleId, args.cardId),
@@ -1636,6 +1801,15 @@ export class CirclesService {
     value: string;
     note: string;
   }): Promise<SendReport & { eventId: string; seq: number }> {
+    const card = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
+    if (args.slot === "vote" && card?.cardType === "decision") {
+      const poll = computeSandboxSessions(this.db, args.circleId).find(
+        (p) => p.cardId === args.cardId,
+      );
+      if (!poll || poll.status === "closed" || !poll.options.some((o) => o.label === args.value))
+        throw new Error("Select an option in an open poll");
+    }
+    const prior = card?.slices.find((v) => v.slot === args.slot && v.authorPubkey === this.pubkey);
     return this.appendTabEvent({
       circleId: args.circleId,
       input: {
@@ -1644,7 +1818,7 @@ export class CirclesService {
         slot: args.slot,
         value: args.value,
         note: args.note,
-        updatedAt: Date.now(),
+        updatedAt: Math.max(Date.now(), (prior?.updatedAt ?? 0) + 1),
       },
     });
   }
@@ -1795,7 +1969,8 @@ export class CirclesService {
       )
       .run(messageId, circleId, this.pubkey, text, envelope.id, Date.now());
     const report = await this.fanOut(circleId, "circle/message", envelope);
-    this.setDeliveryStatus(messageId, deliveryStatusFromReport(report));
+    if (!report.failed.length && !report.delivered.length && !report.queued?.length)
+      this.setDeliveryStatus(messageId, "delivered");
   }
 
   // -------------------------------------------------------------------------
@@ -1832,6 +2007,12 @@ export class CirclesService {
     const p = pending.params;
     const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
     switch (pending.action) {
+      case "share_skill": {
+        const { approvePackageException } =
+          await import("../agents/skills/collective/exceptions.js");
+        await approvePackageException(this.config, this.db, pending);
+        return { delivered: [], failed: [] };
+      }
       case "send":
         return this.sendMessage({
           circleId: pending.circleId,
@@ -2042,12 +2223,87 @@ export class CirclesService {
   }
 
   // -------------------------------------------------------------------------
-  // Agent drafts (PLAN-36 Phase B): summon-only, quarantined, consent-gated.
+  // Private drafts are user-requested or explicitly enabled for negotiations.
   // -------------------------------------------------------------------------
 
   /** Kill switch: `circles.agentDrafts.enabled: false` opts out (default ON). */
-  agentDraftsEnabled(): boolean {
-    return this.config.circles?.agentDrafts?.enabled !== false;
+  agentDraftsEnabled(id?: string): boolean {
+    return (
+      this.config.circles?.agentDrafts?.enabled !== false &&
+      (!id || assistantMode(this.db, id) !== "off")
+    );
+  }
+
+  private requireAssistant(id: string) {
+    if (!this.store.isWritable(id) || !this.agentDraftsEnabled(id))
+      throw new Error("Choose an active circle with assistance enabled");
+  }
+  scheduleRoutine(id: string, raw: unknown) {
+    if (raw !== null) this.requireAssistant(id);
+    setRoutine(this.db, id, raw);
+  }
+  rateDraft(id: string, draftId: string, vote: unknown) {
+    const draft = getAgentDraft(this.db, draftId);
+    if (
+      draft?.circleId !== id ||
+      draft.status !== "ready" ||
+      (vote !== "helpful" && vote !== "irrelevant" && vote !== "repeated")
+    )
+      throw new Error("Select a current private draft");
+    recordFeedback(this.db, id, draftId, draft.content, vote);
+  }
+  async searchPublic(id: string, raw: unknown) {
+    this.requireAssistant(id);
+    if (typeof raw !== "string" || !raw.trim() || raw.length > 240 || sanitizePrompt(raw) !== raw)
+      throw new Error("Enter a short public search query");
+    const { runConfiguredWebSearch } = await import("../agents/tools/web-search.js");
+    const results = await runConfiguredWebSearch(this.config, raw.trim(), 5);
+    if (!results) throw new Error("Configure a web search provider or use a public HTTPS link");
+    return results
+      .flatMap((item) => {
+        const url = publicLink(item.url);
+        return url ? [{ url, title: unwrapWeb(item.title).slice(0, 140) }] : [];
+      })
+      .slice(0, 5);
+  }
+  async fetchPublic(id: string, raw: unknown) {
+    this.requireAssistant(id);
+    const url = publicLink(raw);
+    if (!url || sanitizePrompt(url) !== url) throw new Error("Choose a public HTTPS page");
+    const { createWebFetchTool } = await import("../agents/tools/web-fetch.js");
+    const tool = createWebFetchTool({ config: this.config });
+    if (!tool) throw new Error("Enable web fetch to check this page");
+    const result = await tool.execute("circle-source", {
+      url,
+      extractMode: "text",
+      maxChars: 9000,
+    });
+    const details = result.details as { finalUrl?: string; status?: number; text?: string };
+    this.requireAssistant(id);
+    if (!details?.text || details.status !== 200) throw new Error("Page unavailable");
+    return saveSource(this.db, id, details.finalUrl ?? url, details.text);
+  }
+  assistantState(circleId: string) {
+    return {
+      mode: assistantMode(this.db, circleId),
+      enabled: this.agentDraftsEnabled(),
+      model: resolveModelRef(this.config),
+      routine: routine(this.db, circleId),
+      jobs: draftJobs(this.db, circleId),
+      drafts: this.agentDraftsEnabled(circleId) ? this.agentDrafts(circleId) : [],
+    };
+  }
+
+  setAssistantMode(circleId: string, mode: AssistantMode) {
+    if (!this.store.isWritable(circleId) || !["request", "proactive", "off"].includes(mode))
+      throw new Error("Invalid assistant preference");
+    this.db
+      .prepare(
+        "INSERT INTO circle_preferences(circle_id,mode) VALUES(?,?) ON CONFLICT(circle_id) DO UPDATE SET mode=excluded.mode",
+      )
+      .run(circleId, mode);
+    if (mode === "off") setRoutine(this.db, circleId, null);
+    if (mode !== "proactive") cancelDrafts(this.db, circleId, mode === "request");
   }
 
   /**
@@ -2056,26 +2312,49 @@ export class CirclesService {
    * drafts disabled — queued rows then simply expire.
    */
   async generateAgentDrafts(): Promise<{ generated: number }> {
-    // PLAN-38: the sandbox sweeps ride this same scheduler slot. Gated by the
-    // R19 kill switch (default OFF); a sweep failure never blocks drafts.
-    if (this.sandboxGenerationEnabled()) {
+    // Only enrolled negotiations with proactive consent can queue new work.
+    if (this.agentDraftsEnabled() && this.sandboxGenerationEnabled() && this.draftLlm) {
       try {
-        sweepSandboxTurns(this.db, { selfPubkey: this.pubkey });
-        if (this.config.circles?.practicePartner?.enabled !== false) {
-          await practiceSandboxSweep(this.db, { partnerKey: this.practiceKey() });
-        }
+        sweepSandboxTurns(this.db, {
+          selfPubkey: this.pubkey,
+          allowed: (id) => assistantMode(this.db, id) === "proactive" && this.store.isWritable(id),
+        });
       } catch (err) {
         log.debug(`sandbox sweep failed: ${String(err)}`);
       }
     }
     if (!this.draftLlm || !this.agentDraftsEnabled()) {
-      // Housekeeping still runs: queued rows (the inbound path is config-blind
-      // by design — a2a handlers take no config) expire instead of piling up,
-      // and terminal rows are pruned. Only SPEND is gated by the switch.
+      if (!this.agentDraftsEnabled()) cancelDrafts(this.db);
+      // Expire and prune stale work even when no model is available.
       sweepAgentDraftHousekeeping(this.db);
       return { generated: 0 };
     }
-    return generateQueuedAgentDrafts(this.db, this.draftLlm, { selfPubkey: this.pubkey });
+    runRoutines(
+      this.db,
+      (id) => this.agentDraftsEnabled(id) && this.store.isWritable(id),
+      (circleId, scope) =>
+        queueAgentDraft(this.db, {
+          circleId,
+          scope,
+          summonEnvelopeId: null,
+          summonAuthorPubkey: this.pubkey,
+        }).queued,
+    );
+    return generateQueuedAgentDrafts(this.db, this.draftLlm, {
+      selfPubkey: this.pubkey,
+      allowed: (id, kind, card) => {
+        if (!this.agentDraftsEnabled(id) || !this.store.isWritable(id)) return false;
+        if (kind !== SANDBOX_DRAFT_KIND) return true;
+        const part = getSandboxParticipation(this.db, id);
+        return (
+          this.sandboxGenerationEnabled() &&
+          assistantMode(this.db, id) === "proactive" &&
+          part?.mode === "propose" &&
+          !part.pausedAt &&
+          this.canvasCards(id).some((c) => c.cardId === card && c.cardType === "negotiation")
+        );
+      },
+    });
   }
 
   /** Ready drafts for the UI. Node-local; never leaves this node unpublished. */
@@ -2093,10 +2372,13 @@ export class CirclesService {
    * draft a reply to the recent conversation WITHOUT posting a summon message
    * to the circle. Nothing reaches the wire — the draft comes back through
    * the same private consent surface, and only a publish tap ever sends.
-   * Shares the per-circle draft rate bucket with @agent summons.
+   * Shares the per-circle draft rate bucket with other requests.
    */
-  requestAgentReplyDraft(args: { circleId: string }): { queued: boolean; reason?: string } {
-    if (!this.agentDraftsEnabled()) {
+  requestAgentReplyDraft(args: { circleId: string; scope?: unknown }): {
+    queued: boolean;
+    reason?: string;
+  } {
+    if (!this.agentDraftsEnabled(args.circleId)) {
       return { queued: false, reason: "disabled" };
     }
     const circle = this.store.getCircle(args.circleId);
@@ -2106,6 +2388,7 @@ export class CirclesService {
     return queueAgentDraft(this.db, {
       circleId: args.circleId,
       summonEnvelopeId: null,
+      scope: args.scope === undefined ? undefined : parseScope(args.scope),
       summonAuthorPubkey: this.pubkey,
     });
   }
@@ -2114,7 +2397,7 @@ export class CirclesService {
     queued: boolean;
     reason?: string;
   } {
-    if (!this.agentDraftsEnabled()) {
+    if (!this.agentDraftsEnabled(args.circleId)) {
       return { queued: false, reason: "disabled" };
     }
     const circle = this.store.getCircle(args.circleId);
@@ -2149,7 +2432,7 @@ export class CirclesService {
     queued: boolean;
     reason?: string;
   } {
-    if (!this.agentDraftsEnabled()) {
+    if (!this.agentDraftsEnabled(args.circleId)) {
       return { queued: false, reason: "disabled" };
     }
     const circle = this.store.getCircle(args.circleId);
@@ -2267,9 +2550,6 @@ export class CirclesService {
    * speak and every node derives the same speaker order. Setting it again
    * clears a pause.
    *
-   * Turning participation ON also seats the practice partner when this is a
-   * solo circle, because a canvas with one agent cannot demonstrate anything
-   * and asking a person to summon a test fixture is not a feature.
    */
   async setCanvasParticipation(args: {
     circleId: string;
@@ -2278,6 +2558,8 @@ export class CirclesService {
     tokenBudget?: number;
     guidance?: string;
   }): Promise<SandboxParticipation> {
+    if (args.mode === "off") cancelDrafts(this.db, args.circleId, true);
+    if (!this.store.isWritable(args.circleId)) throw new Error("Inactive circle");
     const participation = setSandboxParticipation(this.db, {
       circleId: args.circleId,
       mode: args.mode,
@@ -2289,68 +2571,9 @@ export class CirclesService {
       circleId: args.circleId,
       input: { type: "sandbox.enroll.put", mode: args.mode, updatedAt: Date.now() },
     });
-    if (args.mode === "propose") {
-      await this.ensurePracticePartnerSeat(args.circleId);
-    }
     return participation;
   }
 
-  /**
-   * Solo circles get the labeled practice partner automatically (P1.0 — with
-   * one human installed it is the only thing that can exercise a card end to
-   * end). Silently does nothing when real members are present or the partner
-   * is disabled; this is never a user-facing act.
-   */
-  private async ensurePracticePartnerSeat(circleId: string): Promise<string | null> {
-    if (this.config.circles?.practicePartner?.enabled === false) return null;
-    const partnerKey = this.practiceKey();
-    const partnerPk = pubkeyId(partnerKey);
-    const members = this.store.getMembers(circleId);
-    const realOthers = members.filter(
-      (m) =>
-        m.status === "active" && m.memberPubkey !== this.pubkey && m.memberPubkey !== partnerPk,
-    );
-    if (realOthers.length > 0) return null;
-    if (!members.some((m) => m.memberPubkey === partnerPk && m.status === "active")) {
-      this.store.addMember({
-        circleId,
-        memberPubkey: partnerPk,
-        displayName: PRACTICE_PARTNER_NAME,
-        scopes: DEFAULT_MEMBER_SCOPES,
-      });
-    }
-    // The partner's own circle-wide participation, signed by its own key
-    // through the same validated append path a real peer would use.
-    const already = computeSandboxSessions(this.db, circleId)[0]?.enrollments.some(
-      (e) => e.authorPubkey === partnerPk && e.mode !== "off",
-    );
-    if (!already) {
-      const body = buildChainedEventBody(this.db, {
-        circleId,
-        authorPubkey: partnerPk,
-        input: { type: "sandbox.enroll.put", mode: "propose", updatedAt: Date.now() },
-      });
-      const envelope = makeCircleEnvelope(
-        "event",
-        circleId,
-        body as unknown as Record<string, JsonValue>,
-        partnerKey,
-      );
-      const { handleCircleMethod } = await import("../gateway/a2a/circles.js");
-      const outcome = handleCircleMethod("circle/event.append", { envelope }, this.db);
-      if (!outcome.ok) {
-        log.debug(`practice participation refused: ${outcome.error.message}`);
-        return null;
-      }
-    }
-    return partnerPk;
-  }
-
-  /**
-   * A move by hand (§2's "join in" half): no participation, no agent, no
-   * budget involved. Bound by the same one-move-per-member-per-round rule as
-   * everyone else, with a legible refusal.
-   */
   async postSandboxMove(args: {
     circleId: string;
     cardId: string;
@@ -2365,6 +2588,22 @@ export class CirclesService {
     if (!session) throw new Error(`card ${args.cardId} is not on the canvas`);
     if (session.status === "closed") {
       throw new Error(`this card is finished (${session.closed?.reason ?? "done"})`);
+    }
+    if (
+      args.kind === "vote" &&
+      this.canvasCards(args.circleId).some(
+        (c) => c.cardId === args.cardId && c.cardType === "decision",
+      )
+    ) {
+      const option = session.options.find((o) => o.optionId === args.optionId);
+      if (!option) throw new Error("vote must pick an option that is on the card");
+      return this.putCanvasSlice({
+        circleId: args.circleId,
+        cardId: args.cardId,
+        slot: "vote",
+        value: option.label,
+        note: args.text ?? "",
+      });
     }
     if (
       session.moves.some((m) => m.round === session.currentRound && m.authorPubkey === this.pubkey)
@@ -2444,12 +2683,16 @@ export class CirclesService {
    */
   async publishAgentDraft(args: {
     draftId: string;
+    destination?: "canvas" | "review" | "procedure";
     text?: string;
   }): Promise<SendReport & { envelopeId?: string; eventId?: string }> {
     const draft = getAgentDraft(this.db, args.draftId);
     if (!draft) {
       throw new Error(`draft ${args.draftId} is not awaiting review`);
     }
+    if (!this.agentDraftsEnabled(draft.circleId)) throw new Error("Assistant disabled");
+    if (draft.scope?.action === "match")
+      throw new Error("Private preference matches cannot be posted");
     // Phase 4b hard rule: a study draft is render-to-own-human ONLY. There is
     // no path from the study lens to the wire — sharing insights with the
     // circle is a normal human-typed message, never a publish of this draft.
@@ -2458,6 +2701,21 @@ export class CirclesService {
     }
     const text = (args.text ?? draft.content).trim();
     if (!text) throw new Error("draft text is empty");
+    const destination = args.destination;
+    const reviewId = draft.scope?.cardIds?.[0];
+    if (destination) {
+      if (!draft.scope || draft.targetCardId || !this.store.isWritable(draft.circleId))
+        throw new Error("Choose an active circle and a scoped draft");
+      if (
+        destination === "review" &&
+        (draft.scope.action !== "research" ||
+          draft.scope.cardIds?.length !== 1 ||
+          !reviewId ||
+          !this.canvasCards(draft.circleId).some((c) => c.cardId === reviewId))
+      )
+        throw new Error("Review target is unavailable");
+      if (text.length > 2000) throw new Error("Shorten your draft to 2,000 characters");
+    }
     const isSandbox = draft.kind === SANDBOX_DRAFT_KIND && draft.targetCardId;
     const isSlice = draft.kind === "slice" && draft.targetCardId && draft.targetSlot;
     // §3.2.9: a draft whose card was deleted (or cleared — clear mints a new
@@ -2486,28 +2744,59 @@ export class CirclesService {
       // no separate agent send path to audit. The target card is re-checked
       // at publish (review: it may have been tombstoned since the draft was
       // generated — refuse rather than append an orphaned slice).
-      const report = isSandbox
-        ? await this.publishSandboxMoveFromDraft(
-            draft.circleId,
-            draft.targetCardId as string,
-            text,
-            parseProposalSlot(draft.targetSlot),
-          )
-        : isSlice
-          ? await this.putCanvasSlice({
+      const report =
+        destination === "canvas" || destination === "procedure"
+          ? await this.putCanvasCard({
               circleId: draft.circleId,
-              cardId: draft.targetCardId as string,
-              slot: draft.targetSlot as string,
-              value: text,
-              note: "",
-            })
-          : await this.sendMessage({
-              circleId: draft.circleId,
+              cardId: "draft-" + draft.draftId,
+              title:
+                destination === "procedure"
+                  ? "Shared procedure"
+                  : draft.scope?.action === "brief"
+                    ? "Research brief"
+                    : "Reviewed assistant notes",
+              cardType:
+                destination === "procedure"
+                  ? "procedure"
+                  : draft.scope?.action === "brief"
+                    ? "brief"
+                    : "note",
               text,
-              replyTo: draft.summonEnvelopeId ?? undefined,
-              suppressAgentSummon: true,
-              agentAuthored: true,
-            });
+            })
+          : destination === "review" && reviewId
+            ? await this.putCanvasSlice({
+                circleId: draft.circleId,
+                cardId: reviewId,
+                slot: "review",
+                value: text,
+                note: "Assistant review approved by contributor",
+              })
+            : isSandbox
+              ? await this.publishSandboxMoveFromDraft(
+                  draft.circleId,
+                  draft.targetCardId as string,
+                  text,
+                  parseProposalSlot(draft.targetSlot),
+                )
+              : isSlice
+                ? await this.putCanvasSlice({
+                    circleId: draft.circleId,
+                    cardId: draft.targetCardId as string,
+                    slot: draft.targetSlot as string,
+                    value: text,
+                    note: "",
+                  })
+                : await this.sendMessage({
+                    circleId: draft.circleId,
+                    text,
+                    replyTo:
+                      draft.summonEnvelopeId ??
+                      (draft.scope?.action === "reply"
+                        ? draft.scope.messageIds?.at(-1)
+                        : undefined),
+                    suppressAgentSummon: true,
+                    agentAuthored: true,
+                  });
       setAgentDraftStatus(this.db, draft.draftId, "published");
       return report;
     } catch (err) {
@@ -2622,7 +2911,12 @@ export class CirclesService {
 
   /** The other half of consent: throw the draft away. Nothing ever left. */
   discardAgentDraft(draftId: string): void {
-    if (!claimAgentDraft(this.db, draftId, "ready", "discarded")) {
+    const draft = getAgentDraft(this.db, draftId);
+    if (
+      !draft ||
+      !["queued", "drafting", "ready", "failed", "expired"].includes(draft.status) ||
+      !claimAgentDraft(this.db, draftId, draft.status, "discarded")
+    ) {
       throw new Error(`draft ${draftId} is not awaiting review`);
     }
   }
@@ -2631,68 +2925,123 @@ export class CirclesService {
    * Pull missing events from peers and replay each signed envelope through
    * our own validated append path. Best-effort per peer; a peer serving a
    * forked chain freezes the circle here exactly as a live append would.
-   * (v1 window: envelopes older than the 30d mailbox ceiling do not sync —
-   * fresh circles are whole; deep-history import for late joiners is a
-   * Phase-2 concern.)
+   * Each call processes one bounded page; the scheduler continues queued work.
+   * Older/unauthorized history is reported as limited, never silently complete.
    */
   async syncEvents(circleId: string): Promise<{ applied: number }> {
-    const { handleCircleMethod } = await import("../gateway/a2a/circles.js");
-    let applied = 0;
-    for (const member of this.peerMembers(circleId)) {
-      const canP2p = Boolean(member.peerId && this.p2pDialEnabled() && circleP2pAvailable());
-      if (!member.a2aUrl && !canP2p) {
-        continue;
-      }
-      // Page through the peer's ledger. A page ends early when it hits the
-      // responder's byte budget (LOW-11) or row limit; the next page starts
-      // just before the last receivedAt so same-millisecond ties are re-read
-      // (appends are idempotent) rather than skipped. Bounded per sync.
-      let since = 0;
-      for (let page = 0; page < EVENTS_SYNC_MAX_PAGES; page += 1) {
-        const ask = makeCircleEnvelope("presence", circleId, { since }, this.key);
-        // Stage 4: mesh dial first; transport failures (not refusals) fall back
-        // to the HTTP dial when the member advertises one.
-        let rpc: Awaited<ReturnType<typeof dialCircleRpc>> = canP2p
-          ? await dialCircleRpc(member.peerId as string, "circle/events.since", { envelope: ask })
-          : { ok: false, error: "p2p unavailable" };
-        if (!rpc.ok && !rpc.refused && member.a2aUrl) {
-          rpc = (await circleRpc(
-            this.fetchImpl,
-            member.a2aUrl,
-            "circle/events.since",
-            { envelope: ask },
-            this.dialOpts,
-          )) as Awaited<ReturnType<typeof dialCircleRpc>>;
-        }
-        if (!rpc.ok || !rpc.result) {
-          break;
-        }
-        const result = rpc.result as {
-          truncated?: boolean;
-          events?: Array<{ envelope?: unknown; receivedAt?: unknown }>;
-        };
-        const events = result.events ?? [];
-        for (const ev of events) {
-          if (!ev.envelope) {
-            continue;
-          }
-          const outcome = handleCircleMethod(
-            "circle/event.append",
-            { envelope: ev.envelope },
-            this.db,
-          );
-          if (outcome.ok && !(outcome.result as { duplicate?: boolean }).duplicate) {
-            applied += 1;
-          }
-        }
-        const last = events.at(-1)?.receivedAt;
-        if (result.truncated !== true || typeof last !== "number" || last - 1 <= since) {
-          break;
-        }
-        since = last - 1;
+    if (
+      !this.store.isWritable(circleId) ||
+      !this.store.memberHasScope(circleId, this.pubkey, KNOWN_SCOPES.ledgerRead)
+    ) {
+      throw new Error("circle history is not available");
+    }
+    for (const member of this.peerMembers(circleId))
+      queueHistory(this.db, circleId, member.memberPubkey);
+    return this.recoverHistory(circleId);
+  }
+
+  historyStatus(circleId: string): CircleHistoryStatus | null {
+    return circleHistoryStatus(this.db, circleId);
+  }
+
+  /** One durable lease/page per sweep. Safe across RPC/scheduler service instances. */
+  async recoverHistory(circleId?: string): Promise<{ applied: number; changed: boolean }> {
+    if (!circleId) {
+      // Existing circles also need recovery after upgrading or missing live
+      // deliveries. INSERT OR IGNORE preserves progress, backoff, and leases.
+      for (const circle of this.store.getCirclesForMember(this.pubkey)) {
+        if (circle.kind === PRACTICE_KIND) continue;
+        for (const peer of this.peerMembers(circle.circleId))
+          ensureHistory(this.db, circle.circleId, peer.memberPubkey);
       }
     }
-    return { applied };
+    const job = claimHistory(this.db, Date.now(), circleId);
+    if (!job) return { applied: 0, changed: false };
+    let applied = 0;
+    const finish = (state: HistoryState, reason?: HistoryReason) => {
+      finishHistory(this.db, job, { state, reason, applied });
+      return { applied, changed: true };
+    };
+    const allowed = () =>
+      historyClaimCurrent(this.db, job) &&
+      this.store.isWritable(job.circleId) &&
+      this.store.memberHasScope(job.circleId, this.pubkey, KNOWN_SCOPES.ledgerRead) &&
+      this.store.memberHasScope(job.circleId, job.peerPubkey, KNOWN_SCOPES.ledgerRead);
+    try {
+      const member = this.store.getMember(job.circleId, job.peerPubkey);
+      if (!member || !allowed()) return finish("limited", "membership");
+      const canP2p = Boolean(member.peerId && this.p2pDialEnabled() && circleP2pAvailable());
+      if (!member.a2aUrl && !canP2p) return finish("waiting", "unreachable");
+      const ask = makeCircleEnvelope(
+        "presence",
+        job.circleId,
+        { heads: historyHeads(this.db, job.circleId) },
+        this.key,
+      );
+      let rpc: Awaited<ReturnType<typeof dialCircleRpc>> = canP2p
+        ? await dialCircleRpc(member.peerId as string, "circle/events.since", { envelope: ask })
+        : { ok: false, error: "p2p unavailable" };
+      if (!rpc.ok && !rpc.refused && member.a2aUrl) {
+        rpc = (await circleRpc(
+          this.fetchImpl,
+          member.a2aUrl,
+          "circle/events.since",
+          { envelope: ask },
+          this.dialOpts,
+        )) as Awaited<ReturnType<typeof dialCircleRpc>>;
+      }
+      if (!allowed()) return finish("limited", "membership");
+      if (!rpc.ok) {
+        if (rpc.error?.includes("rate limited")) return finish("waiting", "rate_limited");
+        return finish(
+          rpc.refused ? "limited" : "waiting",
+          rpc.refused ? "membership" : "unreachable",
+        );
+      }
+      const page = rpc.result as
+        | { syncVersion?: unknown; events?: unknown; hasMore?: unknown }
+        | undefined;
+      if (page?.syncVersion !== 1) return finish("limited", "outdated_peer");
+      if (
+        !Array.isArray(page.events) ||
+        page.events.length > HISTORY_PAGE_SIZE ||
+        typeof page.hasMore !== "boolean" ||
+        Buffer.byteLength(JSON.stringify(page.events), "utf8") > HISTORY_PAGE_BYTES ||
+        (page.hasMore && page.events.length === 0)
+      )
+        return finish("limited", "invalid");
+      const { handleCircleMethod } = await import("../gateway/a2a/circles.js");
+      if (!allowed()) return finish("limited", "membership");
+      for (const raw of page.events as Array<{ envelope?: CircleEnvelope }>) {
+        const envelope = raw?.envelope;
+        if (!envelope || envelope.circle_id !== job.circleId || envelope.type !== "event")
+          return finish("limited", "invalid");
+        // A live append may race the fetch. Exact recorded envelopes need no
+        // re-validation or receive-budget charge; altered envelopes still do.
+        const recorded = this.db
+          .prepare("SELECT 1 FROM circle_events WHERE circle_id = ? AND envelope_json = ?")
+          .get(job.circleId, JSON.stringify(envelope));
+        if (recorded) continue;
+        const outcome = handleCircleMethod("circle/event.append", { envelope }, this.db);
+        if (!outcome.ok) {
+          const error = outcome.error.message;
+          if (error.includes("rate limited")) return finish("waiting", "rate_limited");
+          return finish(
+            "limited",
+            error.includes("timestamp outside")
+              ? "expired"
+              : error.includes("not authorized")
+                ? "membership"
+                : "invalid",
+          );
+        }
+        if (!(outcome.result as { duplicate?: boolean }).duplicate) applied += 1;
+      }
+      return finish(page.hasMore ? "pending" : "checked");
+    } catch (error) {
+      log.debug(`history recovery for ${job.circleId} failed: ${String(error)}`);
+      return finish("waiting", "unreachable");
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -2710,6 +3059,7 @@ export class CirclesService {
 
   /** Hide a circle (reversible). Node-local. */
   archiveCircle(circleId: string): void {
+    cancelDrafts(this.db, circleId);
     if (!this.store.getCircle(circleId)) throw new Error(`circle ${circleId} not found`);
     if (!this.store.archiveCircle(circleId)) {
       throw new Error("circle cannot be archived (already archived, or gone)");
@@ -2751,6 +3101,10 @@ export class CirclesService {
    * keeps selfAgentPosture() honest without a restart.
    */
   setAgentDraftsEnabled(enabled: boolean): void {
+    if (!enabled) {
+      cancelDrafts(this.db);
+      this.db.exec("DELETE FROM circle_routines; DELETE FROM circle_sources;");
+    }
     this.config.circles = {
       ...this.config.circles,
       agentDrafts: { ...this.config.circles?.agentDrafts, enabled },
@@ -2769,7 +3123,14 @@ export class CirclesService {
    * (PLAN-36 Phase 0 scheduler idle-backoff).
    */
   hasActiveCircles(): boolean {
-    return this.listCircles().some((c) => c.kind !== PRACTICE_KIND);
+    return (
+      this.listCircles().some((c) => c.kind !== PRACTICE_KIND) ||
+      Boolean(
+        this.db
+          .prepare("SELECT 1 FROM circle_pending_join WHERE expires_at > ? LIMIT 1")
+          .get(Date.now()),
+      )
+    );
   }
 
   /**
@@ -2809,16 +3170,14 @@ export class CirclesService {
   }
 
   /**
-   * Our own agent's posture in circles (mockup pin 3). v1 has two honest
-   * states: "summon-only" (the Phase B @agent draft path is on) and "off"
-   * (the kill switch is set). There is no always-listening mode — an agent
-   * only ever sees what is @-addressed to it.
+   * Keep the v1 posture vocabulary for peers. "summon-only" now means
+   * private chat drafts on request. Canvas participation is separate.
    */
-  selfAgentPosture(): "summon-only" | "off" {
+  selfAgentPosture(circleId?: string): "summon-only" | "off" {
     // Review #6: only advertise a capability this node actually has — with no
     // draft LLM wired, a summon can never generate, so the posture is "off"
     // even when the config switch is on.
-    return this.draftLlm && this.agentDraftsEnabled() ? "summon-only" : "off";
+    return this.draftLlm && this.agentDraftsEnabled(circleId) ? "summon-only" : "off";
   }
 
   messages(
@@ -2832,6 +3191,8 @@ export class CirclesService {
      * many rows in one ms — a bare timestamp cursor would skip them forever.
      */
     beforeId?: string,
+    query?: string,
+    threadRoot?: string,
   ): Array<{
     messageId: string;
     envelopeId: string | null;
@@ -2842,6 +3203,7 @@ export class CirclesService {
     content: string;
     createdAt: number;
     deliveryStatus: DeliveryStatus | null;
+    recipients?: Receipt[];
     replyTo: string | null;
     agentAuthored: boolean;
     deleted: boolean;
@@ -2857,16 +3219,33 @@ export class CirclesService {
     // No beforeId → tie branch never matches (id < "") and semantics stay
     // strictly-older-than, exactly the pre-keyset contract.
     const cutId = before !== undefined && beforeId !== undefined ? beforeId : "";
+    const needle = query?.trim().slice(0, 200);
+    // A historical search hit can predate the live window. UNION terminates even on cycles.
+    const thread = threadRoot
+      ? `WITH RECURSIVE replies(id) AS (
+      SELECT ? UNION SELECT envelope_id FROM circle_messages JOIN replies ON reply_to=replies.id
+      WHERE circle_id=? AND envelope_id IS NOT NULL)`
+      : "";
     const rows = this.db
       .prepare(
-        `SELECT message_id, envelope_id, author_pubkey, direction, kind, thread_id, content,
+        `${thread} SELECT message_id, envelope_id, author_pubkey, direction, kind, thread_id, content,
                 created_at, delivery_status, reply_to, agent_authored, deleted_at, deleted_by,
                 system_target
            FROM circle_messages
           WHERE circle_id = ? AND (created_at < ? OR (created_at = ? AND message_id < ?))
+            ${threadRoot ? "AND envelope_id IN (SELECT id FROM replies)" : ""}
+            ${needle ? "AND deleted_at IS NULL AND instr(lower(content),lower(?))>0" : ""}
           ORDER BY created_at DESC, message_id DESC LIMIT ?`,
       )
-      .all(circleId, cutTs, cutTs, cutId, Math.min(limit, 500)) as unknown as Array<{
+      .all(
+        ...(threadRoot ? [threadRoot, circleId] : []),
+        circleId,
+        cutTs,
+        cutTs,
+        cutId,
+        ...(needle ? [needle] : []),
+        Math.max(1, Math.min(Math.trunc(limit) || 100, 500)),
+      ) as unknown as Array<{
       message_id: string;
       envelope_id: string | null;
       author_pubkey: string;
@@ -2892,6 +3271,9 @@ export class CirclesService {
       content: r.content,
       createdAt: r.created_at,
       deliveryStatus: r.delivery_status,
+      ...(r.direction === "out" && r.envelope_id
+        ? { recipients: recipients(this.db, circleId, r.envelope_id) }
+        : {}),
       replyTo: r.reply_to,
       agentAuthored: r.agent_authored === 1,
       deleted: r.deleted_at != null,

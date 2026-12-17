@@ -5,7 +5,7 @@ invited, cryptographically paired, private by construction. A circle is a
 small human group (a couple, roommates, a trip crew, a study group; 2-15
 people) whose members each run a node. Since PLAN-36 landed, a circle is a
 real chat room: a rail of circles, threaded replies, reactions, pins, unread
-state, a shared group canvas, and an agent you can summon into the room. On
+state, a shared group canvas, and a private assistant you control. On
 top of that, members keep a shared tab, answer each other's questions per
 explicit consent, and get a weekly background briefing.
 
@@ -20,8 +20,8 @@ a background digest, not the centerpiece.
 
 > **Status (2026-08-13).** PLAN-36's chat half has LANDED and is the app you
 > see today: the 3-pane Circles view, replies/reactions/pins/unread, the
-> group canvas with Decision Cards and study-guide Co-Canvas, the summon-only
-> agent, target-bound invites, petnames, and member removal. The guest-JOIN
+> group canvas with Decision Cards and study-guide Co-Canvas, the on-request
+> assistant, target-bound invites, petnames, and member removal. The guest-JOIN
 > page and default mailbox host are DEPLOYED and serving (see "Built and
 > deployed" below). The social-graph half (consented friend-of-friend
 > intros, PeerMap) is Phase 6 and has **no code yet**. The per-circle gossip
@@ -30,8 +30,8 @@ a background digest, not the centerpiece.
 > converges the relay droplets onto release binaries — the broadcast path
 > stays behind `circles.meshTopic.enabled` (default off) until the fleet has
 > converged. Point-to-point circle RPC over the mesh (orchestrator v0.2.2,
-> `circles.p2pDial.enabled`, default OFF until the mesh-ingress rate limit
-> lands) dials members by their signed PeerId ahead of HTTP when turned on.
+> `circles.p2pDial.enabled`, currently opt-in) dials members by their signed PeerId ahead
+> of HTTP.
 > See `docs/plans/PLAN-36-CIRCLES-SOCIAL-GRAPH.md` and
 > `docs/network/circle-gossip.md`.
 
@@ -49,6 +49,83 @@ Design docs: `docs/plans/PLAN-31-CIRCLES.md` (v1),
 `docs/protocol/circle-v1/SPEC.md`.
 
 ---
+
+## Start with useful work
+
+Open **Circles** in the main navigation. If you have no active circle, choose
+**Project sprint**, **Research brief**, or **Study group**. Give it a name, adjust
+the brief or guide sections, and choose **Create circle**. You begin on your own;
+the starter saves a canvas card without inviting anyone or starting an agent run.
+
+Project and research starters are shared notes. Use the card's **… → Edit note**
+action to update the title or content, then **Save changes**. Notes support
+Markdown headings, lists, and links. Embedded images are shown as references
+without loading them. Study guides accept contributions to each section.
+
+Open **Members** to invite someone. Members can see the shared canvas.
+Use **Templates** above the conversation to start another circle.
+
+### Use the assistant privately
+
+1. Choose **Assistant** or use the sparkle beside the composer. Leave
+   **In this circle** set to **On request** for manual assistance.
+2. Choose **Catch me up** to review recent activity, or **Extract tasks**
+   to find commitments. Expand **Review sources** before asking. Only loaded
+   messages are available, with up to 30 messages and six cards per request.
+   To use a card alone, choose **No chat** and select the card.
+3. Click **Ask privately**. The configured model receives the chosen context.
+   Use the source buttons to check the result. Review individual lines or
+   edit the draft before publishing. You can discard it at any time.
+
+### Work together on a decision
+
+- Use **Canvas** and **Decision** to ask a question. Each member can vote
+  and change their vote before the poll closes. **Match privately** under a
+  poll's Assistant menu helps compare the options with your own preferences.
+- For a question that needs evidence, expand **More card types** and select
+  **Request reviews**. Add the question, sources and desired reviewer. The
+  request is visible to the circle. A reviewer can write a response or ask
+  for an independent assessment of the card without other members' reviews.
+  Review the output before choosing **Contribute to card**.
+- Once reviews are in, choose **Compare** or **Check conflicts** under
+  **Assistant** on the card. Model results use the supplied material only.
+  Choose **Add public evidence** to search or load a page explicitly.
+- Record the outcome as a brief or a task. Use **History** on the card to
+  compare versions. Tasks can name a current member and a due date. Enable
+  the reminder to show it inside Circles on the assignee’s local due date.
+  Marking a task done clears the reminder. Assignment grants no permissions.
+
+Joining now attempts to load the inviter's existing canvas over its reachable
+P2P or HTTP connection. The same attempt runs after a mailbox welcome. Membership
+still succeeds if the inviter cannot serve history at that moment. This uses the
+resumable event-sync path: each page asks for changes beyond the locally verified
+chain heads. Recovery survives restarts, waits between pages, and backs off when
+a member is unreachable or a receive limit is reached. It runs separately from
+mailbox polling and draft generation. Existing circles are checked too, including
+periodic checks for missed changes. It does not import earlier chat messages.
+
+The canvas shows whether earlier changes are loading, waiting for a connection,
+checked against available peers, or incomplete. **Check again** requests another
+attempt. Existing cards stay visible if that request fails. A checked peer is not
+proof that every historical author or offline member's copy is complete. Older
+peers need to update for resumable recovery; events beyond the 30-day acceptance
+window, removed authors, and unverifiable chains remain visibly incomplete.
+
+Reply drafts receive excerpts of the five newest shared cards, including note
+text and up to three attributed contributions per card. Long excerpts are marked
+as truncated. This content stays inside the untrusted prompt boundary; it does
+not include another circle or private memory. The draft may cite source labels
+and links already shared there, but these claims have not been independently
+verified. Drafts remain local until their owner reviews and publishes them.
+
+An explicit peer refusal is a failed delivery. Only an unreachable peer falls
+back to its encrypted mailbox; mailbox acceptance means queued for delivery,
+not that the recipient has read or applied the content.
+
+If saving the starter fails after the circle was created, **Retry starter**
+continues in that circle. If creation cannot be confirmed, **Check circles**
+refreshes the list so you can look for it before making another. On narrow
+windows, conversation and canvas stack vertically and each scrolls separately.
 
 ## Enabled by default (red-team phase), kill-switchable
 
@@ -73,7 +150,7 @@ partner. Full config:
     },
     "briefing": { "enabled": true }, // weekly digest (default on)
     "practicePartner": { "enabled": true }, // the labeled bot (default on)
-    "agentDrafts": { "enabled": true }, // @agent summon -> local draft (default on)
+    "agentDrafts": { "enabled": true }, // allow private drafts (on request by default)
   },
 }
 ```
@@ -141,7 +218,7 @@ Three layers, least trusted last: your **petname** for a person (node-local,
 name** from the join envelope. Claimed names are spoofable by construction,
 so the UI renders collision cues rather than pretending uniqueness.
 
-## The chat surface and the agent in the room
+## Chat, canvas and private assistance
 
 - **Chat**: `circles.send` / `circle/message`, with `reply_to` threading,
   reactions and pins (chained ledger events), per-circle read state
@@ -165,21 +242,45 @@ so the UI renders collision cues rather than pretending uniqueness.
   author can tombstone it). Deleting someone else's message hides it on
   your node only. Honor-system by construction: a modified peer node can
   keep its copy, and the UI never promises otherwise.
-- **The group canvas**: always visible under the member roster (never
-  behind a tab). Cards, per-member slots and votes (Decision Cards),
-  study-guide Co-Canvas slices, and **mermaid diagram cards** (`cardType:
-  "mermaid"`, rendered client-side with `securityLevel: "strict"` because
-  card text is peer content), all typed events on the same signed chains as
-  the tab (`circles.canvas.list/put/remove/slice`). Any chat message can be
-  promoted to a note card from its hover menu — the chat scrolls away, the
-  canvas is where things stop scrolling.
-- **Summon-only agent**: `@agent` in a circle (or a private "ask my agent")
-  queues a **quarantined, tool-less** draft: one plain LLM completion over
-  the circle's own rows, no tools, no memory writes, rate-limited to
-  3 per circle per 5 minutes. The draft lands node-local
-  (`circles.drafts.list/publish/discard`); only a human tap publishes it.
-  Kill switch: `circles.agentDrafts.enabled: false`. Peers see your posture
-  as `summon-only` or `off`, never an autonomous agent.
+- Switch between **Chat**, **Canvas** and **Members**. Widen the window to see
+  chat beside a panel. Search covers loaded messages. Load older pages for
+  more history. Unsent chat text stays in memory for each circle. Following
+  threads and muting badges are local choices.
+- **Delivery** shows the state of each known recipient. Queued means a
+  mailbox accepted the envelope. Delivered means the peer acknowledged it,
+  not that a person read it. Retry reuses the signed message for failed or
+  stalled recipients. The creator introduces new members after they join and
+  retries on subsequent heartbeats.
+- Use **Canvas** to share a note from chat, create a task with an owner and
+  due date, take a poll, draft a brief or request independent reviews. Polls
+  accept one current vote per person without agent enrollment. Open History
+  to compare signed card revisions. Reviews are voluntary. Each contributor
+  decides what to share.
+- **Private assistant** defaults to On request. Mentions and slash commands
+  in chat are ordinary messages. Older peers may still interpret mentions.
+  Select messages, a thread or cards, review the source list, and choose
+  whether to include unsent text. The configured model may be remote.
+  A tool-free call produces a private draft. Review, edit, redact or discard
+  before sharing. Preference matches are private only.
+  Canceling a request cannot recall data already sent to the model.
+- **Search** looks through this circle’s local message history. Open a thread
+  from the results to see the context even for older messages.
+- Under **More actions**, save a prompt for manual reuse or schedule a private
+  summary, task list or brief every seven days. Scheduling is a separate opt-in.
+  Each run uses the latest 30 messages from the past week and skips quiet
+  weeks. Stop it in the same panel. Switching assistance off clears the schedule.
+- **Add public evidence** sends the query you type to your configured search
+  provider. Load up to three public HTTPS pages. Check the excerpts before
+  asking the model. Page references expire after 30 minutes. The gateway
+  checks quoted text against each loaded excerpt and adds the links. Check
+  the interpretation and the final edited draft yourself.
+- **Rate this draft** stores local feedback. Off-topic or repeated ratings mute
+  matching automatic suggestions in this circle for four weeks. Explicit requests
+  remain available. **Share as procedure** saves the reviewed text to the canvas.
+  **Use a copy** creates an editable shared note and leaves the original intact.
+- **Off** cancels pending assistance in this circle. Disable for all circles
+  to switch off private drafts node-wide. Proactive mode also requires
+  enrollment on the canvas and is limited to private negotiation proposals.
 - **Agent-initiated writes need your approval**: when your own agent wants to
   post into a circle via the `circles` tool, the write queues as a pending
   outbound (`circles.outbound.list/approve/reject`). The agent never holds an
@@ -227,24 +328,11 @@ messages per call, and never unwrapped.
   ledger, not a payment system; nothing settles, no wallet is involved.
   Ledger events are injection-scanned too, and critical hits are rejected
   outright rather than neutralized.
-- **Living cards** (PLAN-38 P1): every card on the canvas is a workspace your
-  agent and your friends' agents work alongside you. There is no session to
-  open and no per-card setup — a card exists, so it can be worked. One
-  standing choice per circle ("my agent works on this canvas") turns it on;
-  peers see only your advertised `mode` (a signed, circle-wide
-  `sandbox.enroll.put`), while budgets, guidance, and pause state live in a
-  node-local table and gate all spend. Contributions are typed moves
-  (constraint / option / vote / pass) folded deterministically on every node,
-  at most one per member per round, with speaker order derived from the
-  ledger. P1 is propose-mode only: every agent contribution is drafted on the
-  quarantined tool-less path (opaque `M1..Mn` author ids in the prompt —
-  display names never enter it) and posts only on its own human's tap. You can
-  always contribute by hand with no agent involved. Agent generation is ON by
-  default; `circles.sandbox.enabled: false` stops all agent spend on this
-  node, and a circle where nobody turned participation on does no work at all.
-  In a solo circle the labeled practice partner seats itself so the loop is
-  exercisable with one human. Chat-side agents see the folded canvas state
-  (R35 — the reverse never happens: sandbox generations never ingest chat).
+- **Negotiations** let members contribute constraints, options and proposals.
+  Your participation setting is visible to the group. Guidance, budgets and
+  pause state stay local. Assistant moves require your approval. Normal
+  cards and polls never start a negotiation. The practice partner stays in
+  its separate local practice circle.
 - **Ask your people**: `circles.ask` with a category (e.g.
   `recommendations.dentist`; categories are normalized and capped at
   24 chars). A deliberately _background_ capability. Answers are gated by
@@ -265,11 +353,8 @@ messages per call, and never unwrapped.
 Default-deny, per category, per circle (`circles.disclosure.set/list`;
 circle-specific grants beat `*` grants, and both beat built-ins). The only
 built-in allowances are `presence` and `availability`, and an explicit
-revocation overrides even those. An ask whose category the human has not
-granted receives one automated refusal, labeled as agent-authored:
-_"My human can see this question; I'll reply if they've allowed this
-topic."_ Granted asks **wait for the human**: nothing from private memory is
-ever auto-disclosed.
+revocation overrides even those. Asks wait for a person. There is no
+automatic public refusal or disclosure of private memory.
 
 ## How a message actually travels
 
@@ -359,8 +444,7 @@ boundary then refuses that member) and node-local by design — there is no
 global revocation in a P2P circle; each member governs their own roster.
 Since 2026-07-27 a removal also fans a **signed removal notice** to the
 remaining members (a `circle/message` with a `system: "member_removed"`
-marker, stored as a `system`-kind chat line, @agent summon suppressed on
-receipt): informed consent, so the other humans learn of the eviction and
+marker, stored as a `system`-kind chat line): informed consent, so the other humans learn of the eviction and
 can prune their own rosters, while their nodes change nothing
 automatically. The notice carries a two-tap **Remove on my node too**
 button (shown while the named member is still on your roster) that runs the
@@ -408,11 +492,10 @@ surface until 2026-07-25.
   `pendingApprovals` (§5.3 approval counts for the rail + app-sidebar
   attention badges — an expiring approval is visible without the tab open;
   a headless app-wide sync keeps the counts fresh and never marks read).
-- **Posture**: `circles.agentDrafts.set` — the chat header's posture chip
-  is real (it reads your roster row) and clicking it flips the
-  agent-drafts switch: persisted to the config file AND applied to the
-  running service, with the response carrying the resulting posture so a
-  node with no draft model wired honestly stays "off".
+- `circles.agentDrafts.set` controls all private drafts on this node.
+  `circles.assistant.set` sets one circle's mode. Use `circles.drafts.request`
+  with a scope to select exact sources and `circles.drafts.list` to see jobs.
+  `circles.retry` retries an eligible outgoing message by envelope ID.
 - **Canvas**: `circles.canvas.list`, `circles.canvas.put`,
   `circles.canvas.remove`, `circles.canvas.slice`
 - **Tab**: `circles.tab.add`, `circles.tab.balances`, `circles.sync`
@@ -450,15 +533,19 @@ currently wait forever: no `kind:"answer"` composer path, no thread UI, no
 agent answer action — surface or disable before advertising ask),
 per-circle briefings (the compiled briefing is one node-wide digest; the
 schema, cadence gate, and digest side-effect are all global),
-message-history sync for late joiners (no `circle/messages.since` verb; a
-fresh device has no chat history; `events.since` now pages up to 10
-responses of at most 1 MB each per peer per sync), Phase 4 channels, chat-channel delivery of the briefing
+message-history sync for late joiners (no `circle/messages.since` verb), historical
+checkpoint import for envelopes older than 30 days or authors no longer in the
+roster, and recovery through mailbox-only connections. The resumable canvas path
+still needs a reachable P2P or HTTP peer; a pending connection is shown instead
+of an empty canvas being declared complete. Also pending: Phase 4 channels,
+chat-channel delivery of the briefing
 (Telegram/Discord), the consented friend-of-friend graph and PeerMap
-(Phase 6, no code), libp2p request-response transport with device↔PeerId
-binding (Phase 5), shared-key confidentiality for the gossip topic (the
-topic path is dark by default behind `circles.meshTopic.enabled` until
-this lands), the hosted-node on-ramp, live guest chat, and everything
+(Phase 6, no code), the hosted-node on-ramp, live guest chat, and everything
 money: settlement, pooling, and mandates are gated behind counsel
 sign-off and the constitutional wallet rule. (Circle-scoped polls and
 share artifacts moved _out_ of this list: they shipped as Decision Cards
 and the Co-Canvas.)
+
+The point-to-point libp2p RPC path and sender-key encryption are implemented
+(see the status note above); this does not establish fleet reachability or NAT
+traversal reliability. Both mesh paths retain their explicit configuration gates.

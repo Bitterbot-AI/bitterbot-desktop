@@ -26,6 +26,7 @@ export function memberName(m: Pick<CircleMember, "petname" | "displayName">): st
 }
 
 export interface Circle {
+  muted?: boolean;
   circleId: string;
   name: string;
   kind: string;
@@ -56,7 +57,7 @@ export function circlesAttention(circles: Circle[]): CircleAttention {
   let approvals = 0;
   for (const c of circles) {
     if (c.status === "archived") continue;
-    unread += c.unread ?? 0;
+    if (!c.muted) unread += c.unread ?? 0;
     approvals += c.pendingApprovals ?? 0;
   }
   return { unread, approvals };
@@ -70,7 +71,8 @@ export interface CircleMessage {
   kind: string;
   content: string;
   createdAt: number;
-  deliveryStatus?: "pending" | "delivered" | "partial" | "failed" | null;
+  recipients?: { peer: string; state: string }[];
+  deliveryStatus?: "queued" | "pending" | "delivered" | "partial" | "failed" | null;
   replyTo?: string | null;
   /** Mockup pin 2: the text was written by the author's AGENT (they approved it). */
   agentAuthored?: boolean;
@@ -148,7 +150,14 @@ export interface CanvasSlice {
   updatedAt: number;
 }
 
+export type TaskDetails = {
+  owner: string | null;
+  due: string | null;
+  done: boolean;
+  remind: boolean;
+};
 export interface CanvasCard {
+  task?: TaskDetails;
   cardId: string;
   cardType: string;
   title: string;
@@ -160,6 +169,7 @@ export interface CanvasCard {
 
 /** A tombstoned card (§3.2.9) — enough to narrate the removal and offer Undo. */
 export interface RemovedCanvasCard {
+  task?: TaskDetails;
   cardId: string;
   cardType: string;
   title: string;
@@ -173,7 +183,31 @@ export interface RemovedCanvasCard {
  * @agent summon. Visible only to this node's human; publishing it (optionally
  * edited) is the consent tap that actually sends it to the circle.
  */
+export type AssistantScope = {
+  sourceIds?: string[];
+  weekly?: boolean;
+  action: "reply" | "catchup" | "brief" | "tasks" | "compare" | "conflicts" | "research" | "match";
+  messageIds?: string[];
+  cardIds?: string[];
+  guidance?: string;
+};
+export type AssistantMode = "off" | "request" | "proactive";
+export type AssistantState = {
+  routine?: { action: "catchup" | "tasks" | "brief"; nextAt: number; guidance: string } | null;
+  mode: AssistantMode;
+  enabled: boolean;
+  model: string;
+  jobs: {
+    draftId: string;
+    kind: string;
+    cardId?: string | null;
+    slot?: string | null;
+    status: string;
+    createdAt: number;
+  }[];
+};
 export interface AgentDraft {
+  scope?: AssistantScope;
   draftId: string;
   circleId: string;
   summonEnvelopeId: string | null;
@@ -276,6 +310,7 @@ function sameMessage(a: CircleMessage, b: CircleMessage): boolean {
     a.createdAt === b.createdAt &&
     a.envelopeId === b.envelopeId &&
     a.deliveryStatus === b.deliveryStatus &&
+    JSON.stringify(a.recipients) === JSON.stringify(b.recipients) &&
     a.replyTo === b.replyTo &&
     a.agentAuthored === b.agentAuthored &&
     a.deleted === b.deleted &&
@@ -314,7 +349,16 @@ export function mergeMessages(
 
 /** The circles store's full state + action surface (lives here for the
  * file-size split; the store implements it). */
+export type CanvasHistoryStatus =
+  import("../../../../src/circles/history-types").CircleHistoryStatus;
+
 export interface CirclesState {
+  assistantByCircle: Record<string, AssistantState>;
+  composerByCircle: Record<string, { text: string; reply?: CircleMessage | null }>;
+  setAssistantMode: (circleId: string, mode: AssistantMode) => Promise<void>;
+  retryDelivery: (circleId: string, envelopeId: string) => Promise<void>;
+  mute: (circleId: string, muted: boolean) => void;
+  assistantTarget: { circleId: string; cardId: string; action: AssistantScope["action"] } | null;
   status: CirclesStatus | null;
   circles: Circle[];
   activeCircleId: string | null;
@@ -332,6 +376,8 @@ export interface CirclesState {
    * guard against a racing circles.list resurrecting a cleared badge. */
   readSyncByCircle: Record<string, number>;
   cardsByCircle: Record<string, CanvasCard[]>;
+  canvasHistoryByCircle: Record<string, CanvasHistoryStatus | null>;
+  retryCanvasHistory: (circleId: string) => Promise<boolean>;
   removedByCircle: Record<string, RemovedCanvasCard[]>;
   sandboxByCircle: Record<string, SandboxState>;
   draftsByCircle: Record<string, AgentDraft[]>;
@@ -358,7 +404,7 @@ export interface CirclesState {
   loadMessages: (circleId: string) => Promise<void>;
   /** Prepend the next (older) history page; resolves to how many were added. */
   loadOlderMessages: (circleId: string) => Promise<number>;
-  loadCards: (circleId: string) => Promise<void>;
+  loadCards: (circleId: string) => Promise<boolean>;
   setFocusCard: (cardId: string | null) => void;
   removeCard: (circleId: string, cardId: string) => Promise<boolean>;
   clearCard: (circleId: string, cardId: string, keepText: boolean) => Promise<boolean>;
@@ -402,8 +448,13 @@ export interface CirclesState {
     correct: boolean,
   ) => Promise<boolean>;
   /** Chat-scoped "Ask my agent": a private reply draft, no summon message posted. */
-  requestChatDraft: (circleId: string) => Promise<boolean>;
-  publishDraft: (circleId: string, draftId: string, text: string) => Promise<boolean>;
+  requestChatDraft: (circleId: string, scope?: AssistantScope) => Promise<boolean>;
+  publishDraft: (
+    circleId: string,
+    draftId: string,
+    text: string,
+    destination?: "canvas" | "review" | "procedure",
+  ) => Promise<boolean>;
   discardDraft: (circleId: string, draftId: string) => Promise<boolean>;
   send: (circleId: string, text: string, replyTo?: string) => Promise<boolean>;
   react: (circleId: string, envelopeId: string, emojis: string[]) => Promise<boolean>;
@@ -419,6 +470,7 @@ export interface CirclesState {
     text: string,
     cardId?: string,
     cardType?: string,
+    task?: TaskDetails,
   ) => Promise<boolean>;
   putDecision: (circleId: string, question: string, options: string[]) => Promise<boolean>;
   putStudyGuide: (circleId: string, title: string, sections: string[]) => Promise<boolean>;

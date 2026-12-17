@@ -1,17 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { Circle } from "../../stores/circles-store";
 import { CircleCanvas } from "./CircleCanvas";
 import { CircleMembers } from "./CircleMembers";
 
-// The right pane STACKS the member roster (top, its own scroll, capped) over
-// the always-visible group Canvas (bottom, takes the rest) — the canvas is
-// where things stop scrolling away, so it must never hide behind a tab
-// (2026-07-25 direction). The pane is resizable (drag its left edge;
-// double-click the handle to reset); the width persists across sessions.
+// Chat stays mounted while the user chooses a side panel. Width is local.
 
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 760;
-const DEFAULT_WIDTH = 570; // 90% wider than the original 300px
+const DEFAULT_WIDTH = 410;
 const WIDTH_KEY = "circles.rightPaneWidth";
 
 function readStoredWidth(): number {
@@ -27,7 +23,9 @@ function readStoredWidth(): number {
 export function CircleRightPane({
   circle,
   selfPubkey,
+  membersOnly,
 }: {
+  membersOnly?: boolean;
   circle: Circle;
   selfPubkey: string | undefined;
 }) {
@@ -62,22 +60,45 @@ export function CircleRightPane({
   };
 
   return (
-    <aside style={{ width }} className="relative shrink-0 border-l bg-card flex flex-col min-h-0">
+    <aside
+      style={{ "--circle-pane-width": `${width}px` } as CSSProperties}
+      className="relative w-full flex-1 border-t bg-card flex flex-col min-h-0 @min-[720px]:flex-none @min-[720px]:w-[var(--circle-pane-width)] @min-[720px]:max-w-[48%] @min-[720px]:border-t-0 @min-[720px]:border-l"
+    >
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize pane"
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={MAX_WIDTH}
+        aria-valuenow={width}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            setWidth((current) =>
+              Math.min(
+                MAX_WIDTH,
+                Math.max(MIN_WIDTH, current + (event.key === "ArrowLeft" ? 20 : -20)),
+              ),
+            );
+          }
+          if (event.key === "Home") {
+            event.preventDefault();
+            setWidth(DEFAULT_WIDTH);
+          }
+        }}
         onMouseDown={startResize}
         onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
-        title="Drag to resize · double-click to reset"
-        className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-10 hover:bg-circle-you/40"
+        title="Drag or use arrow keys to resize · double-click or Home to reset"
+        className="hidden @min-[720px]:block absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-10 hover:bg-circle-you/40"
       />
-      {/* Roster on top: scrolls internally, never starves the canvas. */}
-      <div className="shrink-0 max-h-[38%] overflow-y-auto border-b">
-        <CircleMembers circle={circle} />
-      </div>
-      {/* The canvas is ALWAYS visible below the people it belongs to. */}
-      <CircleCanvas circle={circle} selfPubkey={selfPubkey} />
+      {membersOnly ? (
+        <div className="overflow-y-auto">
+          <CircleMembers circle={circle} />
+        </div>
+      ) : (
+        <CircleCanvas circle={circle} selfPubkey={selfPubkey} />
+      )}
     </aside>
   );
 }

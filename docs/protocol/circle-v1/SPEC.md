@@ -108,6 +108,36 @@ Each member appends only to their own hash chain within a circle:
   per-`(event_id, pubkey)` sha256 tie-breaks so every node computes
   identical balances. Balances are display state, not payment instructions.
 
+### Resumable event reads
+
+`circle/events.since` continues to accept the legacy `since`/`limit` body. A
+requester can instead send `heads: { [authorPubkey]: { seq, hash } }` in its fresh
+signed request. The responder authenticates `ledger.read` before reading any
+history. Heads are bounded to 512 authors and validated as nonnegative safe
+integer sequence numbers plus 64-character hexadecimal hashes.
+
+The response is `{syncVersion: 1, events: [{envelope}], hasMore}`. It contains
+at most 32 original signed envelopes and a bounded payload (128,000 bytes), in
+author/sequence order. The responder includes events beyond each supplied head
+and an event at the head when its hash differs, preserving fork evidence. Receive
+timestamps are not cursors: tied timestamps cannot cause skips. A receiver
+advances only through events its own append validator accepts. Peer-supplied
+progress numbers never advance its local chain. Cross-circle envelopes are
+refused even if their signatures are otherwise valid.
+
+The service persists per-peer recovery state and an expiring worker lease.
+Pending pages wait at least 30 seconds; transport/rate failures back off to one
+hour. Successfully checked peers are revisited after five minutes. A scheduler
+sweep handles at most one page and does not block mailbox polling. Explicit
+checks may request an earlier attempt but cannot steal an active lease. A peer
+without `syncVersion: 1` is reported as needing an update, not fully synchronized.
+
+This extension does not weaken signature, membership, injection, chain, fork,
+or replay-window checks. Envelopes older than 30 days and unavailable historical
+authors require a future checkpoint protocol; the receiver reports those gaps.
+This request-response path currently uses P2P/HTTP, not a historical mailbox
+transfer. Fresh live deliveries retain the existing mailbox fallback.
+
 ## 6. The mailbox (store-and-forward)
 
 Hosts expose three bearer-exempt verbs; each request carries a
@@ -138,9 +168,16 @@ What an agent may autonomously share is a local, default-deny allowlist per
 category (dot-namespaced free strings), scoped per-circle or globally.
 Resolution: circle-specific > wildcard > built-in > deny. Built-ins are
 `presence` and `availability` only, and explicit revocation overrides them.
-The default answer to an ungranted ask is one polite refusal; granted asks
-wait for the human. This is a protocol-level posture: implementations MUST
-NOT auto-disclose private memory.
+Asks wait for the human. Implementations MUST NOT auto-disclose private
+memory. Plain messages, including mentions, do not request assistant work.
+
+Optional signed presence updates may carry a `receipt` with the accepted
+message envelope ID. This acknowledges delivery by the signing peer only.
+The creator can also send `additions` to members with roster-read access.
+Only the creator's signature may introduce previously unknown members this
+way. Existing members, local removals and locally assigned permissions
+remain unchanged. Peers without these extensions may omit receipts or
+require manual roster repair.
 
 ## 8. Versioning
 

@@ -144,6 +144,15 @@ async function exercise(page, root, label) {
     case "Circles": {
       const box = root.getByLabel("Message the circle", { exact: true });
       await box.fill("A draft for review");
+      for (const name of [/^members$/i, /^canvas$/i, /^chat$/i]) {
+        const tab = root.getByRole("button", { name });
+        await tab.click();
+        assert.equal(await tab.getAttribute("aria-pressed"), "true");
+        const info = await root.evaluate(inspect);
+        assert.ok(info.overflow <= 2 && !info.clipped.length, JSON.stringify(info));
+      }
+      assert.equal(await box.inputValue(), "A draft for review");
+      await box.focus();
       await box.press("Shift+Enter");
       assert.equal(await box.inputValue(), "A draft for review\n");
       await box.fill("");

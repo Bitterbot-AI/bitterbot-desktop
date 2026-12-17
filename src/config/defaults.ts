@@ -661,6 +661,7 @@ export function applyCirclesDefaults(cfg: BitterbotConfig): BitterbotConfig {
   return {
     ...cfg,
     circles: {
+      ...circles,
       enabled: circles.enabled ?? true,
       ...(circles.a2aPublicUrl !== undefined ? { a2aPublicUrl: circles.a2aPublicUrl } : {}),
       ...(circles.displayName !== undefined ? { displayName: circles.displayName } : {}),

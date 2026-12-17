@@ -441,9 +441,17 @@ export class CirclesStore {
       "circle_pending_outbound",
       "circle_disclosure_grants",
       "circle_agent_drafts",
-      // M5: key material must not outlive the circle it encrypted.
+      "circle_history_sync",
+      "circle_study_state",
+      "circle_sandbox_participation",
       "circle_sender_keys",
       "circle_own_sender_keys",
+      "circle_deliveries",
+      "circle_preferences",
+      "circle_routines",
+      "circle_sources",
+      "circle_feedback",
+      "circle_roster_sync",
     ];
     this.db.exec("BEGIN");
     try {

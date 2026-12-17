@@ -1,14 +1,13 @@
 import { create } from "zustand";
+import { historyActions } from "./circles-history";
 import {
-  HISTORY_PAGE,
-  mergeMessages,
   type AgentDraft,
+  type AssistantState,
   type CanvasCard,
+  type CanvasHistoryStatus,
   type Circle,
-  type CircleMessage,
   type CirclesState,
   type CirclesStatus,
-  type MessageAnnotations,
   type PendingOutbound,
   type RemovedCanvasCard,
   type SandboxState,
@@ -51,6 +50,32 @@ function request<T = unknown>(method: string, params?: unknown): Promise<T> {
 }
 
 export const useCirclesStore = create<CirclesState>((set, get) => ({
+  assistantByCircle: {},
+  composerByCircle: {},
+  assistantTarget: null,
+  retryDelivery: async (circleId, envelopeId) => {
+    try {
+      await request("circles.retry", { circleId, envelopeId });
+    } catch (err) {
+      set({ notice: String(err), noticeLevel: "error" });
+    } finally {
+      await get().loadMessages(circleId);
+    }
+  },
+  mute: (circleId, muted) => {
+    localStorage.setItem("circles.muted." + circleId, String(muted));
+    set((s) => ({
+      circles: s.circles.map((c) => (c.circleId === circleId ? { ...c, muted } : c)),
+    }));
+  },
+  setAssistantMode: async (circleId, mode) => {
+    try {
+      await request("circles.assistant.set", { circleId, mode });
+      await Promise.all([get().loadDrafts(circleId), get().refreshList()]);
+    } catch (err) {
+      set({ notice: String(err), noticeLevel: "error" });
+    }
+  },
   status: null,
   circles: [],
   activeCircleId: null,
@@ -60,6 +85,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
   historyExhaustedByCircle: {},
   readSyncByCircle: {},
   cardsByCircle: {},
+  canvasHistoryByCircle: {},
   removedByCircle: {},
   focusCardId: null,
   sandboxByCircle: {},
@@ -99,6 +125,11 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
       // server marker catches up.
       const sync = get().readSyncByCircle;
       const circles = (list.circles ?? []).map((c) => {
+        if (
+          typeof localStorage !== "undefined" &&
+          localStorage.getItem("circles.muted." + c.circleId) === "true"
+        )
+          c = { ...c, muted: true };
         const local = sync[c.circleId];
         return local && (c.lastReadAt ?? 0) < local ? { ...c, unread: 0, lastReadAt: local } : c;
       });
@@ -153,12 +184,8 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
   },
 
   selectCircle: (circleId) => {
-    // Re-clicking the circle you're already reading must NOT re-freeze the
-    // "New" divider (review a324d9d #4a) — but it DOES mark read: it's the
-    // one affordance a user reaches for when a badge looks stuck (d638276
-    // review #4).
+    // Only the foreground conversation at its read frontier acknowledges messages.
     if (get().activeCircleId === circleId) {
-      get().markRead(circleId);
       void get().loadMessages(circleId);
       return;
     }
@@ -176,14 +203,29 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
           : s.readFrontierByCircle,
     }));
     get().loadCirclePanes(circleId);
-    get().markRead(circleId);
   },
 
   loadDrafts: async (circleId) => {
     if (unsupportedMethods.has("circles.drafts.list")) return;
     try {
-      const res = await request<{ drafts: AgentDraft[] }>("circles.drafts.list", { circleId });
-      set((s) => ({ draftsByCircle: { ...s.draftsByCircle, [circleId]: res.drafts ?? [] } }));
+      const client = useGatewayStore.getState().client;
+      const res = await request<AssistantState & { drafts: AgentDraft[] }>("circles.drafts.list", {
+        circleId,
+      });
+      if (client !== useGatewayStore.getState().client) return;
+      set((s) => ({
+        draftsByCircle: { ...s.draftsByCircle, [circleId]: res.drafts ?? [] },
+        assistantByCircle: {
+          ...s.assistantByCircle,
+          [circleId]: {
+            mode: res.mode ?? "request",
+            enabled: res.enabled ?? true,
+            routine: res.routine,
+            jobs: res.jobs ?? [],
+            model: res.model ?? "Configured model",
+          },
+        },
+      }));
     } catch (err) {
       if (methodUnavailable("circles.drafts.list", err)) return;
       set({ notice: String(err), noticeLevel: "error" });
@@ -263,7 +305,20 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
       // B2: ask my agent to pre-fill MY slot on this card. The draft comes
       // back via the "circles" nudge → loadDrafts; publishing a slice draft
       // ships through circles.canvas.slice on the server.
-      await request("circles.drafts.request", { circleId, cardId, slot });
+      const result = await request<{ queued: boolean; reason?: string }>("circles.drafts.request", {
+        circleId,
+        cardId,
+        slot,
+      });
+      if (result?.queued === false)
+        throw new Error(
+          result.reason === "rate_limited"
+            ? "Request limit reached. Try again in five minutes."
+            : result.reason === "duplicate"
+              ? "This request is already in review."
+              : "Assistant is off.",
+        );
+      await get().loadDrafts(circleId);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -276,7 +331,20 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
       // Phase 4b: the agent builds a private study aid (quiz + gap map) from
       // the shared card, tuned to MY mastery state. Renders to me only; the
       // server has no publish path for study drafts.
-      await request("circles.drafts.request", { circleId, cardId, kind: "study" });
+      const result = await request<{ queued: boolean; reason?: string }>("circles.drafts.request", {
+        circleId,
+        cardId,
+        kind: "study",
+      });
+      if (result?.queued === false)
+        throw new Error(
+          result.reason === "rate_limited"
+            ? "Request limit reached. Try again in five minutes."
+            : result.reason === "duplicate"
+              ? "This request is already in review."
+              : "Assistant is off.",
+        );
+      await get().loadDrafts(circleId);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -309,11 +377,22 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  requestChatDraft: async (circleId) => {
+  requestChatDraft: async (circleId, scope) => {
     try {
-      // Nothing is posted to the circle — the agent drafts privately and the
-      // card lands in the quiet tray for review/publish.
-      await request("circles.drafts.request", { circleId });
+      if (!scope) throw new Error("Select your sources before requesting a draft.");
+      const result = await request<{ queued: boolean; reason?: string }>(
+        "circles.assistant.request",
+        { circleId, scope },
+      );
+      if (result?.queued === false)
+        throw new Error(
+          result.reason === "rate_limited"
+            ? "Request limit reached. Try again in five minutes."
+            : result.reason === "duplicate"
+              ? "This request is already in review."
+              : "Assistant is off.",
+        );
+      await get().loadDrafts(circleId);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -321,10 +400,12 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  publishDraft: async (circleId, draftId, text) => {
+  publishDraft: async (circleId, draftId, text, destination) => {
     if (!text.trim()) return false;
     try {
-      await request("circles.drafts.publish", { draftId, text: text.trim() });
+      if (destination)
+        await request("circles.assistant.share", { draftId, text: text.trim(), destination });
+      else await request("circles.drafts.publish", { draftId, text: text.trim() });
       // A reply draft lands in messages; a slice draft lands on the canvas.
       await Promise.all([
         get().loadDrafts(circleId),
@@ -354,17 +435,35 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
   },
 
   loadCards: async (circleId) => {
+    const client = useGatewayStore.getState().client;
     try {
-      const res = await request<{ cards: CanvasCard[]; removed?: RemovedCanvasCard[] }>(
-        "circles.canvas.list",
-        { circleId },
-      );
+      const res = await request<{
+        cards: CanvasCard[];
+        removed?: RemovedCanvasCard[];
+        history?: CanvasHistoryStatus | null;
+      }>("circles.canvas.list", { circleId });
+      if (client !== useGatewayStore.getState().client) return false;
       set((s) => ({
         cardsByCircle: { ...s.cardsByCircle, [circleId]: res.cards ?? [] },
         removedByCircle: { ...s.removedByCircle, [circleId]: res.removed ?? [] },
+        canvasHistoryByCircle: { ...s.canvasHistoryByCircle, [circleId]: res.history ?? null },
       }));
+      return true;
     } catch (err) {
+      if (client !== useGatewayStore.getState().client) return false;
       set({ notice: String(err), noticeLevel: "error" });
+      return false;
+    }
+  },
+
+  retryCanvasHistory: async (circleId) => {
+    const client = useGatewayStore.getState().client;
+    try {
+      await request("circles.sync", { circleId });
+      if (client !== useGatewayStore.getState().client) return false;
+      return get().loadCards(circleId);
+    } catch {
+      return false;
     }
   },
 
@@ -404,6 +503,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         cardType: removed.cardType,
         title: removed.title,
         text: removed.text,
+        ...(removed.task ? { task: removed.task } : {}),
       });
       await get().loadCards(circleId);
       return true;
@@ -445,7 +545,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         turnBudget: opts?.turnBudget,
       });
       await get().loadSandbox(circleId);
-      await get().refresh(); // a solo circle may have gained the practice bot
+      await get().loadDrafts(circleId);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -508,7 +608,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  putCard: async (circleId, title, text, cardId, cardType) => {
+  putCard: async (circleId, title, text, cardId, cardType, task) => {
     if (!title.trim() && !text.trim()) return false;
     try {
       await request("circles.canvas.put", {
@@ -517,6 +617,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         text,
         cardId,
         cardType,
+        ...(task ? { task } : {}),
       });
       await get().loadCards(circleId);
       return true;
@@ -538,7 +639,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         title: question.trim(),
         text: opts.join("\n"),
       });
-      await get().loadCards(circleId);
+      await Promise.all([get().loadCards(circleId), get().loadSandbox(circleId)]);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -648,11 +749,12 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
       const res = await request<{ enabled: boolean; posture: string }>("circles.agentDrafts.set", {
         enabled,
       });
-      await get().refreshList(); // the posture chip reads the roster's self row
+      await get().refreshList();
+      const current = get().activeCircleId;
+      if (current) await get().loadDrafts(current);
       if (enabled && res.posture === "off") {
         set({
-          notice:
-            "Agent drafts are on, but no draft model is wired on this node — summons stay off until one is configured.",
+          notice: "Configure a model to use private drafts on this node.",
           noticeLevel: "info",
         });
       }
@@ -697,6 +799,34 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
   deleteCircle: async (circleId) => {
     try {
       await request("circles.delete", { circleId });
+      if (typeof localStorage !== "undefined")
+        for (const key of ["muted", "follow", "recipes"])
+          localStorage.removeItem("circles." + key + "." + circleId);
+      set((s) => {
+        const omit = <T>(data: Record<string, T>) =>
+          Object.fromEntries(
+            Object.entries(data).filter(
+              ([key]) => key !== circleId && !key.startsWith(circleId + ":"),
+            ),
+          );
+        return {
+          composerByCircle: omit(s.composerByCircle),
+          assistantByCircle: omit(s.assistantByCircle),
+          draftsByCircle: omit(s.draftsByCircle),
+          outboundByCircle: omit(s.outboundByCircle),
+          messagesByCircle: omit(s.messagesByCircle),
+          annotationsByCircle: omit(s.annotationsByCircle),
+          cardsByCircle: omit(s.cardsByCircle),
+          canvasHistoryByCircle: omit(s.canvasHistoryByCircle),
+          removedByCircle: omit(s.removedByCircle),
+          tabByCircle: omit(s.tabByCircle),
+          studyByCard: omit(s.studyByCard),
+          sandboxByCircle: omit(s.sandboxByCircle),
+          readFrontierByCircle: omit(s.readFrontierByCircle),
+          readSyncByCircle: omit(s.readSyncByCircle),
+          historyExhaustedByCircle: omit(s.historyExhaustedByCircle),
+        };
+      });
       if (get().activeCircleId === circleId) set({ activeCircleId: null });
       await get().refresh();
       return true;
@@ -755,93 +885,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     push(1);
   },
 
-  loadMessages: async (circleId) => {
-    try {
-      const res = await request<{ messages: CircleMessage[]; annotations?: MessageAnnotations }>(
-        "circles.messages",
-        { circleId },
-      );
-      // The server returns the recent window newest-first (DESC LIMIT); the
-      // chat renders chronologically, so store it oldest-first — newest lands
-      // at the bottom of the thread under the auto-scroll. MERGE with what's
-      // already loaded instead of replacing: older pages fetched via
-      // loadOlderMessages must survive the 20s poll. The fresh window wins on
-      // id collisions (tombstones, delivery-status flips).
-      const window = [...(res.messages ?? [])].toReversed();
-      set((s) => {
-        const prevMsgs = s.messagesByCircle[circleId] ?? [];
-        const nextMsgs = mergeMessages(prevMsgs, window);
-        // Annotation reference stability: idle polls return equal content in
-        // fresh objects; keep the old reference so subscribers don't re-render.
-        const nextAnn = res.annotations ?? { reactions: {}, pins: [] };
-        const prevAnn = s.annotationsByCircle[circleId];
-        const annChanged = !prevAnn || JSON.stringify(prevAnn) !== JSON.stringify(nextAnn);
-        if (nextMsgs === prevMsgs && !annChanged && circleId in s.messagesByCircle) return s;
-        return {
-          messagesByCircle: { ...s.messagesByCircle, [circleId]: nextMsgs },
-          annotationsByCircle: {
-            ...s.annotationsByCircle,
-            [circleId]: annChanged ? nextAnn : prevAnn,
-          },
-        };
-      });
-    } catch (err) {
-      // Never leave the timeline on the skeleton forever: an unloaded circle
-      // whose fetch failed degrades to an honest empty state + the notice.
-      set((s) => ({
-        notice: String(err),
-        noticeLevel: "error" as const,
-        messagesByCircle: s.messagesByCircle[circleId]
-          ? s.messagesByCircle
-          : { ...s.messagesByCircle, [circleId]: [] },
-      }));
-    }
-  },
-
-  loadOlderMessages: async (circleId) => {
-    const s = get();
-    if (s.historyExhaustedByCircle[circleId]) return 0;
-    const existing = s.messagesByCircle[circleId] ?? [];
-    const oldest = existing[0];
-    if (!oldest) return 0;
-    const PAGE = HISTORY_PAGE;
-    try {
-      const res = await request<{ messages: CircleMessage[] }>("circles.messages", {
-        circleId,
-        // Keyset cursor: ts + id tiebreak, so a burst sharing the boundary
-        // millisecond is never skipped (review a324d9d #1).
-        before: oldest.createdAt,
-        beforeId: oldest.messageId,
-        limit: PAGE,
-      });
-      const page = [...(res.messages ?? [])].toReversed();
-      let added = 0;
-      set((st) => {
-        const current = st.messagesByCircle[circleId] ?? [];
-        const merged = mergeMessages(current, page);
-        added = merged.length - current.length;
-        return {
-          messagesByCircle: { ...st.messagesByCircle, [circleId]: merged },
-          // A short page means the top of history. An older gateway ignores
-          // `before` and echoes the recent window (all duplicates, added=0) —
-          // treat that as exhausted too, or the button becomes a no-op loop.
-          historyExhaustedByCircle: {
-            ...st.historyExhaustedByCircle,
-            [circleId]:
-              page.length < PAGE || added === 0
-                ? true
-                : (st.historyExhaustedByCircle[circleId] ?? false),
-          },
-        };
-      });
-      return added;
-    } catch (err) {
-      // A transient RPC failure is NOT the top of history — latching
-      // exhausted here would permanently hide the affordance (review #5).
-      set({ notice: String(err), noticeLevel: "error" });
-      return 0;
-    }
-  },
+  ...historyActions(set, get, request),
 
   react: async (circleId, envelopeId, emojis) => {
     try {

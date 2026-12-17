@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPair, pubkeyId, type KeyPair } from "../commerce/envelope.js";
 import type { BitterbotConfig } from "../config/types.bitterbot.js";
 import { handleCircleMethod, resetCircleRateLimits } from "../gateway/a2a/circles.js";
@@ -11,6 +11,7 @@ import { generateBoxKeyPair, sealToBox, type BoxKeyPair } from "./box-crypto.js"
 import { resolveTopicCircle } from "./circle-topic.js";
 import { setDisclosureGrant } from "./disclosure.js";
 import { makeCircleEnvelope } from "./envelope.js";
+import { checkEvidence, saveSource } from "./evidence.js";
 import { createInvite, parseInviteCode } from "./invites.js";
 import { pendingJoinBackoffMs } from "./pending-join.js";
 import { decryptTopicFrame, parseEncryptedTopicFrame } from "./sender-keys.js";
@@ -110,6 +111,315 @@ describe("CirclesService end-to-end (two nodes)", () => {
     });
   });
 
+  it("converges concurrent joins at the 15-person cap and delivers in both directions", async () => {
+    const nodes: Record<string, DatabaseSync> = { ana: anaDb };
+    const fetchImpl = meshFetch(nodes);
+    const host = new CirclesService({
+      db: anaDb,
+      config: makeConfig("Ana", "ana"),
+      keyPair: anaKey,
+      fetchImpl,
+    });
+    const circleId = host.createCircle({ name: "Club" });
+    const others = Array.from({ length: MAX_CIRCLE_MEMBERS - 1 }, (_, i) => {
+      const name = "person" + String.fromCharCode(97 + i);
+      const db = openDb();
+      nodes[name] = db;
+      return new CirclesService({
+        db,
+        fetchImpl,
+        config: makeConfig(name, name),
+        keyPair: generateKeyPair(),
+        boxKeys: generateBoxKeyPair(),
+      });
+    });
+    try {
+      const invites = others.map(() => host.createInviteCode({ circleId }));
+      await Promise.all(others.map((member, i) => member.redeemInviteCode(invites[i]!.code)));
+      await vi.waitFor(
+        () => expect(others[0]!.store.getMembers(circleId)).toHaveLength(MAX_CIRCLE_MEMBERS),
+        { timeout: 5000 },
+      );
+      for (const peer of others)
+        expect(peer.store.getMembers(circleId)).toHaveLength(MAX_CIRCLE_MEMBERS);
+      await Promise.all([
+        others[0]!.sendMessage({ circleId, text: "first" }),
+        others.at(-1)!.sendMessage({ circleId, text: "last" }),
+      ]);
+      for (const peer of [host, ...others]) expect(peer.messages(circleId)).toHaveLength(2);
+    } finally {
+      for (const peer of others) peer.dbHandle.close();
+    }
+  }, 60000);
+
+  it("keeps the selected message across newer topics, scrubs invite codes and honors cancellation", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Project" });
+    const source = await ana.sendMessage({ circleId, text: "Original question " + code });
+    const prompts: string[] = [];
+    const service = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      draftLlm: async (prompt) => {
+        prompts.push(prompt);
+        return "Reviewed";
+      },
+    });
+    const scope = { action: "reply", messageIds: [source.envelopeId] };
+    expect(service.requestAgentReplyDraft({ circleId, scope }).queued).toBe(true);
+    for (let i = 0; i < 11; i++)
+      await ana.sendMessage({ circleId, text: "irrelevant discussion " + i });
+    await service.generateAgentDrafts();
+    expect(prompts[0]).toContain("Original question");
+    expect(prompts[0]).not.toContain("irrelevant discussion");
+    expect(prompts[0]).not.toContain(code);
+    service.requestAgentReplyDraft({ circleId, scope });
+    service.setAssistantMode(circleId, "off");
+    expect(ana.requestAgentReplyDraft({ circleId, scope }).queued).toBe(false);
+    service.setAssistantMode(circleId, "request");
+    await service.generateAgentDrafts();
+    expect(prompts).toHaveLength(1);
+    expect(service.agentDrafts(circleId)).toEqual([]);
+  });
+
+  it("cannot restore a canceled in-flight draft or disclose another circle's selected source", async () => {
+    const circleId = ana.createCircle({ name: "Work" });
+    const other = ana.createCircle({ name: "Elsewhere" });
+    const source = await ana.sendMessage({ circleId: other, text: "separate discussion" });
+    let calls = 0;
+    let canceled: AbortSignal | undefined;
+    const service = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      draftLlm: async (_prompt, signal) => {
+        canceled = signal;
+        calls++;
+        ana.setAssistantMode(circleId, "off");
+        return "withdrawn";
+      },
+    });
+    service.requestAgentReplyDraft({
+      circleId,
+      scope: { action: "reply", messageIds: [source.envelopeId] },
+    });
+    await service.generateAgentDrafts();
+    expect(calls).toBe(0);
+    service.requestAgentReplyDraft({ circleId, scope: { action: "reply", guidance: "Help" } });
+    await service.generateAgentDrafts();
+    expect(calls).toBe(1);
+    expect(canceled?.aborted).toBe(true);
+    expect(service.agentDrafts(circleId)).toEqual([]);
+  });
+
+  it("keeps Unicode and colliding poll options distinct, and counts people independently of participation", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Poll" });
+    await bob.redeemInviteCode("https://join.bitterbot.ai/i#" + code);
+    const cardId = "poll";
+    const labels = [
+      "東京",
+      "大阪",
+      "Option with a very long prefix A",
+      "Option with a very long prefix B",
+      "A",
+      "B",
+    ];
+    await ana.putCanvasCard({
+      circleId,
+      cardId,
+      title: "Choose",
+      cardType: "decision",
+      text: labels.join("\n"),
+    });
+    const poll = () => ana.sandboxState(circleId).sessions[0]!;
+    expect(new Set(poll().options.map((o) => o.label))).toEqual(new Set(labels));
+    const vote = (svc: CirclesService, n: number) =>
+      svc.postSandboxMove({
+        circleId,
+        cardId,
+        kind: "vote",
+        optionId: poll().options[n]!.optionId,
+      });
+    await vote(ana, 0);
+    expect(poll().agreedOptionId).toBeNull();
+    await vote(bob, 0);
+    expect(poll().agreedOptionId).toBe(poll().options[0]!.optionId);
+    await vote(ana, 1);
+    expect(poll().agreedOptionId).toBeNull();
+    expect(Object.values(poll().votes).flat()).toHaveLength(2);
+    await ana.closeSandboxSession({ circleId, cardId, reason: "done" });
+    await expect(vote(bob, 1)).rejects.toThrow(/finished/);
+  });
+
+  it("keeps private matches off the wire and excludes other opinions in independent reviews", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Research" });
+    await bob.redeemInviteCode(code);
+    const cardId = "review";
+    await bob.putCanvasCard({
+      circleId,
+      cardId,
+      title: "Evidence",
+      text: "Source A",
+      cardType: "commission",
+    });
+    await bob.putCanvasSlice({ circleId, cardId, slot: "review", value: "peer opinion", note: "" });
+    const prompts: string[] = [];
+    const svc = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      draftLlm: async (prompt) => {
+        prompts.push(prompt);
+        return "Analysis";
+      },
+    });
+    for (const action of ["research", "compare", "match"]) {
+      svc.requestAgentReplyDraft({ circleId, scope: { action, cardIds: [cardId] } });
+      await svc.generateAgentDrafts();
+    }
+    expect(prompts[0]).toContain("Source A");
+    expect(prompts[0]).not.toContain("peer opinion");
+    expect(prompts[1]).toContain("peer opinion");
+    const match = svc.agentDrafts(circleId).find((d) => d.scope?.action === "match")!;
+    await expect(svc.publishAgentDraft({ draftId: match.draftId })).rejects.toThrow(/Private/);
+    expect(bob.messages(circleId)).toHaveLength(0);
+  });
+
+  it("paginates literal full-history matches across ties, excluding deletions and other circles", async () => {
+    const circleId = ana.createCircle({ name: "Notes" });
+    const other = ana.createCircle({ name: "Away" });
+    await ana.sendMessage({ circleId: other, text: "50% Complete" });
+    for (const text of [
+      "50% Complete",
+      "50% complete again",
+      "501 complete",
+      "50% complete deleted",
+      "latest",
+    ])
+      await ana.sendMessage({ circleId, text });
+    anaDb.prepare("UPDATE circle_messages SET created_at=42 WHERE circle_id=?").run(circleId);
+    anaDb.prepare("UPDATE circle_messages SET deleted_at=43 WHERE content LIKE '%deleted'").run();
+    const first = ana.messages(circleId, 1, undefined, undefined, "50% complete")[0]!;
+    const next = ana.messages(circleId, 10, first.createdAt, first.messageId, "50% complete");
+    expect([first, ...next].map((m) => m.content).toSorted()).toEqual([
+      "50% Complete",
+      "50% complete again",
+    ]);
+  });
+  it("carries task assignments, due dates, reminders and completion across two signed ledgers", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Work" });
+    await bob.redeemInviteCode(code);
+    const args = {
+      circleId,
+      cardId: "one",
+      cardType: "task",
+      title: "Plan",
+      text: "Gather inputs",
+    };
+    const task = { owner: pubkeyId(bobKey), due: "2028-02-29", done: false, remind: true };
+    await expect(
+      ana.putCanvasCard({ ...args, task: { ...task, due: "2027-02-29" } }),
+    ).rejects.toThrow(/date/);
+    await expect(
+      ana.putCanvasCard({ ...args, task: { ...task, owner: pubkeyId(generateKeyPair()) } }),
+    ).rejects.toThrow(/member/);
+    await ana.putCanvasCard({ ...args, task });
+    expect(bob.canvasCards(circleId)[0]?.task).toEqual(task);
+    await bob.putCanvasCard({ ...args, task: { ...task, done: true } });
+    expect(ana.canvasCards(circleId)[0]?.task?.done).toBe(true);
+    expect(ana.messages(circleId)).toHaveLength(0);
+  });
+  it("claims a private draft once across procedure, canvas and chat destinations", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Work" });
+    await bob.redeemInviteCode(code);
+    const svc = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      fetchImpl: meshFetch({ ana: anaDb, bob: bobDb }),
+      draftLlm: async () => "Do these steps",
+    });
+    svc.requestAgentReplyDraft({ circleId, scope: { action: "brief", guidance: "Draft steps" } });
+    await svc.generateAgentDrafts();
+    const draftId = svc.agentDrafts(circleId)[0]!.draftId;
+    const attempts = await Promise.allSettled([
+      svc.publishAgentDraft({ draftId, destination: "procedure", text: "Edited steps" }),
+      svc.publishAgentDraft({ draftId, destination: "canvas" }),
+      svc.publishAgentDraft({ draftId }),
+    ]);
+    expect(attempts.map((x) => x.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+    expect(bob.canvasCards(circleId)).toMatchObject([
+      { cardType: "procedure", text: "Edited steps" },
+    ]);
+    expect(bob.messages(circleId)).toHaveLength(0);
+  });
+  it("runs an opted-in weekly routine once, skips empty rooms and suppresses repeat automatic suggestions", async () => {
+    const circleId = ana.createCircle({ name: "Project" });
+    const calls: string[] = [];
+    const svc = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      draftLlm: async (prompt) => {
+        calls.push(prompt);
+        return "Send the agenda.";
+      },
+    });
+    const due = () => anaDb.prepare("UPDATE circle_routines SET next_at=?").run(Date.now() - 1);
+    expect(svc.assistantState(circleId).routine).toBeNull();
+    svc.scheduleRoutine(circleId, {
+      action: "tasks",
+      nextAt: Date.now() + 60000,
+      guidance: "Agenda",
+    });
+    due();
+    await svc.generateAgentDrafts();
+    expect(calls).toHaveLength(0);
+    await ana.sendMessage({ circleId, text: "Check with the team" });
+    due();
+    await Promise.all([svc.generateAgentDrafts(), svc.generateAgentDrafts()]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("Check with the team");
+    expect(svc.agentDrafts(circleId)[0]?.scope?.weekly).toBe(true);
+    svc.rateDraft(circleId, svc.agentDrafts(circleId)[0]!.draftId, "irrelevant");
+    due();
+    await svc.generateAgentDrafts();
+    expect(calls).toHaveLength(2);
+    expect(svc.agentDrafts(circleId)).toHaveLength(1);
+    expect(svc.messages(circleId)).toHaveLength(1);
+    svc.setAssistantMode(circleId, "off");
+    svc.setAssistantMode(circleId, "request");
+    expect(svc.assistantState(circleId).routine).toBeNull();
+    expect(svc.agentDrafts(circleId)).toHaveLength(0);
+  });
+  it("binds public quotes to checked same-circle pages and rejects invented or expired evidence", async () => {
+    const circleId = ana.createCircle({ name: "Sources" });
+    const { sourceId } = saveSource(
+      anaDb,
+      circleId,
+      "https://example.org/page",
+      "A report on transportation. The route was closed for three days.",
+    );
+    const scope = { action: "compare" as const, sourceIds: [sourceId] };
+    const text = '"The route was closed for three days." [W1]';
+    expect(() =>
+      checkEvidence(anaDb, circleId, scope, '"The route was closed indefinitely." [W1]'),
+    ).toThrow();
+    expect(() => checkEvidence(anaDb, circleId, scope, text + " [M7]")).toThrow();
+    expect(() => checkEvidence(anaDb, "elsewhere", scope, text)).toThrow();
+    const svc = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      draftLlm: async () => text,
+    });
+    svc.requestAgentReplyDraft({ circleId, scope });
+    await svc.generateAgentDrafts();
+    expect(svc.agentDrafts(circleId)[0]?.content).toContain("[W1] https://example.org/page");
+    anaDb.exec("UPDATE circle_sources SET expires_at=0");
+    expect(() => checkEvidence(anaDb, circleId, scope, text)).toThrow(/expired/);
+  });
+
   it("connects two nodes: invite -> join -> mirrored rosters on both sides", async () => {
     const invite = ana.createInviteCode({ name: "Ana & Bob" });
     const joined = await bob.redeemInviteCode(invite.code);
@@ -189,6 +499,12 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(anaReply?.replyTo).toBe(sent.envelopeId);
     // …and Ana holds the parent under that envelope id, so it resolves locally.
     expect(ana.messages(circleId).some((m) => m.envelopeId === sent.envelopeId)).toBe(true);
+    await ana.sendMessage({ circleId, text: "Unrelated" });
+    expect(
+      ana
+        .messages(circleId, 100, undefined, undefined, undefined, sent.envelopeId)
+        .map((m) => m.envelopeId),
+    ).toHaveLength(2);
   });
 
   it("pages history with `before` and exposes read markers (Phase A timeline)", async () => {
@@ -410,7 +726,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(after.find((s) => s.authorPubkey === pubkeyId(bobKey))?.value).toBe("Mnemonic v2");
   });
 
-  it("Phase B: @agent summon drafts locally on a quarantined path; only consent publishes", async () => {
+  it("only an explicit private action drafts a scoped reply and only approval publishes", async () => {
     const invite = ana.createInviteCode({ name: "Ana & Bob" });
     await bob.redeemInviteCode(invite.code);
     const circleId = invite.circleId;
@@ -433,14 +749,20 @@ describe("CirclesService end-to-end (two nodes)", () => {
     const summon = await bob.sendMessage({ circleId, text: "@agent could you do Thursday?" });
     const bobMessagesBefore = bob.messages(circleId).length;
 
-    // Ana's node queued a draft at receipt; the sweep generates it.
+    expect((await anaDrafting.generateAgentDrafts()).generated).toBe(0);
+    expect(
+      anaDrafting.requestAgentReplyDraft({
+        circleId,
+        scope: { action: "reply", messageIds: [summon.envelopeId] },
+      }).queued,
+    ).toBe(true);
     const swept = await anaDrafting.generateAgentDrafts();
     expect(swept.generated).toBe(1);
 
     // The quarantined prompt: instruction frame ours, ALL circle text wrapped
     // as untrusted, and no reply has left Ana's node autonomously.
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain("UNTRUSTED DATA");
+    expect(prompts[0]).toContain("untrusted data");
     expect(prompts[0]).toContain("<<<EXTERNAL_UNTRUSTED_CONTENT>>>");
     expect(prompts[0]).toContain("Thursday");
     expect(bob.messages(circleId)).toHaveLength(bobMessagesBefore); // quiet: no autonomous outbound
@@ -449,7 +771,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
     const drafts = anaDrafting.agentDrafts(circleId);
     expect(drafts).toHaveLength(1);
     expect(drafts[0]?.content).toBe("Thursday at 6 works for my human.");
-    expect(drafts[0]?.summonAuthorPubkey).toBe(pubkeyId(bobKey));
+    expect(drafts[0]?.summonAuthorPubkey).toBe(pubkeyId(anaKey));
 
     // The consent tap: Ana's human edits, then publishes. Bob receives the
     // EDITED text, threaded to his summoning message.
@@ -473,6 +795,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
 
     // Discard is the other consent path: nothing leaves, the draft is gone.
     await bob.sendMessage({ circleId, text: "@agent one more thing?" });
+    anaDrafting.requestAgentReplyDraft({ circleId });
     await anaDrafting.generateAgentDrafts();
     const second = anaDrafting.agentDrafts(circleId)[0];
     const bobCount = bob.messages(circleId).length;
@@ -481,7 +804,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(bob.messages(circleId)).toHaveLength(bobCount);
   });
 
-  it("Phase B: self-summon queues; published agent output can never re-summon", async () => {
+  it("typed mentions and published output cannot trigger generation", async () => {
     const invite = ana.createInviteCode({ name: "Ana & Bob" });
     await bob.redeemInviteCode(invite.code);
     const circleId = invite.circleId;
@@ -493,8 +816,9 @@ describe("CirclesService end-to-end (two nodes)", () => {
       draftLlm: async () => "ok — here's a summary. ping @agent again if needed",
     });
 
-    // Our own human summoning in their own message queues locally too.
     await anaDrafting.sendMessage({ circleId, text: "@agent summarize where we are" });
+    expect((await anaDrafting.generateAgentDrafts()).generated).toBe(0);
+    anaDrafting.requestAgentReplyDraft({ circleId });
     expect((await anaDrafting.generateAgentDrafts()).generated).toBe(1);
 
     // The generated draft itself contains "@agent". Publishing it must NOT
@@ -517,6 +841,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
       draftLlm: async () => "Thursday works.",
     });
     await bob.sendMessage({ circleId, text: "@agent thoughts?" });
+    anaDrafting.requestAgentReplyDraft({ circleId });
     await anaDrafting.generateAgentDrafts();
     const draftId = anaDrafting.agentDrafts(circleId)[0]?.draftId ?? "";
 
@@ -731,16 +1056,13 @@ describe("CirclesService end-to-end (two nodes)", () => {
     });
     // Self-summon doesn't queue…
     await anaOff.sendMessage({ circleId, text: "@agent are you there?" });
-    // …and generation is a no-op even for rows queued at receipt (Bob's
-    // summon still queues — the inbound guard is config-blind — but the
-    // sweep refuses to spend tokens and the rows expire).
     await bob.sendMessage({ circleId, text: "@agent hello?" });
     expect((await anaOff.generateAgentDrafts()).generated).toBe(0);
     expect(anaOff.agentDrafts(circleId)).toHaveLength(0);
     const queued = anaDb
       .prepare(`SELECT COUNT(*) AS n FROM circle_agent_drafts WHERE status = 'queued'`)
       .get() as { n: number };
-    expect(queued.n).toBe(1); // Bob's, awaiting expiry — never generated
+    expect(queued.n).toBe(0);
   });
 
   it("§5.5: a member removes another node-locally, whose writes are then refused", async () => {
@@ -1207,6 +1529,15 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(report.delivered.toSorted()).toEqual([pubkeyId(bobKey), pubkeyId(carolKey)].toSorted());
     expect(bob.messages(circleId).some((m) => m.content.includes("kickoff"))).toBe(true);
     expect(carol.messages(circleId).some((m) => m.content.includes("kickoff"))).toBe(true);
+    await ana.heartbeat();
+    expect(bob.store.getMembers(circleId)).toHaveLength(3);
+    expect((await bob.sendMessage({ circleId, text: "all three" })).delivered).toHaveLength(2);
+    expect(carol.messages(circleId).some((m) => m.content.includes("all three"))).toBe(true);
+    expect((await carol.sendMessage({ circleId, text: "back" })).delivered).toHaveLength(2);
+    bob.store.removeMember(circleId, carol.pubkey);
+    anaDb.prepare("DELETE FROM circle_deliveries WHERE state='roster'").run();
+    await ana.heartbeat();
+    expect(bob.store.getMember(circleId, carol.pubkey)?.status).toBe("left");
   });
 
   it("delivers through the mailbox when the peer is offline (store-and-forward §3.2)", async () => {
@@ -1240,7 +1571,9 @@ describe("CirclesService end-to-end (two nodes)", () => {
     // Bob's laptop closes. Ana's send falls back to the relay mailbox.
     offline.add("bob");
     const report = await ana.sendMessage({ circleId, text: "logged the pizza, $42 split 2" });
-    expect(report.delivered).toEqual([pubkeyId(bobKey)]);
+    expect(report.delivered).toEqual([]);
+    expect(report.queued).toEqual([pubkeyId(bobKey)]);
+    expect(ana.messages(circleId)[0]?.deliveryStatus).toBe("queued");
     expect(report.failed).toEqual([]);
 
     // Nothing reached Bob's node yet.
@@ -1260,6 +1593,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
     const inbox = bob.messages(circleId).filter((m) => m.direction === "in");
     expect(inbox).toHaveLength(1);
     expect(inbox[0]?.content).toContain("pizza");
+    expect(ana.messages(circleId)[0]?.deliveryStatus).toBe("delivered");
     expect(inbox[0]?.content.toLowerCase()).toContain("untrusted");
     expect(relayDb.prepare(`SELECT COUNT(*) AS n FROM mailbox_blobs`).get()).toEqual({ n: 0 });
 
@@ -1302,6 +1636,45 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(ana.messages(circleId).find((m) => m.direction === "out")?.deliveryStatus).toBe(
       "failed",
     );
+    offline.delete("bob");
+    const restarted = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      fetchImpl,
+      config: makeConfig("Ana", "ana"),
+    });
+    await restarted.retryDelivery(circleId, report.envelopeId);
+    expect(bob.messages(circleId)).toHaveLength(1);
+    expect(restarted.messages(circleId)[0]?.deliveryStatus).toBe("delivered");
+    await expect(restarted.retryDelivery(circleId, report.envelopeId)).rejects.toThrow(
+      /Nothing to retry/,
+    );
+  });
+
+  it("recovers a missing acknowledgement without duplicating the message", async () => {
+    const fetch = meshFetch({ ana: anaDb, bob: bobDb });
+    let loseResponse = true;
+    const sender = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      fetchImpl: async (url, init) => {
+        const response = await fetch(url, init);
+        if (loseResponse && init?.body?.includes("circle/message")) {
+          loseResponse = false;
+          throw new Error("connection closed after delivery");
+        }
+        return response;
+      },
+    });
+    const { circleId, code } = sender.createInviteCode({ name: "Test" });
+    await bob.redeemInviteCode(code);
+    const report = await sender.sendMessage({ circleId, text: "Once" });
+    expect(report.failed).toHaveLength(1);
+    expect(bob.messages(circleId)).toHaveLength(1);
+    await sender.retryDelivery(circleId, report.envelopeId);
+    expect(bob.messages(circleId)).toHaveLength(1);
+    expect(sender.messages(circleId)[0]?.deliveryStatus).toBe("delivered");
   });
 
   it("also publishes sends to the circle topic and subscribes active circles (mesh transport)", async () => {
@@ -1488,7 +1861,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect((await bob.syncEvents(circleId)).applied).toBe(0);
   });
 
-  it("answers ungranted asks with the default posture; granted asks wait for the human", async () => {
+  it("formal questions wait for the human even without a grant", async () => {
     const invite = ana.createInviteCode({ name: "Ana & Bob" });
     await bob.redeemInviteCode(invite.code);
     const circleId = invite.circleId;
@@ -1502,15 +1875,14 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(ask.delivered).toEqual([pubkeyId(bobKey)]);
 
     const first = await bob.answerPendingAsks();
-    expect(first).toEqual({ declined: 1, awaitingHuman: 0 });
-    // Ana received the polite refusal, threaded to her ask.
-    const anaInbox = ana.messages(circleId).filter((m) => m.direction === "in");
-    expect(anaInbox).toHaveLength(1);
-    expect(anaInbox[0]?.kind).toBe("answer");
-    expect(anaInbox[0]?.threadId).toBe(ask.threadId);
-    expect(anaInbox[0]?.content).toContain("I'll reply if they've allowed this topic");
-
-    // The sweep is idempotent: the refusal answered the thread.
+    expect(first).toEqual({ declined: 0, awaitingHuman: 1 });
+    expect(ana.messages(circleId).filter((m) => m.direction === "in")).toHaveLength(0);
+    await bob.sendMessage({
+      circleId,
+      kind: "answer",
+      text: "I will check",
+      threadId: ask.threadId,
+    });
     expect(await bob.answerPendingAsks()).toEqual({ declined: 0, awaitingHuman: 0 });
 
     // Bob's human grants the category; Ana asks again -> waits for the human,
@@ -1595,6 +1967,7 @@ describe("CirclesService mailbox-mediated join (§4)", () => {
     const pending = await bob.redeemInviteCode(invite.code);
     expect(pending.status).toBe("pending");
     expect(pending.members).toBe(0);
+    expect(bob.hasActiveCircles()).toBe(true);
     expect(bob.listCircles().some((c) => c.circleId === circleId)).toBe(false);
 
     // The relay holds ONE sealed join request addressed to Ana (ciphertext only).

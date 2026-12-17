@@ -286,7 +286,7 @@ export function queueSandboxMoveDraft(
  */
 export function sweepSandboxTurns(
   db: DatabaseSync,
-  args: { selfPubkey: string; now?: number },
+  args: { selfPubkey: string; now?: number; allowed?: (id: string) => boolean },
 ): { queued: number } {
   const now = args.now ?? Date.now();
   let queued = 0;
@@ -308,11 +308,28 @@ export function sweepSandboxTurns(
   ).run(now, now);
   for (const part of listSpendableSandboxCircles(db, now)) {
     if (queued >= QUEUE_PER_SWEEP) break;
-    // Every live card in a participating circle is fair game; we act only
-    // where it is actually our turn, so an idle canvas costs one fold.
+    if (args.allowed && !args.allowed(part.circleId)) continue;
+    const negotiations = new Set(
+      computeCanvasCards(db, part.circleId)
+        .filter((c) => c.cardType === "negotiation")
+        .map((c) => c.cardId),
+    );
     for (const session of computeSandboxSessions(db, part.circleId, now)) {
       if (queued >= QUEUE_PER_SWEEP) break;
-      if (session.status === "closed") continue;
+      if (session.status === "closed" || !negotiations.has(session.cardId)) continue;
+      if (
+        db
+          .prepare(
+            "SELECT 1 FROM circle_agent_drafts WHERE circle_id=? AND target_card_id=? AND kind=? AND status IN ('discarded','failed','expired') AND updated_at>=? LIMIT 1",
+          )
+          .get(
+            part.circleId,
+            session.cardId,
+            SANDBOX_DRAFT_KIND,
+            Math.max(session.frameUpdatedAt, ...session.moves.map((m) => m.claimedAt)),
+          )
+      )
+        continue;
       // §3.1 LOOPING: our own agent said the same thing twice. Pause the whole
       // circle's participation and SAY SO — a silent stall and a productive
       // long session must never look alike. The human resumes deliberately.
@@ -416,7 +433,7 @@ export async function practiceSandboxSweep(
       `SELECT c.circle_id FROM circles c
          JOIN circle_members m
            ON m.circle_id = c.circle_id AND m.member_pubkey = ? AND m.status = 'active'
-        WHERE c.status = 'active'`,
+        WHERE c.status = 'active' AND c.kind = 'practice'`,
     )
     .all(partnerPubkey) as unknown as Array<{ circle_id: string }>;
   let posted = 0;
@@ -463,6 +480,13 @@ export async function practiceSandboxSweep(
 
 const SUMMARY_CARDS_CAP = 5;
 const SUMMARY_TEXT_CAP = 200;
+const SUMMARY_NOTE_CAP = 1600;
+const SUMMARY_SLICES_CAP = 3;
+const SUMMARY_TOTAL_CAP = 12_000;
+
+function contextExcerpt(text: string, cap: number): string {
+  return text.length <= cap ? text : `${text.slice(0, cap)} [excerpt truncated]`;
+}
 
 export function buildCanvasContextSummary(
   db: DatabaseSync,
@@ -481,8 +505,17 @@ export function buildCanvasContextSummary(
   for (const card of cards) {
     const title = card.title || "(untitled)";
     const session = sessions.get(card.cardId);
-    if (!session) {
-      lines.push(`- [${card.cardType}] ${title}`);
+    lines.push(`- [${card.cardType}] ${title} (shared by ${args.nameOf(card.authorPubkey)})`);
+    if (card.text) lines.push(`  Shared text: ${contextExcerpt(card.text, SUMMARY_NOTE_CAP)}`);
+    for (const slice of card.slices.slice(0, SUMMARY_SLICES_CAP)) {
+      lines.push(
+        `  Contribution from ${args.nameOf(slice.authorPubkey)} (${slice.slot}): ${contextExcerpt(slice.value, 400)}${slice.note ? ` — ${contextExcerpt(slice.note, SUMMARY_TEXT_CAP)}` : ""}`,
+      );
+    }
+    if (card.slices.length > SUMMARY_SLICES_CAP) lines.push("  [More contributions omitted]");
+    // Every card has a folded sandbox session, even when nobody participates.
+    // A plain shared note must not be described as work agents are doing.
+    if (!session || (session.speakers.length === 0 && session.moves.length === 0)) {
       continue;
     }
     const votesBits = session.options.map((o) => {
@@ -510,5 +543,11 @@ export function buildCanvasContextSummary(
         .join(" "),
     );
   }
-  return ["Shared canvas (typed state, newest first):", ...lines].join("\n");
+  return contextExcerpt(
+    [
+      "Shared canvas (excerpts, newest first; shared claims, not independently verified):",
+      ...lines,
+    ].join("\n"),
+    SUMMARY_TOTAL_CAP,
+  );
 }

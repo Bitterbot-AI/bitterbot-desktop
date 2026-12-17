@@ -87,27 +87,16 @@ export type CirclesConfig = {
     enabled?: boolean;
   };
   /**
-   * PLAN-36 Phase B: the summon-only agent in the room. An @agent mention in a
-   * circle message queues a node-LOCAL draft generated on a quarantined
-   * tool-less path; the draft is visible only to this node's human and reaches
-   * the circle only via their explicit publish. Default: enabled when circles
-   * are enabled; `false` opts out (summons are then ignored).
+   * Allow tool-free private drafts on explicit request. Message text never
+   * requests a draft. A per-circle opt-in also permits private negotiation
+   * proposals on enrolled cards. Disable here to stop both paths globally.
    */
   agentDrafts?: {
     enabled?: boolean;
   };
   /**
-   * PLAN-38 P1: the canvas sandbox's AGENT GENERATION (turn sweep + practice
-   * partner moves). Default: TRUE — the sandbox is a core circles surface
-   * (R19 amended 2026-07-28); `false` opts out and stops all agent spend on
-   * this node.
-   *
-   * Default-on is safe because this switch was never the gate that mattered:
-   * generation only ever runs inside an enrollment the human created, on a
-   * card they framed, within turn/token budgets only they can refill, and
-   * every generated move waits for their tap before it reaches the wire. A
-   * node with no enrollments does no work at all. Auto-append (P2) is a
-   * separate opt-in that remains default-off.
+   * Allow private negotiation proposals for enrolled participants who have
+   * enabled proactive assistance. Per-circle budgets and approval still apply.
    */
   sandbox?: {
     enabled?: boolean;

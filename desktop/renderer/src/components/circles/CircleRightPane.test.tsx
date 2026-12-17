@@ -32,37 +32,36 @@ function pane() {
 afterEach(() => localStorage.clear());
 
 describe("CircleRightPane width", () => {
-  it("defaults to 570px (90% wider than the original 300)", () => {
+  it("defaults to 410px", () => {
     render(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" />);
-    expect(pane().style.width).toBe("570px");
+    expect(pane().style.getPropertyValue("--circle-pane-width")).toBe("410px");
   });
 
   it("restores a persisted width within bounds", () => {
     localStorage.setItem("circles.rightPaneWidth", "480");
     render(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" />);
-    expect(pane().style.width).toBe("480px");
+    expect(pane().style.getPropertyValue("--circle-pane-width")).toBe("480px");
   });
 
   it("ignores an out-of-bounds persisted width and uses the default", () => {
     localStorage.setItem("circles.rightPaneWidth", "99999");
     render(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" />);
-    expect(pane().style.width).toBe("570px");
+    expect(pane().style.getPropertyValue("--circle-pane-width")).toBe("410px");
   });
 
-  it("shows members AND the canvas stacked (no tabs hide the canvas)", () => {
-    render(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" />);
-    // Roster and canvas are simultaneously present — the canvas never hides
-    // behind a tab (2026-07-25 direction).
+  it("separates the member roster from the default canvas", () => {
+    const { rerender } = render(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" />);
     expect(screen.getByText(/shared canvas/i)).toBeTruthy();
+    rerender(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" membersOnly />);
     expect(screen.getByText(/invite someone to this circle/i)).toBeTruthy();
   });
 
   it("double-clicking the handle resets to the default and persists it", async () => {
     localStorage.setItem("circles.rightPaneWidth", "480");
     render(<CircleRightPane circle={CIRCLE} selfPubkey="ed25519:self" />);
-    expect(pane().style.width).toBe("480px");
+    expect(pane().style.getPropertyValue("--circle-pane-width")).toBe("480px");
     await userEvent.dblClick(screen.getByRole("separator", { name: /resize/i }));
-    expect(pane().style.width).toBe("570px");
-    expect(localStorage.getItem("circles.rightPaneWidth")).toBe("570");
+    expect(pane().style.getPropertyValue("--circle-pane-width")).toBe("410px");
+    expect(localStorage.getItem("circles.rightPaneWidth")).toBe("410");
   });
 });

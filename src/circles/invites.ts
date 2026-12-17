@@ -77,7 +77,7 @@ export type CreateInviteArgs = {
   /**
    * The inviter's direct a2a URL (fast path). Optional as of §4: a node with no
    * reachable URL can still invite by advertising its mailbox rendezvous below.
-   * At least one of {inviterA2aUrl, (inviterMailboxUrl + inviterBoxPubkey)} must
+   * At least one of {inviterA2aUrl, inviterPeerId, (inviterMailboxUrl + inviterBoxPubkey)} must
    * be present or the invitee would have no way to reach back.
    */
   inviterA2aUrl?: string;
@@ -203,7 +203,12 @@ export function parseInviteCode(
   code: string,
   now: number = Date.now(),
 ): { ok: true; invite: ParsedInvite } | { ok: false; error: string } {
-  const parts = code.trim().split(".");
+  const value = code.trim();
+  const parts = (
+    value.startsWith(GUEST_JOIN_URL + "#") || value.startsWith("bitterbot://join#")
+      ? value.slice(value.indexOf("#") + 1)
+      : value
+  ).split(".");
   if (parts.length !== 2 || parts[0] !== INVITE_CODE_PREFIX) {
     return { ok: false, error: "not a circle invite code" };
   }
@@ -248,10 +253,10 @@ export function parseInviteCode(
     typeof body.inviter_box_pubkey === "string" && body.inviter_box_pubkey.length <= 64
       ? body.inviter_box_pubkey
       : "";
-  // The invitee must have SOME way to reach back: a direct URL, or a mailbox
+  // The invitee must have SOME way to reach back: a direct URL, a P2P identity, or a mailbox
   // rendezvous (URL + the inviter's box key to seal the request to).
   const hasMailboxRendezvous = inviterMailboxUrl !== "" && inviterBoxPubkey !== "";
-  if (!inviteId || (inviterA2aUrl === "" && !hasMailboxRendezvous)) {
+  if (!inviteId || (inviterA2aUrl === "" && inviterPeerId === "" && !hasMailboxRendezvous)) {
     return { ok: false, error: "malformed invite body" };
   }
   const scopes = Array.isArray(body.scopes)
