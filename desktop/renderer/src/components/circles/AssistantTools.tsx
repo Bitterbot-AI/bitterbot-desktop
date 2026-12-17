@@ -25,12 +25,10 @@ export function WeeklyRoutine({
     setBusy(true);
     setError("");
     try {
-      await useGatewayStore
-        .getState()
-        .request("circles.assistant.routine", {
-          circleId,
-          routine: routine ? null : { action, guidance, nextAt: new Date(date).getTime() },
-        });
+      await useGatewayStore.getState().request("circles.assistant.routine", {
+        circleId,
+        routine: routine ? null : { action, guidance, nextAt: new Date(date).getTime() },
+      });
       await useCirclesStore.getState().loadDrafts(circleId);
       setGuidance("");
     } catch {
