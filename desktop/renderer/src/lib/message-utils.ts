@@ -89,14 +89,14 @@ export function extractToolCalls(msg: unknown): ToolCallItem[] {
       (block: unknown) =>
         typeof block === "object" &&
         block !== null &&
-        (block as Record<string, unknown>).type === "tool_use",
+        ["tool_use", "toolCall"].includes(String((block as Record<string, unknown>).type)),
     )
     .map((block: unknown) => {
       const b = block as Record<string, unknown>;
       return {
         id: (b.id as string) ?? "",
         name: (b.name as string) ?? "unknown",
-        args: b.input ?? {},
+        args: b.input ?? b.arguments ?? {},
       };
     });
 }
@@ -134,7 +134,7 @@ function extractRole(msg: unknown): "user" | "assistant" | "system" | "tool" {
   const role = obj.role;
   if (role === "user") return "user";
   if (role === "system") return "system";
-  if (role === "tool") return "tool";
+  if (role === "tool" || role === "toolResult") return "tool";
   return "assistant";
 }
 
@@ -233,13 +233,15 @@ export function normalizeMessage(raw: unknown, id?: string): ChatMessage {
 
   // Attach tool calls for assistant messages
   if (role === "assistant") {
+    if (typeof obj.model === "string") msg.model = obj.model;
     const tcs = extractToolCalls(raw);
     if (tcs.length > 0) {
       msg.toolCalls = tcs;
     }
     const usage = extractUsage(raw);
     if (usage) {
-      msg.usage = usage;
+      const cost = (obj.usage as { cost?: { total?: number } })?.cost?.total;
+      msg.usage = typeof cost === "number" && Number.isFinite(cost) ? { ...usage, cost } : usage;
     }
     if (typeof obj.stop_reason === "string") {
       msg.stopReason = obj.stop_reason;
@@ -247,8 +249,9 @@ export function normalizeMessage(raw: unknown, id?: string): ChatMessage {
   }
 
   // Attach tool_call_id for tool-role messages
-  if (role === "tool" && typeof obj.tool_call_id === "string") {
-    msg.toolCallId = obj.tool_call_id;
+  const callId = obj.tool_call_id ?? obj.toolCallId;
+  if (role === "tool" && typeof callId === "string") {
+    msg.toolCallId = callId;
   }
 
   return msg;
@@ -259,17 +262,30 @@ export function normalizeMessage(raw: unknown, id?: string): ChatMessage {
  * Filters out tool-role messages (they render in the panel) and empty messages.
  */
 export function normalizeMessages(rawMessages: unknown[]): ChatMessage[] {
-  return rawMessages
-    .map((raw, i) => normalizeMessage(raw, `hist-${i}`))
-    .filter((msg) => {
-      // Filter out tool-role messages — they show in the panel, not in chat
-      if (msg.role === "tool") return false;
-      return (
-        msg.content.length > 0 ||
-        (msg.images && msg.images.length > 0) ||
-        (msg.toolCalls && msg.toolCalls.length > 0)
-      );
-    });
+  const pending = new Map<string, ToolCallItem>();
+  const messages = rawMessages.map((raw, i) => {
+    const msg = normalizeMessage(raw, `hist-${i}`);
+    if (msg.role === "user") pending.clear();
+    for (const call of msg.toolCalls ?? []) if (call.id) pending.set(call.id, call);
+    if (msg.role === "tool" && msg.toolCallId) {
+      const call = pending.get(msg.toolCallId);
+      if (call && msg.content) {
+        call.result = msg.content;
+        call.isSuccess = (raw as { isError?: boolean }).isError !== true;
+        pending.delete(msg.toolCallId);
+      }
+    }
+    return msg;
+  });
+  return messages.filter((msg) => {
+    // Filter out tool-role messages — they show in the panel, not in chat
+    if (msg.role === "tool") return false;
+    return (
+      msg.content.length > 0 ||
+      (msg.images && msg.images.length > 0) ||
+      (msg.toolCalls && msg.toolCalls.length > 0)
+    );
+  });
 }
 
 /**

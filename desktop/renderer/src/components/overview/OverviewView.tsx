@@ -2,8 +2,13 @@ import { useCallback, useEffect } from "react";
 import { formatUptime, formatRelativeTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
-import { useOverviewStore } from "../../stores/overview-store";
+import {
+  useOverviewStore,
+  type HealthSnapshot,
+  type StatusSummary,
+} from "../../stores/overview-store";
 import { useUIStore } from "../../stores/ui-store";
+import { LoadError } from "../ui/load-error";
 import { GatewayControls } from "./GatewayControls";
 import { GetStartedCard } from "./GetStartedCard";
 import { resolveOverviewStats } from "./overview-stats";
@@ -27,13 +32,13 @@ function StatCard({
     <div
       className={cn(
         "rounded-xl border p-4",
-        "bg-card/60 backdrop-blur-sm",
-        accent ? "border-brand/30 shadow-[0_0_15px_rgba(168,85,247,0.1)]" : "border-border/20",
+        "bg-card/60",
+        accent ? "border-brand/30" : "border-border/20",
       )}
     >
       <p className="text-xs text-muted-foreground mb-1">{label}</p>
       <p className="text-xl font-semibold text-foreground">{value}</p>
-      {sub && <p className="text-xs text-muted-foreground/60 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-ink-secondary mt-1">{sub}</p>}
     </div>
   );
 }
@@ -84,6 +89,7 @@ export function OverviewView() {
   const hello = useGatewayStore((s) => s.hello);
   const health = useOverviewStore((s) => s.health);
   const statusData = useOverviewStore((s) => s.status);
+  const loadError = useOverviewStore((s) => s.error);
   const loading = useOverviewStore((s) => s.loading);
   const setHealth = useOverviewStore((s) => s.setHealth);
   const setStatus = useOverviewStore((s) => s.setStatus);
@@ -94,9 +100,12 @@ export function OverviewView() {
     if (status !== "connected") return;
     setLoading(true);
     try {
-      const [h, s] = await Promise.all([request("health", {}), request("status", {})]);
-      setHealth(h as any);
-      setStatus(s as any);
+      const [h, s] = await Promise.all([
+        request<HealthSnapshot>("health", {}),
+        request<StatusSummary>("status", {}),
+      ]);
+      setHealth(h);
+      setStatus(s);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load");
@@ -114,11 +123,11 @@ export function OverviewView() {
   const configuredChannels = summarizeChannels(channels).filter((c) => c.configured);
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-6">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Overview</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Overview</h1>
           <p className="text-sm text-muted-foreground mt-1">Gateway dashboard</p>
         </div>
         <button
@@ -135,25 +144,32 @@ export function OverviewView() {
         </button>
       </div>
 
+      {loadError && (
+        <LoadError subject="gateway status" detail={loadError} retry={refresh} busy={loading} />
+      )}
+      {/* Doctor-fed repairs (renders only when something needs attention) */}
+      <RepairsCard />
+
+      {/* First-run checklist (self-dismisses when complete) */}
+      {!loadError && <GetStartedCard channelsConfigured={configuredChannels.length > 0} />}
+
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Version" value={stats.version} accent />
+        <StatCard label="Version" value={stats.version} />
         <StatCard
           label="Uptime"
           value={stats.uptimeSeconds === null ? "—" : formatUptime(stats.uptimeSeconds)}
         />
         <StatCard label="Platform" value={stats.platform} sub={stats.platformSub} />
-        <StatCard label="Channels" value={String(configuredChannels.length)} sub="configured" />
+        <StatCard
+          label="Channels"
+          value={loadError ? "—" : String(configuredChannels.length)}
+          sub="configured"
+        />
       </div>
 
       {/* PLAN-50: today's spend, the current 5-hour block, cache state; links to Usage */}
       <SpendCard />
-
-      {/* Doctor-fed repairs (renders only when something needs attention) */}
-      <RepairsCard />
-
-      {/* First-run checklist (self-dismisses when complete) */}
-      <GetStartedCard channelsConfigured={configuredChannels.length > 0} />
 
       {/* One-time offer: GENOME.md Temperament for agents created before it */}
       <TemperamentCard />
@@ -162,7 +178,7 @@ export function OverviewView() {
       <UpdateCard />
 
       {/* Connection Info */}
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+      <div className="rounded-xl border border-line bg-card p-4">
         <h2 className="text-sm font-medium text-foreground mb-3">Gateway Connection</h2>
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div>
@@ -194,9 +210,11 @@ export function OverviewView() {
       </div>
 
       {/* Channel Summary — configured channels only; fresh installs get a CTA */}
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+      <div className="rounded-xl border border-line bg-card p-4">
         <h2 className="text-sm font-medium text-foreground mb-3">Channel Status</h2>
-        {configuredChannels.length > 0 ? (
+        {loadError ? (
+          <p className="text-sm text-ink-secondary">Channel status is unavailable.</p>
+        ) : configuredChannels.length > 0 ? (
           <div className="space-y-1">
             {configuredChannels.map((c) => (
               <ChannelCard key={c.name} name={c.name} linked={c.linked} />

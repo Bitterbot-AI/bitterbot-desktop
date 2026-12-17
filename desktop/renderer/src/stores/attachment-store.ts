@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { acceptsDocument, readDocument, textLimit, type TextDocument } from "../lib/documents";
 import {
   isSupportedImage,
   MAX_SOURCE_BYTES,
@@ -22,6 +23,7 @@ export interface ComposerAttachment {
   error?: string;
   /** Present once ready. */
   image?: PreparedImage;
+  document?: TextDocument;
 }
 
 interface AttachmentState {
@@ -68,12 +70,14 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
           const id = nextId();
           const reject = (error: string) =>
             next.push({ id, name: file.name, status: "error", error });
-          if (!isSupportedImage(file)) {
-            reject("Only PNG, JPEG, WebP and GIF images can be attached.");
+          if (!isSupportedImage(file) && !acceptsDocument(file.name)) {
+            reject(
+              "Only PNG, JPEG, WebP, GIF, CSV, PDF, TXT, Markdown, DOCX and XLSX files are supported.",
+            );
           } else if (file.size > MAX_SOURCE_BYTES) {
             reject("Larger than 25 MB.");
           } else if (held >= MAX_ATTACHMENTS) {
-            reject(`A message holds up to ${MAX_ATTACHMENTS} images.`);
+            reject(`A message holds up to ${MAX_ATTACHMENTS} files.`);
           } else {
             held += 1;
             next.push({ id, name: file.name, status: "preparing" });
@@ -87,12 +91,27 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => {
       for (const { id, file } of pending) {
         let result: Partial<ComposerAttachment>;
         try {
-          const image = await prepareImage(file);
-          const others = (get().items[sessionKey] ?? EMPTY).filter((a) => a.id !== id);
-          result =
-            readyBytes(others) + image.size > MAX_MESSAGE_BYTES
-              ? { status: "error", error: "No room left in this message. Send it separately." }
-              : { status: "ready", image };
+          if (acceptsDocument(file.name)) {
+            const document = await readDocument(file);
+            const length = (get().items[sessionKey] ?? EMPTY).reduce(
+              (n, a) => n + (a.document?.text.length ?? 0),
+              document.text.length,
+            );
+            result =
+              length > textLimit
+                ? {
+                    status: "error",
+                    error: "Documents exceed 64,000 characters together. Send separately.",
+                  }
+                : { status: "ready", document };
+          } else {
+            const image = await prepareImage(file);
+            const others = (get().items[sessionKey] ?? EMPTY).filter((a) => a.id !== id);
+            result =
+              readyBytes(others) + image.size > MAX_MESSAGE_BYTES
+                ? { status: "error", error: "No room left in this message. Send it separately." }
+                : { status: "ready", image };
+          }
         } catch (err) {
           result = {
             status: "error",

@@ -1,7 +1,11 @@
 import { PanelLeftOpen, PanelRight } from "lucide-react";
 import { useState } from "react";
+import { useWorkspaceLayout } from "../../hooks/useWorkspaceLayout";
 import { cn } from "../../lib/utils";
+import { useArtifactStore } from "../../stores/artifact-store";
 import { useChatStore } from "../../stores/chat-store";
+import { useProjectsStore } from "../../stores/projects-store";
+import { useReviewStore } from "../../stores/review-store";
 import { sessionTitle, useSessionsStore } from "../../stores/sessions-store";
 import { useUIStore } from "../../stores/ui-store";
 import { UsageStatusStrip } from "../usage/UsageStatusStrip";
@@ -18,12 +22,14 @@ export function ChatHeader() {
   const sessionKey = useChatStore((s) => s.sessionKey);
   const session = useSessionsStore((s) => s.sessions.find((e) => e.key === sessionKey));
   const rename = useSessionsStore((s) => s.rename);
-  const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+  const { rail: sidebarOpen } = useWorkspaceLayout();
   const setSidebarOpen = useUIStore((s) => s.setSidebarOpen);
   const toolPanelOpen = useUIStore((s) => s.toolPanelOpen);
   const toggleToolPanel = useUIStore((s) => s.toggleToolPanel);
   const [draft, setDraft] = useState<string | null>(null);
 
+  const project = useProjectsStore((s) => s.projects.find((p) => p.id === s.activeProjectId));
+  const pending = useReviewStore((s) => s.pending.length);
   const title = session ? sessionTitle(session) : "New chat";
 
   const save = () => {
@@ -51,8 +57,10 @@ export function ChatHeader() {
       )}
 
       <div className="min-w-0 flex-1">
+        {project && <div className="truncate text-xs text-ink-secondary">{project.name}</div>}
         {draft !== null ? (
           <input
+            maxLength={64}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={save}
@@ -79,10 +87,23 @@ export function ChatHeader() {
       </div>
 
       <UsageStatusStrip />
+      {pending > 0 && (
+        <button
+          className="shrink-0 rounded-lg bg-warning-soft px-2 py-1 text-sm"
+          aria-label={`Review ${pending} requests across all chats`}
+          onClick={() => {
+            useArtifactStore.getState().setPanelMode("activity");
+            useUIStore.getState().setToolPanelOpen(true);
+          }}
+        >
+          Review {pending}
+        </button>
+      )}
       <button
         type="button"
         onClick={toggleToolPanel}
         aria-pressed={toolPanelOpen}
+        aria-label={toolPanelOpen ? "Close Computer pane" : "Open Computer"}
         title={toolPanelOpen ? "Close Computer" : "Open Computer"}
         className={cn(
           "flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm text-ink-secondary transition-colors hover:bg-hover hover:text-ink",

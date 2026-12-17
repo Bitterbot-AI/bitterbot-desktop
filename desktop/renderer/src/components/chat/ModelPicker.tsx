@@ -10,6 +10,7 @@ import {
   TIER_LABEL,
   useModelsStore,
 } from "../../stores/models-store";
+import { useUIStore } from "../../stores/ui-store";
 import {
   Command,
   CommandEmpty,
@@ -56,7 +57,7 @@ export function ModelPicker() {
   }, [supported, status, sessionKey, loadSessionModel]);
 
   useEffect(() => {
-    if (!supported || !open || status !== "connected") return;
+    if (!supported || status !== "connected") return;
     void loadCatalog();
   }, [supported, open, status, loadCatalog]);
 
@@ -76,7 +77,10 @@ export function ModelPicker() {
     }
   };
 
-  const label = current?.model ?? "Choose model";
+  const label =
+    catalog.find((m) => m.id === current?.model && m.provider === current.provider)?.name ||
+    current?.model ||
+    "Choose model";
   // Only offer models the node will actually accept (sessions.patch enforces
   // the same policy). `allowed` is absent on older gateways, which means allow.
   const selectable = catalog.filter((m) => m.allowed !== false);
@@ -122,7 +126,7 @@ export function ModelPicker() {
         <button
           disabled={saving || status !== "connected"}
           className={cn(
-            "inline-flex h-8 max-w-[220px] items-center gap-1 truncate rounded-md px-2 text-sm",
+            "inline-flex min-w-0 h-8 max-w-[220px] items-center gap-1 truncate rounded-md px-2 text-sm",
             "text-ink-secondary transition-colors hover:bg-hover hover:text-ink",
             (saving || status !== "connected") && "opacity-60",
           )}
@@ -136,16 +140,30 @@ export function ModelPicker() {
           <ChevronDown className="size-3.5 shrink-0" strokeWidth={1.75} />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-[320px] p-0" align="end" side="top">
+      <PopoverContent className="w-[min(320px,calc(100vw-24px))] p-0" align="end" side="top">
         <Command>
           <CommandInput placeholder="Search models…" value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>
-              {catalog.length > 0
-                ? "No models match."
-                : catalogLoading
-                  ? "Loading catalog…"
-                  : "Catalog unavailable - close and reopen to retry."}
+              {catalog.length > 0 ? (
+                "No models match."
+              ) : catalogLoading ? (
+                "Loading catalog…"
+              ) : (
+                <div className="space-y-2">
+                  <p>No models available.</p>
+                  <button
+                    type="button"
+                    className="rounded-md border border-line px-3 py-2 hover:bg-hover"
+                    onClick={() => {
+                      setOpen(false);
+                      useUIStore.getState().setActiveTab("models");
+                    }}
+                  >
+                    Open Models &amp; Keys
+                  </button>
+                </div>
+              )}
             </CommandEmpty>
             {current?.overridden && (
               <>

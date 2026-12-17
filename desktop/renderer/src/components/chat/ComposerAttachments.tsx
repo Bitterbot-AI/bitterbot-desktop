@@ -1,6 +1,8 @@
 import { CircleAlert, LoaderCircle, X } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { selectAttachments, useAttachmentStore } from "../../stores/attachment-store";
+import { useDraftStore } from "../../stores/draft-store";
+import { DocumentCard } from "./DocumentCard";
 
 /**
  * The images waiting in the composer, above the text. Each has a thumbnail
@@ -13,12 +15,15 @@ export function ComposerAttachments({ sessionKey }: { sessionKey: string }) {
   if (attachments.length === 0) return null;
 
   return (
-    <ul aria-label="Attachments" className="flex flex-wrap items-start gap-2 px-3 pt-3">
+    <ul
+      aria-label="Attachments"
+      className="max-h-[18dvh] overflow-y-auto flex flex-wrap items-start gap-2 px-3 pt-3"
+    >
       {attachments.map((a) => (
         <li
           key={a.id}
           className={cn(
-            "relative flex items-center gap-2 rounded-xl border bg-canvas",
+            "relative flex max-w-full items-center gap-2 rounded-xl border bg-canvas",
             a.status === "error"
               ? "max-w-[360px] border-danger/40 py-1.5 pl-2.5 pr-8"
               : "border-line",
@@ -34,13 +39,28 @@ export function ComposerAttachments({ sessionKey }: { sessionKey: string }) {
                 </span>
               </span>
             </>
-          ) : a.image ? (
-            <img
-              src={`data:${a.image.mimeType};base64,${a.image.data}`}
-              alt={a.name}
-              title={a.name}
-              className="size-14 rounded-xl object-cover"
+          ) : a.document ? (
+            <DocumentCard
+              doc={a.document}
+              restore={() => {
+                const drafts = useDraftStore.getState();
+                drafts.setDraft(
+                  sessionKey,
+                  [drafts.drafts[sessionKey], a.document?.text].filter(Boolean).join("\n\n"),
+                );
+                remove(sessionKey, a.id);
+              }}
             />
+          ) : a.image ? (
+            <>
+              <img
+                src={`data:${a.image.mimeType};base64,${a.image.data}`}
+                alt={a.name}
+                title={a.name}
+                className="size-10 rounded-xl object-cover"
+              />
+              <span className="max-w-32 truncate pr-3 text-xs">{a.name}</span>
+            </>
           ) : (
             <span
               role="status"
@@ -56,7 +76,7 @@ export function ComposerAttachments({ sessionKey }: { sessionKey: string }) {
             aria-label={`Remove ${a.name}`}
             title="Remove"
             className={cn(
-              "absolute grid size-5 place-items-center rounded-full transition-colors",
+              "absolute grid size-6 place-items-center rounded-full transition-colors",
               a.status === "error"
                 ? "right-1.5 top-1.5 text-ink-secondary hover:bg-hover hover:text-ink"
                 : "-right-1.5 -top-1.5 border border-line bg-raised text-ink-secondary hover:text-ink",

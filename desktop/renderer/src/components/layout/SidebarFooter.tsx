@@ -7,6 +7,7 @@ import { BitterBotAvatar } from "../chat/BitterBotAvatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -53,6 +54,8 @@ export function SidebarFooter() {
   const status = useGatewayStore((s) => s.status);
   const error = useGatewayStore((s) => s.error);
   const themePreference = useUIStore((s) => s.themePreference);
+  const showCosts = useUIStore((s) => s.showCosts);
+  const setShowCosts = useUIStore((s) => s.setShowCosts);
   const setTheme = useUIStore((s) => s.setTheme);
 
   return (
@@ -96,6 +99,9 @@ export function SidebarFooter() {
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          <DropdownMenuCheckboxItem checked={showCosts} onCheckedChange={setShowCosts}>
+            Show reply costs
+          </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
           {HELP_LINKS.map((link) => (
             <DropdownMenuItem key={link.href} asChild>

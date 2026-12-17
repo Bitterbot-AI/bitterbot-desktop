@@ -26,8 +26,54 @@ const QUIET_PROBE_METHODS = new Set(["management.health", "sessions.resolve"]);
 // know yet must degrade silently — one console note, no toast storm.
 const unsupportedMethods = new Set<string>();
 
+// These reads have persistent, contextual recovery UI, or run in the
+// background as optional status probes. Repeating the error as a toast
+// covers the mobile navigation menu every time a poll fails. Callers still
+// receive the rejection. Never mute writes by a broad method prefix.
+const INLINE_READ_METHODS = new Set([
+  "chat.history",
+  "memory.list",
+  "cron.list",
+  "workspace.tree",
+  "circles.status",
+  "circles.list",
+  "agents.list",
+  "agents.files.list",
+  "agents.files.get",
+  "skills.status",
+  "mcp.list",
+  "curiosity.list",
+  "curiosity.status",
+  "models.auth.list",
+  "usage.ledger.summary",
+  "usage.ledger.events",
+  "channels.status",
+  "node.list",
+  "node.pair.list",
+  "skills.network",
+  "skills.networkHistory",
+  "soapbox.status",
+  "soapbox.mesh.status",
+  "wallet.getConfig",
+  "wallet.getAddress",
+  "wallet.getMoneyView",
+  "wallet.getBalance",
+  "wallet.getHistory",
+  "spendGrant.list",
+  "spendGrant.approvals",
+  "guards.status",
+  "health",
+  "status",
+  "config.get",
+  "logs.tail",
+]);
+
 function dispatchErrorToast(err: GatewayRequestError): void {
-  if (QUIET_PROBE_METHODS.has(err.method)) {
+  if (
+    INLINE_READ_METHODS.has(err.method) ||
+    err.method === "chat.send" ||
+    QUIET_PROBE_METHODS.has(err.method)
+  ) {
     return;
   }
   if (err.message.includes("unknown method")) {
@@ -167,9 +213,11 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
       token,
       clientName: import.meta.env.VITE_GATEWAY_CLIENT_NAME ?? "bitterbot-control-ui",
       onHello: (hello) => {
+        if (get().client !== client) return;
         set({ status: "connected", hello, error: null });
       },
       onEvent: (evt) => {
+        if (get().client !== client) return;
         const listeners = get().eventListeners;
         for (const listener of listeners) {
           try {
@@ -180,6 +228,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
         }
       },
       onClose: ({ code, reason }) => {
+        if (get().client !== client) return;
         // Only set disconnected if we aren't already reconnecting
         set((s) => ({
           status: s.status === "connected" ? "connecting" : s.status,
@@ -195,9 +244,7 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
         }
       },
       onRequestError: (err) => {
-        // One central place for all RPC failure UX. Individual callers
-        // still see the rejection and can override, but silent failures
-        // are gone — every `ok: false` / timeout / disconnect lands here.
+        // Requests with their own recovery UI are handled by the caller.
         dispatchErrorToast(err);
       },
     });

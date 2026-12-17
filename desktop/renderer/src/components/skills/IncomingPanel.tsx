@@ -305,7 +305,7 @@ export function IncomingPanel({
         </div>
       )}
       {!loading && items.length === 0 && !error && (
-        <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm">
+        <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-line bg-card">
           No skills in quarantine. New marketplace skills appear here for review.
         </div>
       )}

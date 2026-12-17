@@ -20,7 +20,7 @@ export function UsageCacheHealthLine({ health }: { health: CacheHealth }) {
     .filter((r) => !r.reason.startsWith("cold start") && !r.reason.startsWith("context grew"))
     .slice(0, 3);
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-2">
+    <div className="rounded-xl border border-line bg-card p-4 space-y-2">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h3 className="text-sm font-medium text-foreground">Prompt cache</h3>
         <span className="inline-flex items-center gap-1.5 text-2xs text-muted-foreground">
@@ -58,7 +58,7 @@ export function UsageCacheHealthLine({ health }: { health: CacheHealth }) {
         </ul>
       )}
       {health.byModel.length > 1 && (
-        <div className="text-2xs text-muted-foreground/60 flex flex-wrap gap-x-4">
+        <div className="text-2xs text-ink-secondary flex flex-wrap gap-x-4">
           {health.byModel.map((m) => (
             <span key={`${m.provider}/${m.model}`}>
               {m.model}: {formatPct(m.hitRate)} · {m.busts} busts

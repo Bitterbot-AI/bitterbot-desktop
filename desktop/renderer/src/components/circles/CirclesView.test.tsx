@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetUnsupportedMethodsForTests, useCirclesStore } from "../../stores/circles-store";
@@ -494,6 +494,36 @@ describe("CirclesView", () => {
     expect(screen.getByLabelText("agent message")).toBeTruthy();
   });
 
+  it("does not send while composing or erase the next draft on a late receipt", async () => {
+    stubRpcs();
+    const handler = requestMock.getMockImplementation()!;
+    let finish!: () => void;
+    const response = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    requestMock.mockImplementation((method: string) =>
+      method === "circles.send" ? response : handler(method),
+    );
+    render(<CirclesView />);
+    const box = await screen.findByPlaceholderText(/Message the circle/);
+    fireEvent.change(box, { target: { value: "hello" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    expect(requestMock).not.toHaveBeenCalledWith("circles.send", expect.anything());
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(requestMock).toHaveBeenCalledWith(
+      "circles.send",
+      expect.objectContaining({ text: "hello" }),
+    );
+    fireEvent.change(box, { target: { value: "next question" } });
+    finish();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
+        false,
+      ),
+    );
+    expect(screen.getByDisplayValue("next question")).toBeTruthy();
+  });
   it("sends a message through circles.send", async () => {
     stubRpcs();
     render(<CirclesView />);
@@ -531,7 +561,7 @@ describe("CirclesView", () => {
   it("summon-UX: @agent in a sent message starts the loud drafting indicator", async () => {
     stubRpcs();
     render(<CirclesView />);
-    const box = await screen.findByPlaceholderText(/@agent asks everyone's agents/);
+    const box = await screen.findByTitle(/Mention @agent/);
     await userEvent.type(box, "@agent when should we meet?{Enter}");
     await waitFor(() => expect(screen.getByText(/Your agent is drafting/)).toBeTruthy());
   });

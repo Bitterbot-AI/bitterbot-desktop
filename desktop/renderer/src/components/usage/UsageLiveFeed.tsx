@@ -17,7 +17,7 @@ export function UsageLiveFeed({
   connected: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm overflow-hidden">
+    <div className="rounded-xl border border-line bg-card overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/10">
         <h3 className="text-sm font-medium text-foreground">Live calls</h3>
         <span className="inline-flex items-center gap-1.5 text-2xs text-muted-foreground">
@@ -56,11 +56,11 @@ export function UsageLiveFeed({
                   >
                     {e.model ?? "unknown"}
                   </span>
-                  <span className="text-muted-foreground/60 truncate">{e.feature}</span>
+                  <span className="text-ink-secondary truncate">{e.feature}</span>
                   {e.status === "error" && <span className="text-danger">error</span>}
                   {e.batch && <span className="text-2xs text-muted-foreground">batch</span>}
                 </div>
-                <div className="text-2xs text-muted-foreground/60 tabular-nums">
+                <div className="text-2xs text-ink-secondary tabular-nums">
                   in {formatTokens(e.usage.input)}
                   {e.usage.cacheRead > 0 ? ` · cache r ${formatTokens(e.usage.cacheRead)}` : ""}
                   {e.usage.cacheWrite > 0 ? ` · cache w ${formatTokens(e.usage.cacheWrite)}` : ""}

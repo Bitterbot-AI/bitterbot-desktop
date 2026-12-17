@@ -28,7 +28,7 @@ export function CensusBreakdown({
 
   if (!hasTier && !hasAddr) {
     return (
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 text-sm text-muted-foreground">
+      <div className="rounded-xl border border-line bg-card p-4 text-sm text-muted-foreground">
         <h3 className="text-sm font-medium text-foreground mb-1">Network Census</h3>
         <p className="text-xs text-muted-foreground/80">
           No bootnode census received yet. Subscribe a bootnode running with
@@ -80,10 +80,10 @@ function DistributionPanel({
   const entries = Object.entries(rows).toSorted((a, b) => b[1] - a[1]);
   const total = entries.reduce((sum, [, v]) => sum + v, 0);
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-baseline justify-between mb-3">
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
-        <span className="text-xs text-muted-foreground/60">{total} total</span>
+        <span className="text-xs text-ink-secondary">{total} total</span>
       </div>
       <ul className="space-y-2">
         {entries.map(([label, count]) => {
@@ -93,7 +93,7 @@ function DistributionPanel({
               <div className="flex items-baseline justify-between text-xs">
                 <span className="text-muted-foreground capitalize">{label.replace(/_/g, " ")}</span>
                 <span className={color}>
-                  {count} <span className="text-muted-foreground/60">({pct.toFixed(0)}%)</span>
+                  {count} <span className="text-ink-secondary">({pct.toFixed(0)}%)</span>
                 </span>
               </div>
               <div className="mt-1 h-1.5 rounded-full bg-muted/40 overflow-hidden">
@@ -107,7 +107,7 @@ function DistributionPanel({
         })}
       </ul>
       {(source || generatedAt) && (
-        <div className="mt-3 pt-2 border-t border-border/20 flex items-center justify-between text-badge text-muted-foreground/60">
+        <div className="mt-3 pt-2 border-t border-border/20 flex items-center justify-between text-badge text-ink-secondary">
           {source ? (
             <span className="font-mono truncate max-w-[180px]" title={source}>
               {abbreviate(source)}

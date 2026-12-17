@@ -46,8 +46,14 @@ describe("gateway WS URL resolution", () => {
     // The precedence that matters: under `pnpm dev:all` the page origin is 5173,
     // a perfectly real origin, so deriving from it would produce ws://localhost:5173
     // where no gateway listens. The dev branch must sit ABOVE derivation.
-    const url = resolveGatewayWsUrl({ location: loc("http://localhost:5173/"), isDev: true });
-    expect(url).not.toBe("ws://localhost:5173");
+    vi.stubEnv("VITE_GATEWAY_URL", "ws://localhost:19001");
+    try {
+      expect(resolveGatewayWsUrl({ location: loc("http://localhost:5173/"), isDev: true })).toBe(
+        "ws://localhost:19001",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("falls back to loopback for non-http origins such as tauri:// and file://", () => {

@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { CodeBlock, CodeBlockCode } from "@/components/ui/code-block";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { cn } from "@/lib/utils";
+import { DocumentCard } from "../chat/DocumentCard";
 
 export type MarkdownProps = {
   children: string;
@@ -70,6 +71,15 @@ const INITIAL_COMPONENTS: Partial<Components> = {
 
     const code = typeof children === "string" ? children.replace(/\n$/, "") : "";
 
+    if (["csv", "markdown", "md", "txt"].includes(language.toLowerCase()) && code.length > 0) {
+      const ext = language.toLowerCase() === "markdown" ? "md" : language.toLowerCase();
+      return (
+        <div className="not-prose my-3 flex items-center gap-2">
+          <DocumentCard doc={{ name: "Output." + ext, text: code }} />
+          <CopyCodeButton code={code} />
+        </div>
+      );
+    }
     return (
       <div className="not-prose my-3 w-full min-w-0 max-w-full overflow-hidden rounded-md border border-line bg-subtle">
         <div className="flex h-9 items-center justify-between pl-4 pr-1 text-xs text-ink-secondary">
@@ -152,15 +162,17 @@ const INITIAL_COMPONENTS: Partial<Components> = {
   },
   table: function Table({ children, ...props }: any) {
     return (
-      <table className="w-full border-collapse my-3 text-sm" {...props}>
-        {children}
-      </table>
+      <div className="max-w-full overflow-x-auto">
+        <table className="w-full border-collapse my-3 text-sm" {...props}>
+          {children}
+        </table>
+      </div>
     );
   },
   th: function TableHeader({ children, ...props }: any) {
     return (
       <th
-        className="border border-border dark:border-border px-3 py-2 text-left font-semibold bg-muted dark:bg-muted"
+        className="border-b border-line px-3 py-2 text-left font-semibold bg-muted dark:bg-muted"
         {...props}
       >
         {children}
@@ -169,7 +181,7 @@ const INITIAL_COMPONENTS: Partial<Components> = {
   },
   td: function TableCell({ children, ...props }: any) {
     return (
-      <td className="border border-border dark:border-border px-3 py-2" {...props}>
+      <td className="border-b border-line px-3 py-2" {...props}>
         {children}
       </td>
     );

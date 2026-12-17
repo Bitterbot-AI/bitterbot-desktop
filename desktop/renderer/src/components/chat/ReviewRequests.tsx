@@ -1,9 +1,11 @@
 import { MousePointerClick, ShieldAlert, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
+import { openSession } from "../../lib/chat-nav";
 import { cn } from "../../lib/utils";
 import { useArtifactStore } from "../../stores/artifact-store";
 import { useBrowserLiveStore } from "../../stores/browser-live-store";
 import { type ReviewAction, useReviewStore } from "../../stores/review-store";
+import { sessionTitle, useSessionsStore } from "../../stores/sessions-store";
 import { useUIStore } from "../../stores/ui-store";
 
 /**
@@ -11,27 +13,65 @@ import { useUIStore } from "../../stores/ui-store";
  * column just above the composer so a held spend or post is never missed.
  * Approving a spend asks twice.
  */
-export function ReviewRequests() {
+export function ReviewRequests({
+  sessionKey,
+  canonical,
+  global = false,
+}: { sessionKey?: string; canonical?: string; global?: boolean } = {}) {
   const pending = useReviewStore((s) => s.pending);
   const listen = useReviewStore((s) => s.listen);
 
-  useEffect(() => listen(), [listen]);
+  useEffect(() => (global ? undefined : listen()), [listen, global]);
+  const sessions = useSessionsStore((s) => s.sessions);
+  const visible = pending.filter(
+    (action) =>
+      global ||
+      (sessionKey
+        ? action.sessionKey === sessionKey || Boolean(canonical && action.sessionKey === canonical)
+        : !action.sessionKey),
+  );
 
-  if (pending.length === 0) {
+  if (visible.length === 0) {
     return null;
   }
   return (
-    <div className="shrink-0 px-3 pb-2 md:px-5" data-testid="review-requests">
+    <div
+      className={cn("px-3 pb-2 md:px-5", !global && "max-h-[30dvh] shrink-0 overflow-y-auto")}
+      data-testid="review-requests"
+    >
       <div className="mx-auto w-full max-w-[800px] space-y-2">
-        {pending.map((action) =>
-          action.cls === "handoff" ? (
-            <HandoffCard key={action.id} action={action} />
-          ) : action.cls === "command" ? (
-            <CommandCard key={action.id} action={action} />
-          ) : (
-            <ReviewCard key={action.id} action={action} />
-          ),
-        )}
+        {visible.map((action) => {
+          const chat = sessions.find((s) => s.key === action.sessionKey);
+          return (
+            <section key={action.id}>
+              <div className="flex flex-wrap items-center gap-2 py-1 text-xs text-ink-secondary">
+                <span className="max-w-full truncate">
+                  {action.agentId || "Agent"} ·{" "}
+                  {chat ? sessionTitle(chat) : action.sessionKey || "Gateway request"}
+                </span>
+                {global && action.sessionKey && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      useUIStore.getState().setToolPanelOpen(false);
+                      openSession(action.sessionKey!);
+                    }}
+                  >
+                    Open chat
+                  </button>
+                )}
+              </div>
+              {action.cls === "handoff" ? (
+                <HandoffCard action={action} />
+              ) : action.cls === "command" ? (
+                <CommandCard action={action} />
+              ) : (
+                <ReviewCard action={action} />
+              )}
+            </section>
+          );
+        })}
       </div>
     </div>
   );
@@ -67,7 +107,7 @@ function ReviewCard({ action }: { action: ReviewAction }) {
             <span className="ml-2 font-mono text-xs font-normal text-ink-muted">{action.id}</span>
           </p>
           <p className="mt-0.5 break-words text-sm text-ink">{action.preview}</p>
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <button
               onClick={approve}
               disabled={busy}
@@ -158,7 +198,7 @@ function HandoffCard({ action }: { action: ReviewAction }) {
           <p className="mt-0.5 text-sm text-ink-secondary">
             It is waiting. Hand the browser back when you are done and it will carry on.
           </p>
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <button
               onClick={takeOver}
               disabled={busy}
@@ -209,7 +249,7 @@ function CommandCard({ action }: { action: ReviewAction }) {
           {where.length > 0 && (
             <p className="mt-1 font-mono text-xs text-ink-muted">{where.join(" · ")}</p>
           )}
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <button
               onClick={() => void resolve(action.id, "approve")}
               disabled={busy}

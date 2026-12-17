@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { useChannelsStore } from "../../stores/channels-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useConfirm } from "../ui/confirm-dialog";
+import { LoadError } from "../ui/load-error";
 import { Switch } from "../ui/switch";
 import { CHANNEL_SETUP_DESCRIPTORS } from "./channel-setup-fields";
 import { ChannelSetupDrawer } from "./ChannelSetupDrawer";
@@ -61,12 +62,14 @@ function ChannelCard({
   return (
     <div
       className={cn(
-        "rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm overflow-hidden",
+        "rounded-xl border border-line bg-card overflow-hidden",
         unsupported && "opacity-60",
       )}
     >
-      <div
-        className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors"
+      <button
+        type="button"
+        aria-expanded={expanded}
+        className="flex w-full text-left items-center gap-3 px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors"
         onClick={() => setExpanded(!expanded)}
       >
         <div
@@ -108,7 +111,7 @@ function ChannelCard({
           </span>
         )}
         <span className="text-xs text-muted-foreground">{expanded ? "▲" : "▼"}</span>
-      </div>
+      </button>
       {expanded && (
         <div className="px-4 pb-3 border-t border-border/10 pt-3 space-y-3">
           {unsupported && channel.capability?.reason && (
@@ -291,10 +294,10 @@ export function ChannelsView() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Channels</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Channels</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {channels.length} channel{channels.length !== 1 ? "s" : ""} registered
           </p>
@@ -328,14 +331,12 @@ export function ChannelsView() {
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/20 text-danger text-sm">
-          {error}
-        </div>
+        <LoadError subject="channels" detail={error} retry={() => refresh(false)} busy={loading} />
       )}
 
       <div className="space-y-3">
-        {channels.length === 0 && !loading ? (
-          <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm">
+        {channels.length === 0 && !loading && !error ? (
+          <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-line bg-card">
             No channels found
           </div>
         ) : (

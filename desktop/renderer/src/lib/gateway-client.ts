@@ -176,6 +176,14 @@ export class GatewayClient {
     }
     const id = nextId();
     const frame = { type: "req", id, method, params };
+    // Serialize before installing a pending request. A non-serializable
+    // parameter cannot get a receipt and must not time out a second time.
+    let wire: string;
+    try {
+      wire = JSON.stringify(frame);
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
     const timeoutMs =
       options?.timeoutMs ?? this.opts.defaultRequestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     const p = new Promise<T>((resolve, reject) => {
@@ -203,7 +211,14 @@ export class GatewayClient {
         timer,
       });
     });
-    this.ws.send(JSON.stringify(frame));
+    try {
+      this.ws.send(wire);
+    } catch (error) {
+      const pending = this.pending.get(id);
+      if (pending?.timer) clearTimeout(pending.timer);
+      this.pending.delete(id);
+      pending?.reject(error instanceof Error ? error : new Error(String(error)));
+    }
     return p;
   }
 

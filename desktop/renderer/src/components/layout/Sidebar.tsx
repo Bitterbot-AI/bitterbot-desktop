@@ -1,6 +1,7 @@
 import { PanelLeftClose } from "lucide-react";
 import { useUIStore } from "../../stores/ui-store";
 import { ConversationList } from "./ConversationList";
+import { Projects } from "./Projects";
 import { SidebarFooter } from "./SidebarFooter";
 import { ControlCenterRow, SidebarPrimaryNav } from "./SidebarNav";
 
@@ -44,6 +45,7 @@ export function Sidebar() {
         <div className="shrink-0 pb-5 [@media(min-height:640px)]:sticky [@media(min-height:640px)]:top-0 [@media(min-height:640px)]:z-10 [@media(min-height:640px)]:bg-sidebar">
           <SidebarPrimaryNav />
         </div>
+        <Projects />
         <ConversationList />
       </div>
 

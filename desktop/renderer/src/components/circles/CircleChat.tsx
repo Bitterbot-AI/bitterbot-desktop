@@ -169,7 +169,7 @@ export function CircleChat({ circle, selfPubkey }: Props) {
       const ok = await steerAgent(circle.circleId, steerMatch[1].trim());
       setSending(false);
       if (ok) {
-        setDraft("");
+        setDraft((current) => (current === draft ? "" : current));
         setNotice("Guidance saved — your agent uses it on its next canvas turn. (Never posted.)");
       }
       return;
@@ -179,8 +179,8 @@ export function CircleChat({ circle, selfPubkey }: Props) {
     const ok = await send(circle.circleId, draft, replyTo?.envelopeId ?? undefined);
     setSending(false);
     if (ok) {
-      setDraft("");
-      setReplyTo(null);
+      setDraft((current) => (current === draft ? "" : current));
+      setReplyTo((current) => (current === replyTo ? null : current));
       // A summon the human just sent must not vanish into silence — start
       // the drafting indicator (their own agent queues at send time).
       if (summoned) beginAwaitingDraft();
@@ -189,7 +189,7 @@ export function CircleChat({ circle, selfPubkey }: Props) {
 
   return (
     <section className="flex-1 flex flex-col min-w-0">
-      <header className="flex items-center justify-between gap-3 px-4 py-3 border-b">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 border-b">
         <div className="flex items-center gap-2.5 min-w-0">
           {(() => {
             // Phase B: the same identity as the rail tile, so the pane and the
@@ -500,7 +500,12 @@ export function CircleChat({ circle, selfPubkey }: Props) {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault();
               void submit();
             }
@@ -508,11 +513,13 @@ export function CircleChat({ circle, selfPubkey }: Props) {
           rows={1}
           placeholder={
             circle.status === "active"
-              ? "Message the circle… @agent asks everyone's agents"
+              ? "Message the circle…"
               : "This circle is frozen — messages are paused"
           }
           disabled={circle.status !== "active"}
-          className="flex-1 resize-none bg-transparent text-sm outline-none px-1 py-1.5 max-h-32 disabled:opacity-50"
+          title="Mention @agent to invite everyone’s agents to draft a reply."
+          aria-label="Message the circle"
+          className="min-w-0 flex-1 resize-none bg-transparent text-sm outline-none px-1 py-1.5 max-h-32 disabled:opacity-50"
         />
         <button
           type="button"

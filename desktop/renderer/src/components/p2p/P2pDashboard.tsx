@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useIsManagementNode } from "../../hooks/useIsManagementNode";
 import { type P2pIngestStats, useP2pStore } from "../../stores/p2p-store";
 import { MeshPanel } from "../compute/MeshPanel";
+import { LoadError } from "../ui/load-error";
 import { CensusBreakdown } from "./CensusBreakdown";
 import { ContributionCard } from "./ContributionCard";
 import { NetworkGrowthSparkline } from "./NetworkGrowthSparkline";
@@ -66,8 +67,8 @@ export function P2pDashboard() {
   const isCensusNode = isManagementNode || bootstrapCensus?.enabled === true;
 
   return (
-    <div className="flex flex-col gap-6 p-6 h-full overflow-y-auto">
-      <div className="flex items-center gap-3">
+    <div className="mx-auto w-full max-w-6xl flex flex-col gap-4 p-4 md:p-6 h-full overflow-y-auto">
+      <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">P2P Network</h1>
         <span
           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
@@ -82,16 +83,14 @@ export function P2pDashboard() {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-danger/20 bg-danger/5 backdrop-blur-sm p-4 text-sm text-danger">
-          {error}
-        </div>
+        <LoadError subject="network statistics" detail={error} retry={() => void fetchStats()} />
       )}
 
       {/* Disconnected empty state */}
       {!connected && !loading && !error && (
-        <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-6 text-center space-y-2">
+        <div className="rounded-xl border border-line bg-card p-6 text-center space-y-2">
           <p className="text-sm text-muted-foreground">The P2P orchestrator is not running.</p>
-          <p className="text-xs text-muted-foreground/60">
+          <p className="text-xs text-ink-secondary">
             Turn on the P2P mesh switch above (p2p.enabled) and restart the gateway to connect to
             the network.
           </p>
@@ -180,7 +179,7 @@ export function P2pDashboard() {
 
       {/* Uptime & Peer Info */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+        <div className="rounded-xl border border-line bg-card p-4">
           <h3 className="text-sm font-medium text-muted-foreground mb-2">Node Info</h3>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">

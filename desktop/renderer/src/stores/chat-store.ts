@@ -9,6 +9,7 @@ export interface ChatMessage {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   timestamp: number;
+  model?: string;
   thinking?: string;
   toolCalls?: ToolCallItem[];
   images?: ImageItem[];
@@ -58,6 +59,9 @@ export interface ActiveToolCall {
 }
 
 interface ChatState {
+  passage?: { through: number; query: string };
+  historyRevision: number;
+  refreshHistory: () => void;
   messages: ChatMessage[];
   /** PLAN-50 Phase 6: ledger costs buffered per run until the reply is finalized. */
   pendingRunCosts: Record<
@@ -121,8 +125,10 @@ export function nextMsgId(): string {
   return `msg-${++msgCounter}-${Date.now()}`;
 }
 
-export const useChatStore = create<ChatState>((set, get) => ({
+export const useChatStore = create<ChatState>((set) => ({
   messages: [],
+  historyRevision: 0,
+  refreshHistory: () => set((s) => ({ historyRevision: s.historyRevision + 1 })),
   pendingRunCosts: {},
   runMessages: {},
   activeRun: null,
@@ -190,7 +196,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
       };
     }),
 
-  setSessionKey: (key) => set({ sessionKey: key }),
+  setSessionKey: (key) =>
+    set((s) =>
+      key === s.sessionKey
+        ? s
+        : {
+            sessionKey: key,
+            passage: undefined,
+            activeRun: null,
+            messages: [],
+            toolCalls: [],
+            error: null,
+            loading: false,
+            pendingRunCosts: {},
+            runMessages: {},
+          },
+    ),
 
   setLoading: (loading) => set({ loading }),
 

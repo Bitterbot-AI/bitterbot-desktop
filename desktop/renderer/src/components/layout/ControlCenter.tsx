@@ -34,7 +34,7 @@ export function ControlCenter({ children }: { children: ReactNode }) {
     <div className="flex h-full min-h-0">
       <nav
         aria-label="Control Center"
-        className="hidden w-[200px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-line px-2 py-4 md:flex"
+        className="hidden w-[200px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-line px-2 py-4 lg:flex"
       >
         <h1 className="px-3 text-base font-semibold text-ink">Control Center</h1>
         {sections.map((section) => (
@@ -56,7 +56,7 @@ export function ControlCenter({ children }: { children: ReactNode }) {
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="shrink-0 border-b border-line px-4 py-2 md:hidden">
+        <div className="shrink-0 border-b border-line px-4 py-2 lg:hidden">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

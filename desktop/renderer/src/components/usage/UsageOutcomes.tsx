@@ -8,7 +8,7 @@ export function UsageOutcomes({ summary }: { summary: UsageLedgerSummary }) {
   const o = summary.outcomes;
   if (o.tasks === 0) {
     return (
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+      <div className="rounded-xl border border-line bg-card p-4">
         <h3 className="text-sm font-medium text-foreground mb-1">Cost per outcome</h3>
         <p className="text-xs text-muted-foreground">
           No long-horizon tasks finished in this window. Once tasks complete or fail, spend is
@@ -19,7 +19,7 @@ export function UsageOutcomes({ summary }: { summary: UsageLedgerSummary }) {
   }
   const failShare = o.costTotal > 0 ? o.costOnFailures / o.costTotal : 0;
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-3">
+    <div className="rounded-xl border border-line bg-card p-4 space-y-3">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h3 className="text-sm font-medium text-foreground">Cost per outcome</h3>
         <span className="text-2xs text-muted-foreground">

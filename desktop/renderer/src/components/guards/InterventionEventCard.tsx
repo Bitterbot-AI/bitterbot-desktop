@@ -50,24 +50,21 @@ export function InterventionEventCard({ event }: { event: InterventionFiredEvent
 
   return (
     <div
-      className={cn(
-        "rounded-lg border px-3 py-2 text-xs space-y-1",
-        "bg-card/60 backdrop-blur-sm border-border/30",
-      )}
+      className={cn("rounded-lg border px-3 py-2 text-xs space-y-1", "bg-card/60 border-border/30")}
     >
       <div className="flex items-center gap-2">
         <span className={cn("px-1.5 py-0.5 rounded text-badge border", typeClass)}>
           {typeLabel}
         </span>
         <span className="font-mono text-muted-foreground">{event.toolName}</span>
-        <span className="text-muted-foreground/60 ml-auto tabular-nums">{time}</span>
+        <span className="text-ink-secondary ml-auto tabular-nums">{time}</span>
       </div>
       <div className="flex items-center gap-2">
         <span className="text-foreground">{event.skill}</span>
-        <span className="text-muted-foreground/60">·</span>
+        <span className="text-ink-secondary">·</span>
         <span className="text-muted-foreground font-mono text-badge">{event.interceptorId}</span>
         {typeof event.latencyMs === "number" && (
-          <span className="ml-auto text-muted-foreground/60 tabular-nums">
+          <span className="ml-auto text-ink-secondary tabular-nums">
             {event.latencyMs.toFixed(1)}ms
           </span>
         )}

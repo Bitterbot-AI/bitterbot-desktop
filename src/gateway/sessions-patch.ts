@@ -122,6 +122,14 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  if (patch.pinned !== undefined) next.pinned = patch.pinned;
+  if (patch.archived !== undefined) next.archived = patch.archived;
+  if (patch.projectId === null) delete next.projectId;
+  else if (patch.projectId !== undefined) {
+    const { getProject } = await import("../agents/projects.js");
+    if (!getProject(patch.projectId)) return invalid("Project no longer exists");
+    next.projectId = patch.projectId;
+  }
   if ("label" in patch) {
     const raw = patch.label;
     if (raw === null) {

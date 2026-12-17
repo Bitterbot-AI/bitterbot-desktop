@@ -61,6 +61,17 @@ beforeEach(() => {
 });
 
 describe("ReviewRequests", () => {
+  it("keeps global and foreign approvals out of the inline decisions", () => {
+    state.pending = [
+      { ...spend, sessionKey: "other" },
+      { ...post, sessionKey: "agent:main:current" },
+      handoff,
+    ];
+    render(<ReviewRequests sessionKey="current" canonical="agent:main:current" />);
+    expect(screen.queryByText(spend.preview)).toBeNull();
+    expect(screen.queryByText("Take over")).toBeNull();
+    expect(screen.getByText(post.preview)).toBeTruthy();
+  });
   it("renders nothing when nothing is waiting, but still listens", () => {
     const { container } = render(<ReviewRequests />);
 

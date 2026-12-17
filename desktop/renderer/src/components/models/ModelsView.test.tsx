@@ -100,9 +100,9 @@ describe("ModelsView", () => {
   it("shows the node default model and updates it via models.setDefault", async () => {
     const user = userEvent.setup();
     render(<ModelsView />);
-    await waitFor(() => expect(screen.getByText("anthropic/claude-opus-4-8")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Claude Opus 4.8")).toBeTruthy());
 
-    await user.click(screen.getByText("anthropic/claude-opus-4-8"));
+    await user.click(screen.getByText("Claude Opus 4.8"));
     await waitFor(() => expect(screen.getByText("GPT-5.3")).toBeTruthy());
     await user.click(screen.getByText("GPT-5.3"));
 

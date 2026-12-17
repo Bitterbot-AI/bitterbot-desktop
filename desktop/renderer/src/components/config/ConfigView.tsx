@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { cn } from "../../lib/utils";
 import { useConfigStore, type ConfigSchema, type ConfigSnapshot } from "../../stores/config-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { LoadError } from "../ui/load-error";
 import { SettingsForm } from "./SettingsForm";
 
 function ConfigRawView({
@@ -147,11 +148,11 @@ export function ConfigView() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Settings</h1>
-          <p className="text-sm text-muted-foreground mt-1">
+          <h1 className="text-2xl font-semibold text-foreground">Settings</h1>
+          <p className="text-sm text-muted-foreground mt-1 [overflow-wrap:anywhere]">
             {snapshot?.path ?? "Gateway configuration"}
           </p>
         </div>
@@ -191,11 +192,7 @@ export function ConfigView() {
         </div>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/20 text-danger text-sm">
-          {error}
-        </div>
-      )}
+      {error && <LoadError subject="settings" detail={error} retry={refresh} />}
 
       {!snapshot?.valid && snapshot?.exists && (
         <div className="p-3 rounded-lg bg-warning/10 border border-warning/20 text-warning text-sm">

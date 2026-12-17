@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSpendGrantsStore } from "../../stores/spend-grants-store";
@@ -231,4 +231,42 @@ describe("SpendGrantsView", () => {
       expect(params.periodSeconds).toBe(86_400);
     });
   });
+});
+
+it.each(["spendGrant.list", "spendGrant.approvals", "config.get"])(
+  "requires complete data when %s is unavailable and recovers on retry",
+  async (missing) => {
+    const handler = requestMock.getMockImplementation()!;
+    requestMock.mockImplementation((method: string) =>
+      method === missing ? Promise.reject(new Error("unavailable")) : handler(method),
+    );
+    render(<SpendGrantsView />);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("Start safe")).toBeNull();
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /create grant/i })).toBeNull();
+    setupGateway({});
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: /approve/i })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+it("ignores passkey completion after the confirmation has closed", async () => {
+  setupGateway({ approvals: [bigApproval], stepUpThresholdUsd: 1 });
+  let finish!: (answer: boolean) => void;
+  const response = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  passkeyCeremony.mockReturnValueOnce(response);
+  render(<SpendGrantsView />);
+  await userEvent.click(await screen.findByRole("button", { name: /approve/i }));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await act(async () => {
+    finish(true);
+    await response;
+  });
+  expect(requestMock).not.toHaveBeenCalledWith("spendGrant.approve", expect.anything());
 });

@@ -9,8 +9,7 @@ import {
 } from "../ui/dropdown-menu";
 
 /**
- * The composer's "+" menu. It lists only what works today, which is adding
- * images; other rows join as their flows ship.
+ * Choose files locally. Documents are sent as text.
  */
 export function AttachMenu({ onFiles }: { onFiles: (files: File[]) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -20,7 +19,7 @@ export function AttachMenu({ onFiles }: { onFiles: (files: File[]) => void }) {
       <input
         ref={inputRef}
         type="file"
-        accept={IMAGE_ACCEPT}
+        accept={IMAGE_ACCEPT + ",.txt,.md,.csv,.pdf,.xlsx,.docx"}
         multiple
         hidden
         data-testid="attach-input"
@@ -45,7 +44,7 @@ export function AttachMenu({ onFiles }: { onFiles: (files: File[]) => void }) {
         <DropdownMenuContent side="top" align="start" className="min-w-[200px]">
           <DropdownMenuItem onSelect={() => inputRef.current?.click()}>
             <Image className="size-[18px]" strokeWidth={1.75} />
-            Add image…
+            Add image or document…
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

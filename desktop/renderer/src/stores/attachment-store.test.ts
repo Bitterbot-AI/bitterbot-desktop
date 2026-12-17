@@ -30,7 +30,7 @@ describe("composer attachments", () => {
   });
 
   it("says why a file that is not an image was not attached", async () => {
-    await useAttachmentStore.getState().add("a", [file("notes.pdf", "application/pdf")]);
+    await useAttachmentStore.getState().add("a", [file("notes.exe", "application/octet-stream")]);
     expect(list()).toMatchObject([{ status: "error", error: expect.stringContaining("PNG") }]);
     expect(prepareImage).not.toHaveBeenCalled();
   });
@@ -80,7 +80,7 @@ describe("composer attachments", () => {
   it("takes only what is ready, empties the composer, and can put it back", async () => {
     await useAttachmentStore
       .getState()
-      .add("a", [file("ok.png"), file("no.pdf", "application/pdf")]);
+      .add("a", [file("ok.png"), file("no.pdf", "application/octet-stream")]);
     const taken = useAttachmentStore.getState().take("a");
     expect(taken.map((a) => a.name)).toEqual(["ok.png"]);
     expect(list()).toEqual([]);

@@ -9,7 +9,10 @@
 // It is not a pixel-diff gate.
 //
 //   node desktop/scripts/ui-screenshots/capture.mjs [--out <dir>] [--no-build]
-//        [--only <state,...>] [--theme light|dark]
+//        [--check | --screens] [--only <state,...>] [--theme light|dark]
+// --check exercises chat and file workflows at five sizes. --screens walks
+// the navigation with --only populated,empty,failure at 1280 and 390 px.
+// Set BITTERBOT_SCREEN_WIDTHS=1440,1024,820 for other screen widths.
 //   node desktop/scripts/ui-screenshots/capture.mjs --no-build --serve 5199
 //        (no screenshots: serve the build with fixture data to click around)
 //
@@ -61,7 +64,7 @@ function solidPng(width, height, [r, g, b]) {
 }
 const desktopDir = path.resolve(here, "..", "..");
 const repoRoot = path.resolve(desktopDir, "..");
-const distDir = path.join(desktopDir, "dist-renderer");
+const distDir = process.env.BITTERBOT_UI_DIST || path.join(desktopDir, "dist-renderer");
 const require = createRequire(path.join(repoRoot, "package.json"));
 
 function parseArgs(argv) {
@@ -75,6 +78,8 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--out") out.outDir = path.resolve(argv[++i]);
     else if (a === "--no-build") out.build = false;
+    else if (a === "--screens") out.screens = true;
+    else if (a === "--check") out.check = true;
     else if (a === "--only") out.only = new Set(argv[++i].split(",").map((s) => s.trim()));
     else if (a === "--theme") out.themes = [argv[++i]];
     else if (a === "--serve") out.serve = Number(argv[++i] ?? 5199);
@@ -110,6 +115,11 @@ async function startFakeGateway(unanswered, port = 0) {
       res.end(JSON.stringify({ token: "screenshot-harness" }));
       return;
     }
+    if (scenario.dashboards?.[url.pathname] && Object.hasOwn(scenario.dashboards, url.pathname)) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(scenario.dashboards[url.pathname]);
+      return;
+    }
     const rel = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
     let file = path.join(distDir, rel);
     if (!file.startsWith(distDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -118,6 +128,7 @@ async function startFakeGateway(unanswered, port = 0) {
     res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
     fs.createReadStream(file).pipe(res);
   });
+  const scenario = {};
   const wss = new WebSocketServer({ server });
   wss.on("connection", (ws) => {
     ws.send(JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "n" } }));
@@ -129,6 +140,7 @@ async function startFakeGateway(unanswered, port = 0) {
         return;
       }
       if (frame?.type !== "req") return;
+      if (scenario.intercept?.(ws, frame)) return;
       let payload;
       if (frame.method === "connect") payload = HELLO;
       else if (frame.method in RESPONSES) {
@@ -155,6 +167,7 @@ async function startFakeGateway(unanswered, port = 0) {
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
   const bound = server.address().port;
   return {
+    scenario,
     origin: `http://localhost:${bound}`,
     close: () =>
       new Promise((resolve) => {
@@ -178,8 +191,7 @@ function cachedPlaywrightBrowsers() {
   for (const dir of fs
     .readdirSync(cache)
     .filter((d) => d.startsWith("chromium"))
-    .sort((a, b) => a.localeCompare(b))
-    .reverse()) {
+    .toSorted((a, b) => b.localeCompare(a))) {
     for (const sub of fs.readdirSync(path.join(cache, dir), { withFileTypes: true })) {
       if (!sub.isDirectory()) continue;
       for (const name of names) {
@@ -333,6 +345,16 @@ async function main() {
   const gateway = await startFakeGateway(unanswered);
   const browser = await launchBrowser();
   try {
+    if (args.screens) {
+      const { checkScreens } = await import("./check-screens.mjs");
+      await checkScreens(browser, gateway, args, unanswered);
+      return;
+    }
+    if (args.check) {
+      const { checkWorkflows } = await import("./check-workflows.mjs");
+      await checkWorkflows(browser, gateway, args.outDir, solidPng);
+      return;
+    }
     for (const theme of args.themes) {
       for (const state of STATES) {
         if (args.only && !args.only.has(state.name)) continue;
@@ -352,7 +374,10 @@ async function main() {
         page.on("pageerror", (err) => pageErrors.push(err.message.split("\n")[0]));
         const file = path.join(args.outDir, `${state.name}.${theme}.png`);
         try {
+          await page.clock.setFixedTime(HELLO.ts);
           await page.goto(gateway.origin, { waitUntil: "load" });
+          if (state.viewport?.width < 1024)
+            await page.getByRole("button", { name: "Open sidebar" }).click();
           await page
             .getByText("Clone and download numbers, week 47")
             .first()
@@ -384,7 +409,7 @@ async function main() {
     console.log(
       "\nunanswered methods (refused; add to fixtures.mjs if a view shows an error or looks empty):",
     );
-    for (const [m, n] of [...unanswered.entries()].sort((a, b) => a[0].localeCompare(b[0])))
+    for (const [m, n] of [...unanswered.entries()].toSorted((a, b) => a[0].localeCompare(b[0])))
       console.log(`  ${m} x${n}`);
   }
   if (failures.length > 0) {

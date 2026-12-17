@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "../../stores/chat-store";
@@ -62,7 +62,7 @@ describe("chat header", () => {
   it("offers the way back only while the sidebar is closed", async () => {
     const { rerender } = render(<ChatHeader />);
     expect(screen.queryByRole("button", { name: "Open sidebar" })).toBeNull();
-    useUIStore.setState({ sidebarOpen: false });
+    act(() => useUIStore.setState({ sidebarOpen: false }));
     rerender(<ChatHeader />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Open sidebar" }));
     expect(useUIStore.getState().sidebarOpen).toBe(true);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useLogsStore } from "../../stores/logs-store";
+import { LoadError } from "../ui/load-error";
 
 const POLL_INTERVAL_MS = 2000;
 const LOG_LEVELS = ["info", "warn", "error", "debug"] as const;
@@ -16,9 +17,8 @@ function parseLogLevel(line: string): string {
   return "info";
 }
 
-function LogLine({ text, levelFilter }: { text: string; levelFilter: Set<string> }) {
+function LogLine({ text }: { text: string }) {
   const level = parseLogLevel(text);
-  if (!levelFilter.has(level)) return null;
 
   return (
     <div
@@ -26,7 +26,7 @@ function LogLine({ text, levelFilter }: { text: string; levelFilter: Set<string>
         "px-4 py-0.5 font-mono text-xs leading-5 whitespace-pre-wrap break-all",
         level === "error" && "text-danger",
         level === "warn" && "text-warning",
-        level === "debug" && "text-muted-foreground/60",
+        level === "debug" && "text-ink-secondary",
         level === "info" && "text-foreground/80",
       )}
     >
@@ -39,7 +39,9 @@ export function LogsView() {
   const gwStatus = useGatewayStore((s) => s.status);
   const request = useGatewayStore((s) => s.request);
   const lines = useLogsStore((s) => s.lines);
-  const cursor = useLogsStore((s) => s.cursor);
+  const error = useLogsStore((s) => s.error);
+  const setError = useLogsStore((s) => s.setError);
+  const pending = useRef(false);
   const autoScroll = useLogsStore((s) => s.autoScroll);
   const filter = useLogsStore((s) => s.filter);
   const levelFilter = useLogsStore((s) => s.levelFilter);
@@ -51,12 +53,14 @@ export function LogsView() {
   const setFilter = useLogsStore((s) => s.setFilter);
   const toggleLevel = useLogsStore((s) => s.toggleLevel);
   const setLoading = useLogsStore((s) => s.setLoading);
-  const clear = useLogsStore((s) => s.clear);
+  const clear = () => setLines([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval>>();
 
   const fetchLogs = useCallback(async () => {
-    if (gwStatus !== "connected") return;
+    if (gwStatus !== "connected" || pending.current) return;
+    pending.current = true;
+    const cursor = useLogsStore.getState().cursor;
     try {
       const params: Record<string, unknown> = { limit: 500 };
       if (cursor != null) params.cursor = cursor;
@@ -65,7 +69,8 @@ export function LogsView() {
         cursor?: number;
         reset?: boolean;
       };
-      if (res.lines && res.lines.length > 0) {
+      setError(null);
+      if (res.lines && (res.lines.length > 0 || res.reset)) {
         if (res.reset || cursor == null) {
           setLines(res.lines);
         } else {
@@ -75,16 +80,18 @@ export function LogsView() {
       if (typeof res.cursor === "number") {
         setCursor(res.cursor);
       }
-    } catch {
-      // Silently retry on next poll
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The gateway did not return logs.");
+    } finally {
+      pending.current = false;
     }
-  }, [gwStatus, request, cursor, setLines, appendLines, setCursor]);
+  }, [gwStatus, request, setError, setLines, appendLines, setCursor]);
 
   // Initial load
   useEffect(() => {
     setLoading(true);
     fetchLogs().finally(() => setLoading(false));
-  }, [gwStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fetchLogs, setLoading]);
 
   // Polling
   useEffect(() => {
@@ -99,32 +106,35 @@ export function LogsView() {
     }
   }, [lines, autoScroll]);
 
-  const filteredLines = filter
-    ? lines.filter((l) => l.toLowerCase().includes(filter.toLowerCase()))
-    : lines;
+  const query = filter.toLowerCase();
+  const filteredLines = lines.filter(
+    (l) => levelFilter.has(parseLogLevel(l)) && (!query || l.toLowerCase().includes(query)),
+  );
 
   return (
     <div className="flex flex-col h-full">
       {/* Toolbar */}
-      <div className="flex items-center gap-3 px-4 py-2 border-b border-border/20">
-        <h2 className="text-sm font-medium text-foreground/80">Logs</h2>
+      <div className="flex flex-wrap items-center gap-3 px-4 py-4 border-b border-line">
+        <h1 className="text-2xl font-semibold text-ink">Logs</h1>
         <input
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter…"
+          aria-label="Filter logs"
+          placeholder="Filter logs…"
           className={cn(
-            "h-7 px-2 text-xs rounded border bg-transparent flex-1 max-w-xs",
-            "border-border/30 focus:border-brand focus:outline-none",
+            "h-9 min-w-0 px-3 text-sm rounded-lg border bg-transparent flex-1 basis-44 max-w-xs",
+            "border-control focus:border-brand focus:outline-none",
           )}
         />
         <div className="flex items-center gap-1">
           {LOG_LEVELS.map((level) => (
             <button
               key={level}
+              aria-pressed={levelFilter.has(level)}
               onClick={() => toggleLevel(level)}
               className={cn(
-                "px-2 py-0.5 text-xs rounded transition-colors",
+                "px-2 py-2 text-xs rounded-lg transition-colors",
                 levelFilter.has(level)
                   ? level === "error"
                     ? "bg-danger/20 text-danger"
@@ -133,7 +143,7 @@ export function LogsView() {
                       : level === "debug"
                         ? "bg-muted text-muted-foreground"
                         : "bg-brand/20 text-brand"
-                  : "bg-muted/20 text-muted-foreground/40",
+                  : "text-ink-muted",
               )}
             >
               {level}
@@ -151,16 +161,20 @@ export function LogsView() {
         </label>
         <button
           onClick={clear}
-          className="px-2 py-0.5 text-xs rounded bg-muted/30 text-muted-foreground hover:bg-muted/60 transition-colors"
+          className="px-2 py-2 text-xs rounded-lg bg-muted/30 text-muted-foreground hover:bg-muted/60 transition-colors"
         >
           Clear
         </button>
       </div>
 
-      {/* Log output */}
+      {error && (
+        <div className="p-4">
+          <LoadError subject="logs" detail={error} retry={fetchLogs} />
+        </div>
+      )}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto bg-black/20"
+        className="flex-1 overflow-y-auto bg-canvas"
         onScroll={(e) => {
           const el = e.currentTarget;
           const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 50;
@@ -173,10 +187,10 @@ export function LogsView() {
           </div>
         ) : filteredLines.length === 0 ? (
           <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-            No log entries
+            {lines.length ? "No entries match these filters." : error ? null : "No log entries"}
           </div>
         ) : (
-          filteredLines.map((line, i) => <LogLine key={i} text={line} levelFilter={levelFilter} />)
+          filteredLines.map((line, i) => <LogLine key={i} text={line} />)
         )}
       </div>
     </div>

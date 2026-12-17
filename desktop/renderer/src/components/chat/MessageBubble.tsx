@@ -12,13 +12,16 @@ import {
   Wrench,
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { splitDocuments } from "../../lib/documents";
 import { formatCost, formatTokens } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import type { ChatMessage, ToolCallItem } from "../../stores/chat-store";
 import { useUIStore } from "../../stores/ui-store";
+import { Dialog, DialogTitle, DialogDescription, DialogContent } from "../ui/dialog";
 import { Markdown } from "../ui/markdown";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ArtifactChip } from "./ArtifactChip";
+import { DocumentCard } from "./DocumentCard";
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -136,6 +139,8 @@ export const MessageBubble = memo(function MessageBubble({
   onToolCallClick,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
+  const parts = isUser ? splitDocuments(message.content) : null;
+  const [inspected, inspect] = useState<ToolCallItem>();
   const isAssistant = message.role === "assistant";
   const setToolPanelOpen = useUIStore((s) => s.setToolPanelOpen);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
@@ -204,10 +209,15 @@ export const MessageBubble = memo(function MessageBubble({
       )}
 
       {/* Message content */}
-      {message.content &&
+      {parts?.documents.map((doc, i) => (
+        <div key={i} className="mb-2 max-w-full">
+          <DocumentCard doc={doc} />
+        </div>
+      ))}
+      {(parts?.text ?? message.content) &&
         (isUser ? (
           <p className="max-w-[76%] whitespace-pre-wrap break-words rounded-2xl bg-subtle px-4 py-3 text-base text-ink">
-            {message.content}
+            {parts?.text}
           </p>
         ) : (
           <div
@@ -240,7 +250,22 @@ export const MessageBubble = memo(function MessageBubble({
             if (isArtifactTool) {
               const args = tc.args as Record<string, unknown> | undefined;
               const identifier = typeof args?.identifier === "string" ? args.identifier : "";
-              if (identifier) {
+              // A mutable live URL can point at a newer version. Show the
+              // recorded source as inert text for historical turns.
+              if (
+                message.id.startsWith("hist-") &&
+                typeof args?.content === "string" &&
+                args.content
+              ) {
+                const name = typeof args.title === "string" ? args.title : "Artifact";
+                return (
+                  <DocumentCard
+                    key={tc.id ?? i}
+                    doc={{ name: name + " (source).txt", text: args.content }}
+                  />
+                );
+              }
+              if (identifier && !message.id.startsWith("hist-")) {
                 return <ArtifactChip key={tc.id ?? i} artifactId={identifier} />;
               }
             }
@@ -252,7 +277,9 @@ export const MessageBubble = memo(function MessageBubble({
               <button
                 key={tc.id ?? i}
                 type="button"
-                onClick={() => handleChipClick(tc.id)}
+                onClick={() =>
+                  tc.result !== undefined || !onToolCallClick ? inspect(tc) : handleChipClick(tc.id)
+                }
                 className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-line px-2 text-xs text-ink-secondary transition-colors hover:bg-hover hover:text-ink"
               >
                 <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -274,6 +301,40 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
       )}
 
+      {inspected && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) inspect(undefined);
+          }}
+        >
+          <DialogContent className="max-h-[85dvh] overflow-auto">
+            <DialogTitle className="break-all pr-6">
+              {inspected.name === "memory_search" ? "Memory search" : inspected.name}
+            </DialogTitle>
+            <DialogDescription>
+              {inspected.result !== undefined
+                ? "Recorded tool output for this step."
+                : "The result of this step is unavailable in this transcript."}
+            </DialogDescription>
+            {inspected.result !== undefined && (
+              <pre className="whitespace-pre-wrap break-words text-sm">{inspected.result}</pre>
+            )}
+            {inspected.name === "memory_search" && (
+              <button
+                type="button"
+                onClick={() => {
+                  inspect(undefined);
+                  setActiveTab("memory");
+                }}
+                className="rounded-md border border-line px-3 py-2 text-sm hover:bg-hover"
+              >
+                Manage memories
+              </button>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
       {isAssistant && message.content && <ReplyActions message={message} />}
     </div>
   );
@@ -305,8 +366,14 @@ function ReplyActions({ message }: { message: ChatMessage }) {
   };
 
   const usage = message.usage;
+  const showCost = useUIStore((s) => s.showCosts) && typeof usage?.cost === "number";
   return (
-    <div className="mt-1 flex h-8 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+    <div
+      className={cn(
+        "mt-1 flex h-8 items-center gap-0.5 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100",
+        !showCost && "opacity-0",
+      )}
+    >
       <button
         type="button"
         onClick={() => void copy()}
@@ -333,6 +400,7 @@ function ReplyActions({ message }: { message: ChatMessage }) {
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 p-3 text-sm">
           <dl className="space-y-2 tabular-nums">
+            {message.model && <Detail label="Model">{message.model}</Detail>}
             <Detail label="Sent">{formatTime(message.timestamp) || "Unavailable"}</Detail>
             <Detail label="Prompt tokens">
               {usage && usage.total > 0 ? formatTokens(usage.input) : "Unavailable"}
@@ -346,6 +414,11 @@ function ReplyActions({ message }: { message: ChatMessage }) {
           </dl>
         </PopoverContent>
       </Popover>
+      {showCost && typeof usage?.cost === "number" && (
+        <span className="ml-1 text-xs tabular-nums text-ink-secondary">
+          {formatCost(usage.cost)}
+        </span>
+      )}
     </div>
   );
 }

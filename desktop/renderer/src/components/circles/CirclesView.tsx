@@ -4,6 +4,7 @@ import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import { cn } from "../../lib/utils";
 import { useCirclesStore } from "../../stores/circles-store";
 import { EnableFlagButton } from "../config/EnableFlagButton";
+import { LoadError } from "../ui/load-error";
 import { CircleChat } from "./CircleChat";
 import { CircleRail } from "./CircleRail";
 import { CircleRightPane } from "./CircleRightPane";
@@ -72,6 +73,20 @@ export function CirclesView() {
   }, [activeCircleId, loadCirclePanes, markRead]);
   useGatewayEvent("circles", onCirclesEvent);
 
+  if (!status && noticeLevel === "error" && notice)
+    return (
+      <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:p-6">
+        <h1 className="text-2xl font-semibold">Circles</h1>
+        <LoadError
+          subject="circles"
+          detail={notice}
+          retry={() => {
+            setNotice(null);
+            void refresh();
+          }}
+        />
+      </div>
+    );
   if (loading) {
     return <div className="p-8 text-muted-foreground">Loading your circles…</div>;
   }
@@ -95,7 +110,7 @@ export function CirclesView() {
   const activeCircle = circles.find((c) => c.circleId === activeCircleId) ?? null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="circle-workspace flex h-full min-h-0 flex-col">
       {notice && (
         <div
           role={noticeLevel === "error" ? "alert" : "status"}
@@ -107,14 +122,14 @@ export function CirclesView() {
               : "bg-circle-you-soft/60 text-foreground",
           )}
         >
-          <span>{notice}</span>
+          <span className="[overflow-wrap:anywhere]">{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="underline shrink-0">
             dismiss
           </button>
         </div>
       )}
 
-      <div className="flex flex-1 min-h-0">
+      <div className="circle-columns flex flex-1 min-h-0">
         <CircleRail
           circles={circles}
           activeCircleId={activeCircleId}
@@ -123,14 +138,14 @@ export function CirclesView() {
         />
 
         {activeCircle ? (
-          <>
+          <div className="circle-content flex flex-1 min-w-0">
             <CircleChat
               key={activeCircle.circleId}
               circle={activeCircle}
               selfPubkey={status?.pubkey}
             />
             <CircleRightPane circle={activeCircle} selfPubkey={status?.pubkey} />
-          </>
+          </div>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center p-8">
             <Users className="w-10 h-10 text-muted-foreground" />

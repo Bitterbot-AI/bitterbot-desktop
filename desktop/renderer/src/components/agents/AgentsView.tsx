@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { describeError } from "../../lib/describe-error";
-import { cn } from "../../lib/utils";
 import { useAgentsStore, type AgentEntry, type AgentFile } from "../../stores/agents-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { LoadError } from "../ui/load-error";
 
 function AgentFilePanel({
   file,
@@ -12,23 +12,22 @@ function AgentFilePanel({
 }: {
   file: AgentFile;
   agentId: string;
-  onSave: (agentId: string, name: string, content: string) => void;
+  onSave: (agentId: string, name: string, content: string) => Promise<boolean>;
 }) {
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(file.content ?? "");
 
   return (
-    <div className="rounded-lg border border-border/10 bg-muted/20 overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-2 bg-muted/30">
+    <div className="rounded-lg border border-line bg-canvas overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-subtle">
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono text-foreground">{file.name}</span>
           {file.missing && (
-            <span className="text-badge px-1 py-0.5 rounded bg-warning/10 text-warning">
-              missing
-            </span>
+            <span className="text-xs px-1 py-0.5 rounded bg-warning/10 text-warning">missing</span>
           )}
           {file.size != null && (
-            <span className="text-badge text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {file.size < 1024 ? `${file.size}B` : `${(file.size / 1024).toFixed(1)}KB`}
             </span>
           )}
@@ -37,15 +36,18 @@ function AgentFilePanel({
           {editing ? (
             <>
               <button
-                onClick={() => {
-                  onSave(agentId, file.name, draft);
-                  setEditing(false);
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  if (await onSave(agentId, file.name, draft)) setEditing(false);
+                  setSaving(false);
                 }}
                 className="px-2 py-0.5 text-xs rounded bg-brand/20 text-brand hover:bg-brand/40"
               >
-                Save
+                {saving ? "Saving…" : "Save"}
               </button>
               <button
+                disabled={saving}
                 onClick={() => {
                   setDraft(file.content ?? "");
                   setEditing(false);
@@ -70,6 +72,8 @@ function AgentFilePanel({
       </div>
       {editing ? (
         <textarea
+          disabled={saving}
+          aria-label={"Edit " + file.name}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           className="w-full p-3 text-xs font-mono bg-transparent border-0 focus:outline-none resize-none min-h-[120px]"
@@ -99,7 +103,7 @@ function FilesSections({
 }: {
   files: AgentFile[];
   agentId: string;
-  onSaveFile: (agentId: string, name: string, content: string) => void;
+  onSaveFile: (agentId: string, name: string, content: string) => Promise<boolean>;
 }) {
   const genome = files.filter((f) => GENOME_FILES.has(f.name));
   const protocols = files.filter((f) => PROTOCOL_FILES.has(f.name));
@@ -114,7 +118,7 @@ function FilesSections({
           <h4 className="text-xs font-semibold text-brand uppercase tracking-wider px-1 mb-2">
             Core identity (read-mostly)
           </h4>
-          <p className="text-badge text-muted-foreground px-1 mb-2">
+          <p className="text-xs text-muted-foreground px-1 mb-2">
             Safety rules, temperament baselines and core values. This file anchors who your agent is
             — everything it learns is constrained by it, and nothing the agent does rewrites it.
           </p>
@@ -131,7 +135,7 @@ function FilesSections({
           <h4 className="text-xs font-semibold text-brand-cyan uppercase tracking-wider px-1 mb-2">
             Working memory (agent-maintained)
           </h4>
-          <p className="text-badge text-muted-foreground px-1 mb-2">
+          <p className="text-xs text-muted-foreground px-1 mb-2">
             Rewritten by the agent during its maintenance cycles: its self-notes, what it knows
             about you, what it's working on, and open questions it wants to chase.
           </p>
@@ -148,7 +152,7 @@ function FilesSections({
           <h4 className="text-xs font-semibold text-foreground/70 uppercase tracking-wider px-1 mb-2">
             Operating procedures
           </h4>
-          <p className="text-badge text-muted-foreground px-1 mb-2">
+          <p className="text-xs text-muted-foreground px-1 mb-2">
             Runtime behavior, memory conventions, safety rules, tools config. These govern what the
             agent does, not who it is.
           </p>
@@ -185,11 +189,11 @@ function AgentDetail({
   agent: AgentEntry;
   files: AgentFile[];
   filesLoading: boolean;
-  onSaveFile: (agentId: string, name: string, content: string) => void;
+  onSaveFile: (agentId: string, name: string, content: string) => Promise<boolean>;
 }) {
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="space-y-4 [overflow-wrap:anywhere]">
+      <div className="rounded-xl border border-line bg-card p-4">
         <div className="flex items-center gap-3 mb-3">
           {agent.avatar && <span className="text-2xl">{agent.avatar}</span>}
           <div>
@@ -200,7 +204,7 @@ function AgentDetail({
             <span className="text-xs px-2 py-0.5 rounded bg-brand/10 text-brand">default</span>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="grid sm:grid-cols-2 gap-2 text-sm">
           {agent.workspace && (
             <div>
               <span className="text-muted-foreground">Workspace: </span>
@@ -240,30 +244,40 @@ export function AgentsView() {
   const setLoading = useAgentsStore((s) => s.setLoading);
   const setError = useAgentsStore((s) => s.setError);
 
+  const error = useAgentsStore((s) => s.error);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const generation = useRef(0);
+  const listGeneration = useRef(0);
   const refresh = useCallback(async () => {
+    const ticket = ++listGeneration.current;
     if (gwStatus !== "connected") return;
     setLoading(true);
     try {
       const res = (await request("agents.list", {})) as {
         agents?: AgentEntry[];
       };
+      if (ticket !== listGeneration.current) return;
       if (res?.agents) {
         setAgents(res.agents);
-        if (!selectedAgentId && res.agents.length > 0) {
-          setSelectedAgentId(res.agents[0].id);
+        if (!res.agents.some((a) => a.id === useAgentsStore.getState().selectedAgentId)) {
+          setSelectedAgentId(res.agents[0]?.id ?? null);
         }
       }
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load agents");
+      if (ticket === listGeneration.current)
+        setError(err instanceof Error ? err.message : "Failed to load agents");
     } finally {
-      setLoading(false);
+      if (ticket === listGeneration.current) setLoading(false);
     }
-  }, [gwStatus, request, setAgents, setSelectedAgentId, selectedAgentId, setLoading, setError]);
+  }, [gwStatus, request, setAgents, setSelectedAgentId, setLoading, setError]);
 
   // Load files when agent selection changes
   const loadFiles = useCallback(async () => {
     if (gwStatus !== "connected" || !selectedAgentId) return;
+    const ticket = ++generation.current;
+    setFileError(null);
+    setFiles([]);
     setFilesLoading(true);
     try {
       const listRes = (await request("agents.files.list", {
@@ -275,88 +289,98 @@ export function AgentsView() {
       const withContent = await Promise.all(
         fileList.map(async (f) => {
           if (f.missing) return f;
-          try {
-            const getRes = (await request("agents.files.get", {
-              agentId: selectedAgentId,
-              name: f.name,
-            })) as { file?: AgentFile };
-            return getRes?.file ?? f;
-          } catch {
-            return f;
-          }
+          const getRes = (await request("agents.files.get", {
+            agentId: selectedAgentId,
+            name: f.name,
+          })) as { file?: AgentFile };
+          if (!getRes?.file || (!getRes.file.missing && typeof getRes.file.content !== "string"))
+            throw new Error("Couldn’t read " + f.name);
+          return getRes.file;
         }),
       );
-      setFiles(withContent);
-    } catch {
-      setFiles([]);
+      if (ticket === generation.current) setFiles(withContent);
+    } catch (err) {
+      if (ticket === generation.current) setFileError(describeError(err));
     } finally {
-      setFilesLoading(false);
+      if (ticket === generation.current) setFilesLoading(false);
     }
   }, [gwStatus, request, selectedAgentId, setFiles, setFilesLoading]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
+    return () => {
+      listGeneration.current++;
+    };
   }, [refresh]);
 
   useEffect(() => {
-    loadFiles();
+    void loadFiles();
+    return () => {
+      generation.current++;
+    };
   }, [loadFiles]);
 
   const handleSaveFile = useCallback(
     async (agentId: string, name: string, content: string) => {
       try {
         await request("agents.files.set", { agentId, name, content });
-        loadFiles();
+        if (useAgentsStore.getState().selectedAgentId === agentId) {
+          setFiles(
+            useAgentsStore.getState().files.map((f) =>
+              f.name === name
+                ? {
+                    ...f,
+                    content,
+                    missing: false,
+                    size: new TextEncoder().encode(content).length,
+                  }
+                : f,
+            ),
+          );
+        }
+        return true;
       } catch (err) {
         toast.error("Save failed", {
           description: describeError(err),
         });
+        return false;
       }
     },
-    [request, loadFiles],
+    [request, setFiles],
   );
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId);
 
   return (
-    <div className="flex h-full">
-      {/* Agent list sidebar */}
-      <div className="w-48 border-r border-border/20 overflow-y-auto flex-shrink-0">
-        <div className="p-3">
-          <h2 className="text-xs font-semibold text-brand-cyan uppercase tracking-wider mb-2">
-            Agents
-          </h2>
-          {loading ? (
-            <div className="text-xs text-muted-foreground p-2">Loading…</div>
-          ) : (
-            <div className="space-y-0.5">
-              {agents.map((agent) => (
-                <button
-                  key={agent.id}
-                  onClick={() => setSelectedAgentId(agent.id)}
-                  className={cn(
-                    "w-full text-left px-3 py-2 rounded-lg text-sm transition-colors",
-                    agent.id === selectedAgentId
-                      ? "bg-brand/20 text-brand"
-                      : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-                  )}
-                >
-                  <div className="flex items-center gap-1.5">
-                    {agent.avatar && <span className="text-sm">{agent.avatar}</span>}
-                    <span className="truncate">{agent.name ?? agent.id}</span>
-                  </div>
-                  {agent.isDefault && <span className="text-badge text-brand/60">default</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+    <div className="mx-auto h-full w-full max-w-6xl space-y-4 overflow-y-auto p-4 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-ink">Agents</h1>
+        {agents.length > 0 && (
+          <select
+            className="h-9 max-w-full rounded-lg border border-control bg-canvas px-3 text-sm"
+            aria-label="Select agent"
+            value={selectedAgentId ?? ""}
+            onChange={(e) => {
+              setFiles([]);
+              setSelectedAgentId(e.target.value);
+            }}
+          >
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name ?? a.id}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-
-      {/* Agent detail */}
-      <div className="flex-1 overflow-y-auto p-6">
+      {error && <LoadError subject="agents" detail={error} retry={refresh} busy={loading} />}
+      {fileError && (
+        <LoadError subject="agent files" detail={fileError} retry={loadFiles} busy={filesLoading} />
+      )}
+      <div>
         {selectedAgent ? (
           <AgentDetail
+            key={selectedAgent.id}
             agent={selectedAgent}
             files={files}
             filesLoading={filesLoading}
@@ -364,7 +388,7 @@ export function AgentsView() {
           />
         ) : (
           <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-            Select an agent to view details
+            {loading ? "Loading agents…" : error ? null : "No agents configured."}
           </div>
         )}
       </div>

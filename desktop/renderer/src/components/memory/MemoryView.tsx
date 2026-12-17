@@ -1,11 +1,18 @@
-import { Download, Pencil, Search, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Download, Pencil, Search, MoreHorizontal } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { describeError } from "../../lib/describe-error";
 import { formatRelativeTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useConfirm } from "../ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+} from "../ui/dropdown-menu";
+import { LoadError } from "../ui/load-error";
 import { PracticesSection } from "./PracticesSection";
 
 export type MemorySummary = {
@@ -104,11 +111,15 @@ export function MemoryView() {
   const [retired, setRetired] = useState<Fact[]>([]);
   const [prefs, setPrefs] = useState<Preference[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const sequence = useRef(0);
+  const [loading, setLoading] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   const load = useCallback(
     async (more = false) => {
       if (status !== "connected") return;
+      const revision = ++sequence.current;
+      setLoading(true);
       try {
         const res = (await request("memory.list", {
           kind,
@@ -116,11 +127,14 @@ export function MemoryView() {
           limit: 50,
           ...(more && cursor !== null ? { cursor } : {}),
         })) as { memories: MemorySummary[]; nextCursor: number | null };
+        if (sequence.current !== revision) return;
         setItems((prev) => (more ? [...prev, ...res.memories] : res.memories));
         setCursor(res.nextCursor);
         setUnavailable(false);
       } catch {
-        setUnavailable(true);
+        if (sequence.current === revision) setUnavailable(true);
+      } finally {
+        if (sequence.current === revision) setLoading(false);
       }
     },
     [status, request, kind, q, cursor],
@@ -169,10 +183,74 @@ export function MemoryView() {
     }
   };
 
+  // Preview only through the read-only endpoint. Old gateways might
+  // ignore unexpected parameters on a mutating request.
+  const reviewChange = async (id: string, text?: string) => {
+    const { hello, client } = useGatewayStore.getState();
+    const editing = text !== undefined;
+    let impact = editing
+      ? "This will replace the saved memory."
+      : "This will delete the memory from search. You can’t undo this.";
+    let planHash: string | undefined;
+    if (hello?.features?.methods?.includes("memory.forgetPreview")) {
+      const preview = await request<{ planHash: string; counts: Record<string, number> }>(
+        "memory.forgetPreview",
+        { id, ...(editing ? { text } : {}) },
+      );
+      if (!preview?.planHash || !preview.counts)
+        throw new Error("The impact of this change is unavailable.");
+      planHash = preview.planHash;
+      const labels: Record<string, string> = {
+        derivedChunks: "derived memories removed",
+        factsRetired: "facts retired",
+        ownerFactsKept: "owner facts kept",
+        factsEvidenceStripped: "facts losing evidence",
+        factsRelinked: "facts relinked",
+        edgesClosed: "links closed",
+        edgesStripped: "links losing evidence",
+        edgesRelinked: "links relinked",
+        insightsFlagged: "insights flagged",
+        preferences: "preferences affected",
+        curiosityFindings: "findings affected",
+        dreamUtility: "dream records affected",
+      };
+      const effects = Object.entries(labels).flatMap(([key, label]) =>
+        preview.counts[key] > 0
+          ? [
+              preview.counts[key] +
+                " " +
+                (preview.counts[key] === 1
+                  ? label
+                      .replace("memories", "memory")
+                      .replace(/\b(fact|link|insight|preference|finding|record)s\b/g, "$1")
+                  : label),
+            ]
+          : [],
+      );
+      if (effects.length) impact += " " + effects.join(" · ");
+    }
+    if (useGatewayStore.getState().client !== client) return null;
+    const ok = await confirm({
+      title: editing ? "Replace this memory?" : "Forget this memory?",
+      description: impact,
+      actionLabel: editing ? "Replace memory" : "Forget",
+      destructive: !editing,
+    });
+    return ok && useGatewayStore.getState().client === client
+      ? planHash
+        ? { planHash }
+        : {}
+      : null;
+  };
   const saveEdit = async () => {
     if (!open || draft === null) return;
     try {
-      setOpen((await request("memory.edit", { id: open.id, text: draft })) as MemoryDetail);
+      const approval = await reviewChange(open.id, draft);
+      if (!approval) return;
+      setOpen(
+        (await request("memory.edit", { id: open.id, text: draft, ...approval })) as MemoryDetail,
+      );
+      void loadSide();
       setDraft(null);
       toast.success("Updated");
       void load(false);
@@ -182,17 +260,11 @@ export function MemoryView() {
   };
 
   const forget = async (m: MemorySummary) => {
-    if (
-      !(await confirm({
-        title: "Forget this memory?",
-        description: "It is deleted from your agent's memory and search. This cannot be undone.",
-        actionLabel: "Forget",
-        destructive: true,
-      }))
-    )
-      return;
     try {
-      await request("memory.forget", { id: m.id });
+      const approval = await reviewChange(m.id);
+      if (!approval) return;
+      await request("memory.forget", { id: m.id, ...approval });
+      void loadSide();
       setItems((list) => list.filter((x) => x.id !== m.id));
       if (open?.id === m.id) setOpen(null);
       toast.success("Forgotten");
@@ -214,10 +286,10 @@ export function MemoryView() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-[960px] overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Memory</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Memory</h1>
           <p className="text-sm text-muted-foreground mt-1">
             What your agent remembers. Correct it, forget it, or take a copy.
           </p>
@@ -232,9 +304,7 @@ export function MemoryView() {
       </div>
 
       {unavailable && (
-        <div className="p-4 text-sm rounded-xl border border-border/20 bg-card/60 text-muted-foreground">
-          Memory is not available on this gateway.
-        </div>
+        <LoadError subject="memory" detail={"Please try again."} retry={() => load()} />
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -281,26 +351,47 @@ export function MemoryView() {
         </p>
       )}
 
-      <ul className="space-y-2" data-testid="memory-list">
+      {loading && (
+        <p role="status" className="py-3 text-sm text-ink-secondary">
+          Loading memories…
+        </p>
+      )}
+      {!loading && !unavailable && !items.length && (
+        <p role="status" className="py-5 text-sm text-ink-secondary">
+          {q.trim() ? "No memories matched. Try a shorter phrase." : "No saved memories here yet."}
+        </p>
+      )}
+      <ul className="divide-y divide-line" data-testid="memory-list">
         {items.map((m) => (
-          <li key={m.id} className="rounded-xl border border-border/20 bg-card/60 p-3">
+          <li key={m.id} className="py-4">
             <div className="flex items-start gap-3">
               <button onClick={() => void show(m.id)} className="flex-1 min-w-0 text-left">
                 <p className="text-sm text-foreground line-clamp-2 break-words">{m.preview}</p>
-                <p className="text-2xs text-muted-foreground mt-0.5">
+                <p className="text-xs text-ink-secondary mt-1">
                   {describeOrigin(m)}
                   {m.updatedAt ? ` · ${formatRelativeTime(m.updatedAt)}` : ""}
                 </p>
               </button>
               {m.editable && (
-                <button
-                  onClick={() => void forget(m)}
-                  aria-label="Forget"
-                  title="Forget"
-                  className="p-1.5 rounded text-danger hover:bg-danger/10 flex-shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={"Actions for " + m.preview.slice(0, 48)}
+                      className="grid size-9 shrink-0 place-items-center rounded-md text-ink-secondary hover:bg-hover"
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => void show(m.id)}>
+                      View details
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onSelect={() => void forget(m)}>
+                      Forget
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
             {open?.id === m.id && (

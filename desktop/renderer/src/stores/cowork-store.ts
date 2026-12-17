@@ -1,9 +1,11 @@
 import { create } from "zustand";
 
-export type TaskStatus = "pending" | "running" | "completed" | "error";
+export type TaskStatus = "pending" | "running" | "completed" | "error" | "stopped";
 
 export interface CoworkTask {
   id: string;
+  runId?: string;
+  kind?: "run" | "tool" | "plan";
   parentId?: string;
   label: string;
   status: TaskStatus;
@@ -61,7 +63,10 @@ export const useCoworkStore = create<CoworkState>((set, get) => ({
         ...task,
         status,
         error,
-        endedAt: status === "completed" || status === "error" ? Date.now() : task.endedAt,
+        endedAt:
+          status === "completed" || status === "error" || status === "stopped"
+            ? Date.now()
+            : task.endedAt,
       });
       return { tasks: next };
     }),

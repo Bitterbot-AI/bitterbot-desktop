@@ -1,7 +1,8 @@
 import { ArrowDown } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useChatStore } from "../../stores/chat-store";
 import { useDraftStore } from "../../stores/draft-store";
+import { useGatewayStore } from "../../stores/gateway-store";
 import { MessageBubble } from "./MessageBubble";
 import { StreamingBubble } from "./StreamingBubble";
 
@@ -21,7 +22,14 @@ export function isNearBottom(el: {
  * while the reader is at the end, leaves them alone once they scroll up, and
  * comes back to where they were when they return to the conversation.
  */
+function signature(row: Element) {
+  const text = row.textContent ?? "";
+  let hash = 0;
+  for (const c of text.slice(0, 160)) hash = (hash * 31 + c.charCodeAt(0)) | 0;
+  return row.getAttribute("data-message-role") + ":" + hash;
+}
 export function MessageList() {
+  const passage = useChatStore((s) => s.passage);
   const messages = useChatStore((s) => s.messages);
   const activeRun = useChatStore((s) => s.activeRun);
   const loading = useChatStore((s) => s.loading);
@@ -50,15 +58,29 @@ export function MessageList() {
     setShowJump(!following.current);
   }, []);
 
-  // Leaving a conversation (or the chat view) records where the reader was.
-  useEffect(() => {
+  // Capture the first visible message before layout disappears. Its offset
+  // survives a changed column width, with the pixel position as fallback.
+  useLayoutEffect(() => {
     lastTop.current = null;
+    const client = useGatewayStore.getState().client;
     return () => {
-      if (lastTop.current !== null) {
-        useDraftStore.getState().setScroll(sessionKey, lastTop.current);
-      }
+      if (lastTop.current === null || passage || client !== useGatewayStore.getState().client)
+        return;
+      const el = scrollerRef.current;
+      const top = el?.getBoundingClientRect().top ?? 0;
+      const row =
+        el &&
+        Array.from(el.querySelectorAll("[data-message-role]")).find(
+          (node) => node.getBoundingClientRect().bottom > top,
+        );
+      const rect = row?.getBoundingClientRect();
+      const anchor =
+        row && rect?.height
+          ? { signature: signature(row), fraction: (top - rect.top) / rect.height }
+          : undefined;
+      useDraftStore.getState().setScroll(sessionKey, lastTop.current, anchor);
     };
-  }, [sessionKey]);
+  }, [sessionKey, passage]);
 
   const ready = !loading && messages.length > 0;
 
@@ -74,7 +96,17 @@ export function MessageList() {
       toBottom();
       return;
     }
-    el.scrollTop = saved;
+    const anchor = useDraftStore.getState().anchors[sessionKey];
+    const matches = anchor
+      ? Array.from(el.querySelectorAll("[data-message-role]")).filter(
+          (row) => signature(row) === anchor.signature,
+        )
+      : [];
+    const rect = matches.length === 1 ? matches[0].getBoundingClientRect() : undefined;
+    el.scrollTop =
+      anchor && rect?.height
+        ? el.scrollTop + rect.top - el.getBoundingClientRect().top + rect.height * anchor.fraction
+        : saved;
     following.current = isNearBottom(el);
     setShowJump(!following.current);
   }, [ready, sessionKey, toBottom, messages.length]);
@@ -90,7 +122,7 @@ export function MessageList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on new content only
   }, [messages.length, activeRun?.text]);
 
-  if (loading) {
+  if (loading && messages.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-ink-muted" role="status">
         Loading conversation…

@@ -77,16 +77,16 @@ describe("ModelPicker", () => {
   it("shows the session's effective model in the trigger pill", async () => {
     render(<ModelPicker />);
     await waitFor(() => {
-      expect(screen.getByText("claude-opus-4-8")).toBeTruthy();
+      expect(screen.getByText("Claude Opus 4.8")).toBeTruthy();
     });
   });
 
   it("opens the catalog grouped by provider and patches the session on select", async () => {
     const user = userEvent.setup();
     render(<ModelPicker />);
-    await waitFor(() => expect(screen.getByText("claude-opus-4-8")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Claude Opus 4.8")).toBeTruthy());
 
-    await user.click(screen.getByText("claude-opus-4-8"));
+    await user.click(screen.getByText("Claude Opus 4.8"));
     await waitFor(() => expect(screen.getByText("GPT-5.3")).toBeTruthy());
     expect(screen.getByText("anthropic")).toBeTruthy();
     expect(screen.getByText("openai")).toBeTruthy();
@@ -99,7 +99,7 @@ describe("ModelPicker", () => {
       });
     });
     // Pill reflects the server-reported resolved model, not a client guess.
-    await waitFor(() => expect(screen.getByText("gpt-5.3")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("GPT-5.3")).toBeTruthy());
   });
 
   it("hides models the node policy disallows (allowed:false), keeps allowed and unannotated", async () => {
@@ -130,8 +130,8 @@ describe("ModelPicker", () => {
     });
     const user = userEvent.setup();
     render(<ModelPicker />);
-    await waitFor(() => expect(screen.getByText("claude-opus-4-8")).toBeTruthy());
-    await user.click(screen.getByText("claude-opus-4-8"));
+    await waitFor(() => expect(screen.getByText("Claude Opus 4.8")).toBeTruthy());
+    await user.click(screen.getByText("Claude Opus 4.8"));
     await waitFor(() => expect(screen.getByText("Claude Sonnet 5")).toBeTruthy());
     // The disallowed model is never offered; the allowed and unannotated are.
     expect(screen.queryByText("GPT-5.3")).toBeNull();
@@ -154,15 +154,15 @@ describe("ModelPicker", () => {
     });
     const user = userEvent.setup();
     render(<ModelPicker />);
-    await waitFor(() => expect(screen.getByText("gpt-5.3")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("GPT-5.3")).toBeTruthy());
 
-    await user.click(screen.getByText("gpt-5.3"));
+    await user.click(screen.getByText("GPT-5.3"));
     const reset = await screen.findByText("Reset to default");
     await user.click(reset);
     await waitFor(() => {
       expect(requestMock).toHaveBeenCalledWith("sessions.patch", { key: "default", model: null });
     });
-    await waitFor(() => expect(screen.getByText("claude-opus-4-8")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Claude Opus 4.8")).toBeTruthy());
   });
 
   it("renders nothing when the gateway does not advertise the required methods", () => {
@@ -174,7 +174,7 @@ describe("ModelPicker", () => {
   it("re-reads the server state when the patch fails", async () => {
     const user = userEvent.setup();
     render(<ModelPicker />);
-    await waitFor(() => expect(screen.getByText("claude-opus-4-8")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Claude Opus 4.8")).toBeTruthy());
 
     requestMock.mockImplementation((method: string) => {
       if (method === "sessions.patch") return Promise.reject(new Error("model not allowed"));
@@ -195,14 +195,14 @@ describe("ModelPicker", () => {
       return Promise.resolve({ ok: true });
     });
 
-    await user.click(screen.getByText("claude-opus-4-8"));
+    await user.click(screen.getByText("Claude Opus 4.8"));
     await waitFor(() => expect(screen.getByText("GPT-5.3")).toBeTruthy());
     await user.click(screen.getByText("GPT-5.3"));
 
     // Pill must fall back to the server truth (still opus), never the failed pick.
     await waitFor(() => {
       expect(requestMock).toHaveBeenCalledWith("sessions.list", {});
-      expect(screen.getByText("claude-opus-4-8")).toBeTruthy();
+      expect(screen.getByText("Claude Opus 4.8")).toBeTruthy();
     });
   });
 });

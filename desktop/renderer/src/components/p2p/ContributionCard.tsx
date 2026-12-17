@@ -22,7 +22,7 @@ export function ContributionCard({ title, value, icon, detail }: ContributionCar
   const strokeDash = (ringPct / 100) * circumference;
 
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 flex items-center gap-4">
+    <div className="rounded-xl border border-line bg-card p-4 flex items-center gap-4">
       {/* Animated ring */}
       <div className="relative w-14 h-14 flex-shrink-0">
         <svg viewBox="0 0 48 48" className="w-full h-full -rotate-90">

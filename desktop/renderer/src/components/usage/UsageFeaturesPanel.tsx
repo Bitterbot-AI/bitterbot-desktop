@@ -17,10 +17,10 @@ function DistributionPanel({
   const total = groups.reduce((s, g) => s + g.cost.total, 0);
   const tokenTotal = groups.reduce((s, g) => s + g.usage.total, 0);
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-baseline justify-between mb-3">
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
-        {hint && <span className="text-2xs text-muted-foreground/60">{hint}</span>}
+        {hint && <span className="text-2xs text-ink-secondary">{hint}</span>}
       </div>
       {groups.length === 0 ? (
         <p className="text-xs text-muted-foreground">Nothing recorded.</p>
@@ -70,7 +70,7 @@ export function UsageFeaturesPanel({ summary }: { summary: UsageLedgerSummary })
   const memoryShare = summary.totals.cost.total > 0 ? memoryCost / summary.totals.cost.total : 0;
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+      <div className="rounded-xl border border-line bg-card p-4">
         <p className="text-xs text-muted-foreground">
           Memory subsystem (embeddings, dreams, extraction, planner):{" "}
           <span className="text-foreground">{formatUsdSmart(memoryCost)}</span> ·{" "}

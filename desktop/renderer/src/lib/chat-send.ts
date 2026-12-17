@@ -2,6 +2,8 @@ import type { ComposerAttachment } from "../stores/attachment-store";
 import { nextMsgId, useChatStore } from "../stores/chat-store";
 import { useGatewayStore } from "../stores/gateway-store";
 import { useProjectsStore } from "../stores/projects-store";
+import { beginRun, bindKey, forgetRun } from "../stores/session-runs";
+import { composeDocuments } from "./documents";
 
 /**
  * Send one user message on the current session: show it, open the run, and
@@ -12,8 +14,14 @@ import { useProjectsStore } from "../stores/projects-store";
 export async function sendChatMessage(
   text: string,
   attachments: ComposerAttachment[] = [],
+  key?: string,
 ): Promise<string | null> {
-  const trimmed = text.trim();
+  if (attachments.some((a) => a.status !== "ready" || (!a.image && !a.document)))
+    throw new Error("Remove failed attachments before sending.");
+  const trimmed = composeDocuments(
+    text.trim(),
+    attachments.flatMap((a) => (a.document ? [a.document] : [])),
+  );
   const gateway = useGatewayStore.getState();
   const images = attachments.flatMap((a) => (a.image ? [{ name: a.name, ...a.image }] : []));
   if ((!trimmed && images.length === 0) || gateway.status !== "connected") return null;
@@ -34,11 +42,12 @@ export async function sendChatMessage(
         }
       : {}),
   });
-  const idempotencyKey = `run-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const idempotencyKey = key ?? `run-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   chat.startRun(idempotencyKey);
+  beginRun(chat.sessionKey, idempotencyKey);
   const projectId = useProjectsStore.getState().activeProjectId;
   try {
-    await gateway.request("chat.send", {
+    const ack = await gateway.request<{ status?: string; canonicalKey?: string }>("chat.send", {
       sessionKey: chat.sessionKey,
       message: trimmed,
       idempotencyKey,
@@ -54,7 +63,15 @@ export async function sendChatMessage(
         : {}),
       ...(projectId ? { projectId } : {}),
     });
+    if (gateway.client !== useGatewayStore.getState().client) return null;
+    bindKey(chat.sessionKey, ack?.canonicalKey);
+    if (ack?.status === "ok" || ack?.status === "error") forgetRun(chat.sessionKey, idempotencyKey);
+    if (ack?.status === "ok" && useChatStore.getState().activeRun?.runId === idempotencyKey) {
+      useChatStore.getState().finalizeRun(idempotencyKey);
+      useChatStore.getState().refreshHistory();
+    }
   } catch (err) {
+    forgetRun(chat.sessionKey, idempotencyKey);
     const state = useChatStore.getState();
     state.abortRun(idempotencyKey);
     state.removeMessage(messageId);

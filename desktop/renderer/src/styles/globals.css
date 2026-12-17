@@ -4,6 +4,11 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+[data-message-role][data-match] {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -482,12 +487,12 @@
     font-weight: 600;
     text-align: left;
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
   }
 
   & td {
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
   }
 
   & blockquote {
@@ -522,4 +527,55 @@
   display: none;
   width: 0;
   height: 0;
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible:not(
+    [data-slot="chat-input-wrapper"] textarea
+  ) {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+[data-slot="chat-input-wrapper"]:has(textarea:focus-visible) {
+  border-color: var(--focus);
+}
+
+/* Size the conversation against its available column, including when the
+   sidebar changes. Keep both people and the shared canvas available. */
+.circle-workspace {
+  container-type: inline-size;
+}
+.circle-content > aside {
+  max-width: calc(100% - 360px);
+}
+@container (max-width: 790px) {
+  .circle-content {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .circle-content > section {
+    flex: 1 0 360px;
+    min-height: 360px;
+  }
+  .circle-content > aside {
+    width: 100% !important;
+    max-width: 100%;
+    flex: 1 0 360px;
+    min-height: 360px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .circle-content > aside > [role="separator"] {
+    display: none;
+  }
 }

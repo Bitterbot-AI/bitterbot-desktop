@@ -16,14 +16,16 @@ import {
   FileEdit,
 } from "lucide-react";
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useWorkspaceLayout } from "../../hooks/useWorkspaceLayout";
 import { useToolOutputLease } from "../../lib/tool-output-lease";
 import { cn } from "../../lib/utils";
-import { useArtifactStore, type RightPanelMode } from "../../stores/artifact-store";
+import { useArtifactStore } from "../../stores/artifact-store";
 import { useChatStore, type ActiveToolCall } from "../../stores/chat-store";
 import { useCoworkStore } from "../../stores/cowork-store";
 import { useReviewStore } from "../../stores/review-store";
 import { TOOL_PANEL_DEFAULT_WIDTH, useUIStore } from "../../stores/ui-store";
 import { CoworkPanel } from "../cowork/CoworkPanel";
+import { TasksSection } from "../cron/TasksSection";
 import { WorkspaceFilesPanel } from "../workspace/WorkspaceFilesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { ArtifactPanel } from "./ArtifactPanel";
@@ -138,7 +140,7 @@ type NavigationMode = "live" | "manual";
 export function ToolCallPanel() {
   const toolCalls = useChatStore((s) => s.toolCalls);
   const setToolPanelOpen = useUIStore((s) => s.setToolPanelOpen);
-  const toolPanelWidth = useUIStore((s) => s.toolPanelWidth);
+  const { panelWidth: toolPanelWidth, overlay, full, maxWidth } = useWorkspaceLayout();
   const setToolPanelWidth = useUIStore((s) => s.setToolPanelWidth);
   const [resizing, setResizing] = useState(false);
 
@@ -147,7 +149,8 @@ export function ToolCallPanel() {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = toolPanelWidth;
-    const onMove = (ev: MouseEvent) => setToolPanelWidth(startWidth + (startX - ev.clientX));
+    const onMove = (ev: MouseEvent) =>
+      setToolPanelWidth(Math.min(maxWidth, startWidth + (startX - ev.clientX)));
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -167,7 +170,6 @@ export function ToolCallPanel() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [navMode, setNavMode] = useState<NavigationMode>("live");
   const prevLengthRef = useRef(0);
-  const hasAutoSwitchedToTasks = useRef(false);
 
   // While the pane is open, ask the gateway for tool output (command output,
   // file contents). Without the lease the gateway strips it from tool events.
@@ -182,14 +184,6 @@ export function ToolCallPanel() {
       setCurrentIndex(toolCalls.length - 1);
     }
   }, [toolCalls.length, navMode]);
-
-  // Auto-switch to Tasks tab when tasks first appear (once per session)
-  useEffect(() => {
-    if (hasTasks && !hasAutoSwitchedToTasks.current && panelMode === "tools") {
-      hasAutoSwitchedToTasks.current = true;
-      setPanelMode("tasks");
-    }
-  }, [hasTasks, panelMode, setPanelMode]);
 
   const displayIndex = toolCalls.length === 0 ? 0 : Math.min(currentIndex, toolCalls.length - 1);
   const currentCall: ActiveToolCall | undefined = toolCalls[displayIndex];
@@ -218,37 +212,56 @@ export function ToolCallPanel() {
     setCurrentIndex(Math.max(0, toolCalls.length - 1));
   }, [toolCalls.length]);
 
-  // Keyboard navigation
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "i") {
-        e.preventDefault();
+    if (overlay) return;
+    const close = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"],[role="menu"],[data-radix-popper-content-wrapper]')
+      )
+        return;
+      if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "i")) {
+        event.preventDefault();
         setToolPanelOpen(false);
-      }
-      if (panelMode === "tools") {
-        if (e.key === "ArrowLeft" && hasPrev) navigateTo(displayIndex - 1);
-        if (e.key === "ArrowRight" && hasNext) navigateTo(displayIndex + 1);
+        document.querySelector<HTMLButtonElement>('button[title="Close Computer"]')?.focus();
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [displayIndex, hasPrev, hasNext, navigateTo, setToolPanelOpen, panelMode]);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [overlay, setToolPanelOpen]);
 
   return (
     <div
       style={{ width: toolPanelWidth }}
-      className="fixed inset-y-0 right-0 z-30 flex flex-col border-l border-line bg-canvas"
+      className={cn(
+        "flex flex-col border-l border-line bg-canvas",
+        overlay ? "h-full" : "fixed inset-y-0 right-0 z-30",
+      )}
     >
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize pane"
-        data-testid="tool-panel-resize"
-        onMouseDown={startResize}
-        onDoubleClick={() => setToolPanelWidth(TOOL_PANEL_DEFAULT_WIDTH)}
-        title="Drag to resize · double-click to reset"
-        className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-40 transition-colors hover:bg-control"
-      />
+      {!overlay && (
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-valuemin={360}
+          aria-valuenow={toolPanelWidth}
+          aria-valuemax={maxWidth}
+          onKeyDown={(event) => {
+            const step = event.key === "ArrowLeft" ? 16 : event.key === "ArrowRight" ? -16 : 0;
+            if (!step && event.key !== "Home") return;
+            event.preventDefault();
+            setToolPanelWidth(
+              Math.min(maxWidth, step ? toolPanelWidth + step : TOOL_PANEL_DEFAULT_WIDTH),
+            );
+          }}
+          aria-orientation="vertical"
+          aria-label="Resize pane"
+          data-testid="tool-panel-resize"
+          onMouseDown={startResize}
+          onDoubleClick={() => setToolPanelWidth(TOOL_PANEL_DEFAULT_WIDTH)}
+          title="Drag to resize · double-click to reset"
+          className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-40 transition-colors hover:bg-control focus-visible:bg-control"
+        />
+      )}
       {/* An artifact or the live browser is an iframe or an image that would
           swallow the mouse mid-drag; cover the pane while resizing. */}
       {resizing && <div className="absolute inset-0 z-30 cursor-col-resize" />}
@@ -264,16 +277,20 @@ export function ToolCallPanel() {
             <button
               type="button"
               onClick={() => setToolPanelOpen(false)}
-              aria-label="Close Computer"
+              aria-label={full ? "Back to chat" : "Close Computer"}
               title="Close"
               className="grid size-8 place-items-center rounded-md text-ink-secondary transition-colors hover:bg-hover hover:text-ink"
             >
-              <X className="size-[18px]" strokeWidth={1.75} />
+              {full ? (
+                <span className="text-sm">Back</span>
+              ) : (
+                <X className="size-[18px]" strokeWidth={1.75} />
+              )}
             </button>
           </div>
         </div>
-        <div className="flex items-center overflow-x-auto px-3 pb-2">
-          <div className="flex items-center gap-1">
+        <div className="flex items-center px-2 pb-2">
+          <div className="flex w-full items-center justify-around gap-0.5 overflow-x-auto">
             {/* Tab bar */}
             <TabButton
               active={panelMode === "tools"}
@@ -295,14 +312,14 @@ export function ToolCallPanel() {
                 onClick={() => setPanelMode("artifact")}
               />
             )}
-            {hasTasks && (
+            {
               <TabButton
                 active={panelMode === "tasks"}
                 icon={<ListTree className="w-3.5 h-3.5" />}
                 label="Tasks"
                 onClick={() => setPanelMode("tasks")}
               />
-            )}
+            }
             <TabButton
               active={panelMode === "files"}
               icon={<FolderOpen className="w-3.5 h-3.5" />}
@@ -325,7 +342,18 @@ export function ToolCallPanel() {
       ) : panelMode === "browser" ? (
         <BrowserLiveView />
       ) : panelMode === "tasks" ? (
-        <CoworkPanel />
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {hasTasks && (
+            <>
+              <h3 className="text-sm font-medium">This chat</h3>
+              <div className="max-h-60 overflow-auto">
+                <CoworkPanel />
+              </div>
+            </>
+          )}
+          <h3 className="mb-3 mt-4 text-sm font-medium">Saved tasks across all chats</h3>
+          <TasksSection />
+        </div>
       ) : panelMode === "files" ? (
         <WorkspaceFilesPanel />
       ) : panelMode === "activity" ? (
@@ -433,7 +461,7 @@ function TabButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors",
+        "flex min-h-11 min-w-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors",
         active
           ? "bg-selected font-medium text-ink"
           : "text-ink-secondary hover:bg-hover hover:text-ink",

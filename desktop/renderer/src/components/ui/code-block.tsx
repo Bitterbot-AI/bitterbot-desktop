@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { codeToHtml } from "shiki";
 import { cn } from "@/lib/utils";
 // Desktop: simple dark mode detection instead of next-themes
 function useTheme() {
@@ -48,6 +47,7 @@ function CodeBlockCode({
         setHighlightedHtml(null);
         return;
       }
+      const { codeToHtml } = await import("shiki");
       const html = await codeToHtml(code, {
         lang: language,
         theme,

@@ -20,7 +20,7 @@ export function UsageExplain() {
     }
   }, [request, days]);
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-2">
+    <div className="rounded-xl border border-line bg-card p-4 space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h3 className="text-sm font-medium text-foreground">Why does usage look like this?</h3>
         <button

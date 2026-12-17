@@ -437,7 +437,11 @@ export const chatHandlers: GatewayRequestHandlers = {
     const defaultLimit = 200;
     const requested = typeof limit === "number" ? limit : defaultLimit;
     const max = Math.min(hardMax, requested);
-    const sliced = rawMessages.length > max ? rawMessages.slice(-max) : rawMessages;
+    const end =
+      typeof params.through === "number"
+        ? Math.min(params.through, rawMessages.length)
+        : rawMessages.length;
+    const sliced = rawMessages.slice(Math.max(0, end - max), end);
     const sanitized = stripEnvelopeFromMessages(sliced);
     const capped = capArrayByJsonBytes(sanitized, getMaxChatHistoryMessagesBytes()).items;
     let thinkingLevel = entry?.thinkingLevel;
@@ -562,8 +566,25 @@ export const chatHandlers: GatewayRequestHandlers = {
       }>;
       timeoutMs?: number;
       idempotencyKey: string;
+      resumeOnly?: boolean;
       projectId?: string;
     };
+    // A status probe must never record another user turn or dispatch work.
+    // A cache miss after restart or eviction is ambiguous, not a refusal.
+    if (p.resumeOnly) {
+      const active = context.chatAbortControllers.get(p.idempotencyKey);
+      const cached = context.dedupe.get(`chat:${p.idempotencyKey}`);
+      const status =
+        active?.sessionKey === p.sessionKey
+          ? "in_flight"
+          : cached?.sessionKey === p.sessionKey
+            ? cached.ok
+              ? "ok"
+              : "error"
+            : "unknown";
+      respond(true, { runId: p.idempotencyKey, status });
+      return;
+    }
     const sanitizedMessageResult = sanitizeChatSendMessageInput(p.message);
     if (!sanitizedMessageResult.ok) {
       respond(
@@ -577,6 +598,14 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
+    if (p.attachments && p.attachments.length !== normalizedAttachments.length) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Invalid attachment. Remove it before sending."),
+      );
+      return;
+    }
     const rawMessage = inboundMessage.trim();
     if (!rawMessage && normalizedAttachments.length === 0) {
       respond(
@@ -594,6 +623,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           maxBytes: 5_000_000,
           log: context.logGateway,
         });
+        if (parsed.images.length !== p.attachments?.length)
+          throw new Error(
+            "An attachment was not a supported image. Remove it or choose a different file.",
+          );
         parsedMessage = parsed.message;
         parsedImages = parsed.images;
       } catch (err) {
@@ -691,6 +724,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         expiresAtMs: resolveChatRunExpiresAtMs({ now, timeoutMs }),
       });
       const ackPayload = {
+        canonicalKey: sessionKey,
         runId: clientRunId,
         status: "started" as const,
       };
@@ -763,7 +797,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           abortSignal: abortController.signal,
           images: parsedImages.length > 0 ? parsedImages : undefined,
           disableBlockStreaming: true,
-          projectId: typeof p.projectId === "string" ? p.projectId : undefined,
+          projectId: entry?.projectId ?? p.projectId,
           // The reply of an agent run reaches this surface through the agent
           // event stream, and the final payload text is discarded below. The
           // turn's generated one-line note ("Memory updated", a practice
@@ -873,6 +907,7 @@ export const chatHandlers: GatewayRequestHandlers = {
             });
           }
           context.dedupe.set(`chat:${clientRunId}`, {
+            sessionKey: rawSessionKey,
             ts: Date.now(),
             ok: true,
             payload: { runId: clientRunId, status: "ok" as const },
@@ -881,6 +916,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         .catch((err) => {
           const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
           context.dedupe.set(`chat:${clientRunId}`, {
+            sessionKey: rawSessionKey,
             ts: Date.now(),
             ok: false,
             payload: {
@@ -908,6 +944,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         summary: String(err),
       };
       context.dedupe.set(`chat:${clientRunId}`, {
+        sessionKey: rawSessionKey,
         ts: Date.now(),
         ok: false,
         payload,

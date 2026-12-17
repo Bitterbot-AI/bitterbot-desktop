@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { codeToHtml } from "shiki";
 
 const MAX_HIGHLIGHT_SIZE = 100 * 1024; // 100KB
 
@@ -35,22 +34,25 @@ export function SyntaxViewer({
     }
 
     let cancelled = false;
-    codeToHtml(code, {
-      lang: language === "plaintext" ? "text" : language,
-      theme,
-      transformers: [
-        {
-          pre(node) {
-            if (node.properties.style) {
-              node.properties.style = (node.properties.style as string).replace(
-                /background-color:[^;]+;?/g,
-                "",
-              );
-            }
-          },
-        },
-      ],
-    })
+    import("shiki")
+      .then(({ codeToHtml }) =>
+        codeToHtml(code, {
+          lang: language === "plaintext" ? "text" : language,
+          theme,
+          transformers: [
+            {
+              pre(node) {
+                if (node.properties.style) {
+                  node.properties.style = (node.properties.style as string).replace(
+                    /background-color:[^;]+;?/g,
+                    "",
+                  );
+                }
+              },
+            },
+          ],
+        }),
+      )
       .then((result) => {
         if (!cancelled) {
           setHtml(result);

@@ -12,6 +12,7 @@ import {
 } from "../../stores/cron-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useConfirm } from "../ui/confirm-dialog";
+import { LoadError } from "../ui/load-error";
 import { MonitorsSection } from "./MonitorsSection";
 import { TasksSection } from "./TasksSection";
 
@@ -19,7 +20,7 @@ const HEALTH_TONE = {
   ok: "text-success",
   warn: "text-warning",
   bad: "text-danger",
-  idle: "text-muted-foreground/60",
+  idle: "text-ink-secondary",
 } as const;
 
 /** The standing practices the gateway lists for a job (what you taught it), if any. */
@@ -66,9 +67,12 @@ function CronJobCard({
     setShowRuns(!showRuns);
   };
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
-      <div className="flex items-start gap-3">
+    <div className="rounded-xl border border-line bg-card p-4">
+      <div className="flex flex-wrap items-start gap-3">
         <button
+          role="switch"
+          aria-checked={job.enabled}
+          aria-label={job.label || "Scheduled job"}
           onClick={() => onToggle(job.id, !job.enabled)}
           className={cn(
             "mt-0.5 w-9 h-5 rounded-full transition-colors relative flex-shrink-0",
@@ -82,12 +86,12 @@ function CronJobCard({
             )}
           />
         </button>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
+        <div className="flex-1 min-w-0 basis-48 [overflow-wrap:anywhere]">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <span className="text-sm font-medium text-foreground">
               {job.label ?? "Untitled Job"}
             </span>
-            <span className="text-xs font-mono text-muted-foreground/60">{job.schedule}</span>
+            <span className="text-xs font-mono text-ink-secondary">{job.schedule}</span>
           </div>
           <p className="text-xs text-muted-foreground line-clamp-2">{job.text}</p>
           {taughtPractices(job).length > 0 && (
@@ -98,37 +102,35 @@ function CronJobCard({
               {taughtPractices(job).map((p) => (
                 <li key={p.id}>
                   You taught it: {p.statement}{" "}
-                  <span className="text-muted-foreground/60">(since {formatDate(p.savedAt)})</span>
+                  <span className="text-ink-secondary">(since {formatDate(p.savedAt)})</span>
                 </li>
               ))}
             </ul>
           )}
-          <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground/60">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-ink-secondary">
             {job.lastRunAt && <span>Last: {formatRelativeTime(job.lastRunAt)}</span>}
             {job.nextRunAt && <span>Next: {formatDateTime(job.nextRunAt)}</span>}
             {job.sessionKey && <span className="font-mono">{job.sessionKey}</span>}
           </div>
-          <div className="flex items-center gap-4 mt-1 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs">
             <span className={HEALTH_TONE[health.tone]} data-testid="cron-health">
               {health.text}
             </span>
-            <span className="text-muted-foreground/60">{describeDelivery(job)}</span>
+            <span className="text-ink-secondary">{describeDelivery(job)}</span>
             <button
               onClick={toggleRuns}
-              className="text-muted-foreground/60 hover:text-foreground underline-offset-2 hover:underline"
+              className="text-ink-secondary hover:text-foreground underline-offset-2 hover:underline"
             >
               {showRuns ? "Hide history" : "History"}
             </button>
           </div>
           {showRuns && (
             <ul className="mt-2 space-y-1 text-xs" data-testid="cron-runs">
-              {runs === undefined && <li className="text-muted-foreground/60">Loading…</li>}
-              {runs?.length === 0 && <li className="text-muted-foreground/60">No runs yet</li>}
+              {runs === undefined && <li className="text-ink-secondary">Loading…</li>}
+              {runs?.length === 0 && <li className="text-ink-secondary">No runs yet</li>}
               {runs?.map((run) => (
                 <li key={`${run.ts}:${run.status}`} className="flex gap-2">
-                  <span className="text-muted-foreground/60 flex-shrink-0">
-                    {formatDateTime(run.ts)}
-                  </span>
+                  <span className="text-ink-secondary flex-shrink-0">{formatDateTime(run.ts)}</span>
                   <span
                     className={cn(
                       "flex-shrink-0",
@@ -149,7 +151,7 @@ function CronJobCard({
             </ul>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1">
           <button
             onClick={() => onRun(job.id)}
             className="px-2 py-1 text-xs rounded bg-brand/10 text-brand hover:bg-brand/30 border border-brand/20"
@@ -196,10 +198,7 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-3"
-    >
+    <form onSubmit={handleSubmit} className="rounded-xl border border-line bg-card p-4 space-y-3">
       <h3 className="text-sm font-medium text-foreground">Add a scheduled job</h3>
       <div className="grid grid-cols-2 gap-3">
         <input
@@ -285,6 +284,7 @@ export function CronView() {
   const gwStatus = useGatewayStore((s) => s.status);
   const request = useGatewayStore((s) => s.request);
   const jobs = useCronStore((s) => s.jobs);
+  const loadError = useCronStore((s) => s.error);
   const loading = useCronStore((s) => s.loading);
   const setJobs = useCronStore((s) => s.setJobs);
   const setLoading = useCronStore((s) => s.setLoading);
@@ -412,12 +412,12 @@ export function CronView() {
   );
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Automations</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Automations</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            What your agent does without being asked: scheduled jobs, monitors and longer tasks.
+            Manage scheduled jobs, monitors and ongoing tasks.
           </p>
         </div>
         <button
@@ -434,6 +434,9 @@ export function CronView() {
         </button>
       </div>
 
+      {loadError && (
+        <LoadError subject="scheduled jobs" detail={loadError} retry={refresh} busy={loading} />
+      )}
       <div>
         <h2 className="text-lg font-semibold text-foreground">Scheduled jobs</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
@@ -443,8 +446,8 @@ export function CronView() {
       <AddCronForm onAdd={handleAdd} />
 
       <div className="space-y-3">
-        {jobs.length === 0 && !loading ? (
-          <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm">
+        {jobs.length === 0 && !loading && !loadError ? (
+          <div className="p-8 text-center text-muted-foreground text-sm rounded-xl border border-line bg-card">
             No scheduled jobs yet
           </div>
         ) : (

@@ -21,10 +21,10 @@ export function StatCard({
   tone?: string;
 }) {
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <p className="text-xs text-muted-foreground mb-1">{label}</p>
       <p className={cn("text-xl font-semibold", tone ?? "text-foreground")}>{value}</p>
-      {sub && <p className="text-xs text-muted-foreground/60 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-ink-secondary mt-1">{sub}</p>}
     </div>
   );
 }
@@ -32,7 +32,7 @@ export function StatCard({
 function BudgetBars({ budgets }: { budgets: UsageLedgerSummary["budgets"] }) {
   if (budgets.budgets.length === 0) {
     return (
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+      <div className="rounded-xl border border-line bg-card p-4">
         <h3 className="text-sm font-medium text-foreground mb-1">Budgets</h3>
         <p className="text-xs text-muted-foreground">
           No spend budgets set. In Settings, use "Add setting" to add{" "}
@@ -44,7 +44,7 @@ function BudgetBars({ budgets }: { budgets: UsageLedgerSummary["budgets"] }) {
     );
   }
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-3">
+    <div className="rounded-xl border border-line bg-card p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-foreground">Budgets</h3>
         <span className="text-2xs text-muted-foreground">
@@ -95,7 +95,7 @@ function KindStrip({ byKind }: { byKind: UsageLedgerSummary["byKind"] }) {
   const total = byKind.reduce((s, k) => s + k.cost.total, 0);
   if (byKind.length === 0) return null;
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <h3 className="text-sm font-medium text-foreground mb-3">Cost by call type</h3>
       <div className="space-y-2">
         {byKind.map((k) => {
@@ -105,7 +105,7 @@ function KindStrip({ byKind }: { byKind: UsageLedgerSummary["byKind"] }) {
               <div className="flex items-center justify-between text-xs mb-1">
                 <span className="text-foreground">
                   {kindLabel(k.key as never)}
-                  <span className="text-muted-foreground/60 ml-2">
+                  <span className="text-ink-secondary ml-2">
                     {k.calls} calls · {formatTokens(k.usage.total)} tokens
                     {k.estimatedCalls > 0 ? " · ≈" : ""}
                   </span>

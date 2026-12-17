@@ -309,7 +309,7 @@ export function SettingsForm({
 
       {/* Toolbar: search + advanced + add + save */}
       <div className="flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 max-w-sm">
+        <div className="relative min-w-0 flex-1 basis-56 max-w-sm">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <Input
             value={search}
@@ -376,9 +376,7 @@ export function SettingsForm({
                   className="w-full text-left px-2 py-1.5 hover:bg-muted/40 rounded"
                 >
                   <span className="text-sm">{row.hint.label ?? row.path}</span>
-                  <span className="ml-2 text-2xs font-mono text-muted-foreground/60">
-                    {row.path}
-                  </span>
+                  <span className="ml-2 text-2xs font-mono text-ink-secondary">{row.path}</span>
                 </button>
               </li>
             ))}
@@ -391,7 +389,13 @@ export function SettingsForm({
 
       {sections.length === 0 && (
         <div className="p-6 text-sm text-muted-foreground text-center">
-          No settings match “{search}”.
+          {search ? (
+            <>No settings match “{search}”.</>
+          ) : showAdvanced ? (
+            "No settings available."
+          ) : (
+            "No basic settings to show. Try Show advanced or Add setting."
+          )}
         </div>
       )}
 
@@ -415,9 +419,13 @@ export function SettingsForm({
                 !isDirty && setValueOf === undefined && hint.default !== undefined;
               const pinnedDefault = !isDirty && !row.isSet && setValueOf !== undefined;
               return (
-                <div key={path} className="flex items-center gap-3 px-3 py-2.5">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
+                <div
+                  key={path}
+                  data-setting={path}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 [overflow-wrap:anywhere]"
+                >
+                  <div className="min-w-0 flex-1 basis-56">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className={cn("text-sm", isDirty && "text-brand")}>
                         {hint.label ?? path}
                       </span>
@@ -453,9 +461,9 @@ export function SettingsForm({
                         <p className="text-xs text-muted-foreground mt-0.5">{hint.help}</p>
                       )
                     )}
-                    <p className="text-2xs font-mono text-muted-foreground/50 mt-0.5">{path}</p>
+                    <p className="text-2xs font-mono text-ink-secondary mt-0.5">{path}</p>
                   </div>
-                  <div className="flex-shrink-0 flex items-center gap-2">
+                  <div className="flex w-full min-w-0 max-w-full items-center gap-2 sm:w-auto">
                     <SettingControl
                       row={row}
                       value={value}
@@ -483,7 +491,7 @@ export function SettingsForm({
 }
 
 const SELECT_CLASS =
-  "h-7 w-56 text-xs font-mono px-2 rounded-md border border-input bg-transparent dark:bg-input/30";
+  "h-7 w-full min-w-0 max-w-full text-xs font-mono sm:w-56 px-2 rounded-md border border-input bg-transparent dark:bg-input/30";
 
 /**
  * Number input with its own text state: "-", "1." and "" are legitimate
@@ -535,7 +543,7 @@ function NumberField({
           onChange(n);
         }
       }}
-      className="h-7 w-56 text-xs font-mono"
+      className="h-7 w-full min-w-0 max-w-full text-xs font-mono sm:w-56"
     />
   );
 }
@@ -628,7 +636,7 @@ function SettingControl({
       placeholder={redacted ? "•••••• (set)" : hint.placeholder}
       aria-label={label}
       onChange={(e) => onChange(e.target.value)}
-      className="h-7 w-56 text-xs font-mono"
+      className="h-7 w-full min-w-0 max-w-full text-xs font-mono sm:w-56"
     />
   );
 }

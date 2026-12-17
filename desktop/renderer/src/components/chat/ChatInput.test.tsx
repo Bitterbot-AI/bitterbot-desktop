@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttachmentStore } from "../../stores/attachment-store";
@@ -60,10 +60,13 @@ describe("composer", () => {
     const user = userEvent.setup();
     render(<ChatInput />);
     await user.type(box(), "Which step still needs an owner?");
-    useChatStore.setState({ sessionKey: "b" });
-    await screen.findByDisplayValue("");
-    useChatStore.setState({ sessionKey: "a" });
-    expect(await screen.findByDisplayValue("Which step still needs an owner?")).toBeTruthy();
+    act(() => useChatStore.setState({ sessionKey: "b" }));
+    expect(box().value).toBe("");
+    await user.type(box(), "Second draft");
+    act(() => useChatStore.setState({ sessionKey: "a" }));
+    expect(box().value).toBe("Which step still needs an owner?");
+    act(() => useChatStore.setState({ sessionKey: "b" }));
+    expect(box().value).toBe("Second draft");
   });
 
   it("keeps the draft editable while disconnected but will not send", async () => {
@@ -115,16 +118,19 @@ describe("composer", () => {
     expect(box().value).toBe("");
   });
 
-  it("says why a file was not attached and sends the message without it", async () => {
+  it("requires a rejected attachment to be removed before sending", async () => {
     const user = userEvent.setup({ applyAccept: false });
     render(<ChatInput />);
     await user.upload(
       screen.getByTestId("attach-input"),
-      new File(["x"], "notes.pdf", { type: "application/pdf" }),
+      new File(["x"], "notes.exe", { type: "application/octet-stream" }),
     );
     expect((await screen.findByRole("alert")).textContent).toMatch(/Not attached\. Only PNG/);
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     await user.type(box(), "hello{Enter}");
+    expect(sendChatMessage).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove notes.exe" }));
+    await user.click(screen.getByRole("button", { name: "Send" }));
     expect(sendChatMessage).toHaveBeenCalledWith("hello", []);
   });
 
@@ -150,6 +156,7 @@ describe("composer", () => {
     await screen.findByRole("img", { name: "shot.png" });
     await user.type(box(), "What is this?{Enter}");
     expect((await screen.findByRole("alert")).textContent).toMatch(/was not sent/);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     expect(box().value).toBe("What is this?");
     expect(screen.getByRole("img", { name: "shot.png" })).toBeTruthy();
   });

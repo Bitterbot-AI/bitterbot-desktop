@@ -1,9 +1,14 @@
 import { create } from "zustand";
 import { useGatewayStore } from "./gateway-store";
+import { forgetLocalChat } from "./outbox";
+import { forgetRun, localKey } from "./session-runs";
 
 export type SessionEntry = {
   key: string;
   sessionId?: string;
+  pinned?: boolean;
+  archived?: boolean;
+  projectId?: string;
   /** A title the person gave the conversation. Wins over the derived one. */
   label?: string;
   /** A title the gateway derived from the first message. */
@@ -111,8 +116,15 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
       const res = await gateway.request<{ sessions?: SessionEntry[] }>("sessions.list", {
         includeDerivedTitles: true,
         limit: SESSIONS_LIST_LIMIT,
+        ...(gateway.hello?.features?.methods?.includes("sessions.search")
+          ? { includeOrganized: true }
+          : {}),
       });
-      if (res?.sessions) set({ sessions: res.sessions, error: null });
+      if (res?.sessions && gateway.client === useGatewayStore.getState().client)
+        set({
+          sessions: res.sessions.map((row) => ({ ...row, key: localKey(row.key) })),
+          error: null,
+        });
     } catch {
       // The list is best effort; the last good one stays on screen.
     }
@@ -126,6 +138,8 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
   },
   remove: async (key) => {
     await useGatewayStore.getState().request("sessions.delete", { key });
+    forgetRun(key);
+    forgetLocalChat(key);
     get().removeSession(key);
   },
 }));

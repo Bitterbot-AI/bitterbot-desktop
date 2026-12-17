@@ -86,7 +86,7 @@ export function P2pEnabledSwitch() {
             aria-label="P2P Mesh Enabled"
           />
           <span>P2P mesh</span>
-          <code className="text-2xs text-muted-foreground/60">p2p.enabled</code>
+          <code className="text-2xs text-ink-secondary">p2p.enabled</code>
         </label>
       )}
       {restarting !== null && (

@@ -8,8 +8,9 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { resolveGatewayHttpOrigin } from "../../lib/gateway-origin";
+import { useUIStore } from "../../stores/ui-store";
 
-type ProbeState = "probing" | "ok" | "blocked";
+type ProbeState = "probing" | "ok" | "blocked" | "failed";
 
 export function DashboardFrame({
   path,
@@ -21,6 +22,7 @@ export function DashboardFrame({
   /** Bump to force an iframe refresh (e.g. on gateway reconnect). */
   reloadKey?: unknown;
 }) {
+  const theme = useUIStore((s) => s.theme);
   const src = useMemo(() => `${resolveGatewayHttpOrigin()}${path}`, [path]);
   const sameOrigin = useMemo(() => {
     try {
@@ -29,6 +31,7 @@ export function DashboardFrame({
       return false;
     }
   }, [src]);
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ProbeState>(sameOrigin ? "probing" : "ok");
 
   useEffect(() => {
@@ -40,23 +43,35 @@ export function DashboardFrame({
     fetch(src, { cache: "no-store" })
       .then((res) => {
         if (alive) {
-          setState(res.ok ? "ok" : "blocked");
+          setState(res.ok ? "ok" : res.status === 403 || res.status === 401 ? "blocked" : "failed");
         }
       })
       .catch(() => {
         if (alive) {
-          setState("blocked");
+          setState("failed");
         }
       });
     return () => {
       alive = false;
     };
-  }, [src, sameOrigin, reloadKey]);
+  }, [src, sameOrigin, reloadKey, attempt]);
 
   if (state === "probing") {
     return <div className="flex-1 p-8 text-sm text-muted-foreground">Loading {title}…</div>;
   }
 
+  if (state === "failed")
+    return (
+      <div className="p-4" role="alert">
+        <p className="text-sm text-ink">Couldn’t open {title}. Check your gateway connection.</p>
+        <button
+          className="mt-3 rounded-lg border border-control px-3 py-2 text-sm"
+          onClick={() => setAttempt((x) => x + 1)}
+        >
+          Retry
+        </button>
+      </div>
+    );
   if (state === "blocked") {
     return (
       <div className="flex-1 p-8 max-w-lg space-y-3">
@@ -87,7 +102,7 @@ export function DashboardFrame({
   return (
     <iframe
       key={String(reloadKey ?? "")}
-      src={src}
+      src={src + "#theme=" + theme}
       className="flex-1 w-full border-0"
       title={title}
       allow="autoplay"

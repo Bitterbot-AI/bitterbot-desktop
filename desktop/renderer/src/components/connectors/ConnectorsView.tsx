@@ -5,6 +5,7 @@ import { describeError } from "../../lib/describe-error";
 import { formatRelativeTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { LoadError } from "../ui/load-error";
 
 export type ConnectorStatus = {
   name: string;
@@ -21,7 +22,7 @@ export type ConnectorStatus = {
 
 /** Plain words for a connector's state and what its tools can do. */
 export function describeConnector(c: ConnectorStatus): { tone: string; text: string } {
-  if (!c.enabled) return { tone: "text-muted-foreground/60", text: "Off" };
+  if (!c.enabled) return { tone: "text-ink-secondary", text: "Off" };
   if (c.state === "needs-sign-in") return { tone: "text-warning", text: "Needs you to sign in" };
   if (c.state === "error")
     return { tone: "text-danger", text: `Not connected: ${c.error ?? "unknown error"}` };
@@ -48,7 +49,7 @@ export function ConnectorsView() {
   const status = useGatewayStore((s) => s.status);
   const request = useGatewayStore((s) => s.request);
   const [servers, setServers] = useState<ConnectorStatus[]>([]);
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"http" | "stdio">("http");
@@ -61,9 +62,9 @@ export function ConnectorsView() {
     try {
       const res = (await request("mcp.list", {})) as { servers?: ConnectorStatus[] };
       setServers(res?.servers ?? []);
-      setUnavailable(false);
-    } catch {
-      setUnavailable(true);
+      setUnavailable(null);
+    } catch (err) {
+      setUnavailable(describeError(err));
     }
   }, [status, request]);
 
@@ -108,9 +109,9 @@ export function ConnectorsView() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-4">
+    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Connectors</h1>
+        <h1 className="text-2xl font-semibold text-foreground">Connectors</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Give your agent access to other services through MCP servers: a remote server by its
           address, or a program on this machine. Anything that changes something waits for your
@@ -118,18 +119,10 @@ export function ConnectorsView() {
         </p>
       </div>
 
-      {unavailable && (
-        <div className="p-4 text-sm rounded-xl border border-border/20 bg-card/60 text-muted-foreground">
-          Connectors are not available on this gateway. Update it, or check that the "mcp" plugin is
-          enabled.
-        </div>
-      )}
+      {unavailable && <LoadError subject="connectors" detail={unavailable} retry={refresh} />}
 
       {!unavailable && (
-        <form
-          onSubmit={add}
-          className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4 space-y-3"
-        >
+        <form onSubmit={add} className="rounded-xl border border-line bg-card p-4 space-y-3">
           <h3 className="text-sm font-medium text-foreground">Add a connector</h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <input
@@ -197,7 +190,7 @@ export function ConnectorsView() {
         return (
           <div
             key={c.name}
-            className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4"
+            className="rounded-xl border border-line bg-card p-4"
             data-testid="connector-card"
           >
             <div className="flex items-start gap-3">
@@ -231,7 +224,7 @@ export function ConnectorsView() {
                   </button>
                 )}
                 {c.connectedAt && (
-                  <p className="text-2xs text-muted-foreground/60">
+                  <p className="text-2xs text-ink-secondary">
                     Connected {formatRelativeTime(c.connectedAt)}
                   </p>
                 )}

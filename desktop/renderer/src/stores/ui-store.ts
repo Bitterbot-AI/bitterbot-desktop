@@ -12,8 +12,11 @@ export type Theme = "dark" | "light";
 export type ThemePreference = Theme | "system";
 
 interface UIState {
+  showCosts: boolean;
+  setShowCosts: (value: boolean) => void;
   activeTab: TabId;
   sidebarOpen: boolean;
+  drawerOpen: boolean;
   /** The Control Center view to return to. */
   controlTab: TabId;
   paletteOpen: boolean;
@@ -51,7 +54,7 @@ export function clampToolPanelWidth(width: number, viewport = window.innerWidth)
 function loadSavedToolPanelWidth(): number {
   try {
     const saved = Number(localStorage.getItem(TOOL_PANEL_WIDTH_KEY));
-    if (Number.isFinite(saved) && saved > 0) return clampToolPanelWidth(saved);
+    if (Number.isFinite(saved) && saved > 0) return saved;
   } catch {}
   return TOOL_PANEL_DEFAULT_WIDTH;
 }
@@ -127,8 +130,24 @@ const initialPreference = loadThemePreference();
 const initialTheme = resolveTheme(initialPreference);
 
 export const useUIStore = create<UIState>((set) => ({
+  showCosts: (() => {
+    try {
+      return localStorage.getItem("bitterbot-show-costs") === "1";
+    } catch {
+      return false;
+    }
+  })(),
+  setShowCosts: (value) => {
+    set({ showCosts: value });
+    try {
+      localStorage.setItem("bitterbot-show-costs", value ? "1" : "0");
+    } catch {
+      /* in-memory only */
+    }
+  },
   activeTab: "chat",
   sidebarOpen: loadSidebarOpen(),
+  drawerOpen: false,
   controlTab: loadControlTab(),
   paletteOpen: false,
   toolPanelOpen: false,
@@ -136,6 +155,7 @@ export const useUIStore = create<UIState>((set) => ({
   theme: initialTheme,
   themePreference: initialPreference,
   setActiveTab: (tab) => {
+    set({ drawerOpen: false });
     if (!isControlTab(tab)) {
       set({ activeTab: tab });
       return;
@@ -148,16 +168,22 @@ export const useUIStore = create<UIState>((set) => ({
   },
   toggleSidebar: () =>
     set((s) => {
+      if (window.innerWidth < 1024) return { drawerOpen: !s.drawerOpen, toolPanelOpen: false };
       saveSidebarOpen(!s.sidebarOpen);
       return { sidebarOpen: !s.sidebarOpen };
     }),
   setSidebarOpen: (open) => {
+    if (window.innerWidth < 1024) {
+      set({ drawerOpen: open, ...(open ? { toolPanelOpen: false } : {}) });
+      return;
+    }
+    if (open && window.innerWidth < 1200) set({ toolPanelOpen: false });
     saveSidebarOpen(open);
     set({ sidebarOpen: open });
   },
-  setPaletteOpen: (open) => set({ paletteOpen: open }),
-  setToolPanelOpen: (open) => set({ toolPanelOpen: open }),
-  toggleToolPanel: () => set((s) => ({ toolPanelOpen: !s.toolPanelOpen })),
+  setPaletteOpen: (open) => set({ paletteOpen: open, drawerOpen: false }),
+  setToolPanelOpen: (open) => set({ toolPanelOpen: open, drawerOpen: false }),
+  toggleToolPanel: () => set((s) => ({ toolPanelOpen: !s.toolPanelOpen, drawerOpen: false })),
   setToolPanelWidth: (width) => {
     const toolPanelWidth = clampToolPanelWidth(width);
     try {

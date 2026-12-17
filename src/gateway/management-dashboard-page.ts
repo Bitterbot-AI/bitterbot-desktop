@@ -5,6 +5,7 @@
  */
 
 import { VERSION } from "../version.js";
+import { dashboardStyles, dashboardThemeScript } from "./dashboard-styles.js";
 
 export function renderManagementDashboardPage(
   gatewayWsUrl: string,
@@ -17,14 +18,6 @@ export function renderManagementDashboardPage(
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Management Node — Bitterbot Network</title>
 <style>
-:root {
-  --bg: #0a0a14; --card: #12122a; --card-hover: #1a1a3a;
-  --border: #2a2a5a; --text: #e2e8f0; --muted: #94a3b8;
-  --primary: #6366f1; --primary-dim: rgba(99,102,241,.15);
-  --green: #22c55e; --red: #ef4444; --yellow: #eab308;
-  --orange: #f97316; --blue: #3b82f6; --purple: #8b5cf6;
-  --teal: #14b8a6; --pink: #ec4899;
-}
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
 .container { max-width: 1200px; margin: 0 auto; padding: 20px 16px; }
@@ -75,15 +68,17 @@ section.active { display: block; }
 .share-fill { height: 100%; border-radius: 3px; background: var(--primary); }
 .btn.danger { border-color: var(--red); color: var(--red); }
 .btn.danger:hover { background: rgba(239,68,68,.15); }
+${dashboardStyles}
 </style>
 </head>
 <body>
 <div class="container">
   <div class="header">
-    <h1><span>🛡️</span> Management Node <span class="conn-dot" id="conn-dot"></span></h1>
+    <h1>Network status <span class="conn-dot" id="conn-dot"></span></h1>
     <div style="font-size:0.8rem;color:var(--muted)" id="status-text">Connecting...</div>
   </div>
 
+  <div role="alert" id="load-error" hidden></div>
   <div class="tabs">
     <button class="tab active" data-tab="overview">Overview</button>
     <button class="tab" data-tab="usage">Model Usage</button>
@@ -219,6 +214,9 @@ section.active { display: block; }
 </div>
 
 <script>
+${dashboardThemeScript}
+const loadError = document.getElementById("load-error");
+function showError(message) {loadError.textContent = message; loadError.hidden = !message;}
 const WS_URL = ${JSON.stringify(gatewayWsUrl)};
 const SESSION_TOKEN_PATH = ${JSON.stringify(sessionTokenPath)};
 let GW_TOKEN = "";
@@ -274,7 +272,11 @@ function connect() {
       return;
     }
     if (msg.type === 'res') {
-      if (msg.id === 'mgmt-connect' && msg.ok) {
+      if (msg.id === 'mgmt-connect' && !msg.ok) {
+          document.getElementById('status-text').textContent = 'Connection refused';
+          showError("Check your gateway access and reconnect.");
+        }
+        if (msg.id === 'mgmt-connect' && msg.ok) {
         document.getElementById('conn-dot').className = 'conn-dot ok';
         document.getElementById('status-text').textContent = 'Connected';
         poll();
@@ -298,6 +300,7 @@ function rpc(method, params = {}) {
 
 async function pollCensus() {
   const census = await rpc('management.census');
+  showError(census ? "" : "Couldn’t refresh network status. Retrying automatically.");
   if (!census) return;
 
   document.getElementById('peer-count').textContent = census.connectedPeers ?? '—';
@@ -465,6 +468,7 @@ document.querySelectorAll('#usage-range .btn').forEach((btn) => {
 });
 
 async function poll() {
+  if(ws?.readyState !== 1 || !document.getElementById("conn-dot").classList.contains("ok")) return;
   try {
     await Promise.all([pollCensus(), pollAnomalies(), pollPeers(), pollEconomics(), pollUsage()]);
   } catch(e) { console.debug('poll error', e); }

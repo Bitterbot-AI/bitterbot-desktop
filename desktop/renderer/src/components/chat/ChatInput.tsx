@@ -3,19 +3,20 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
+  useLayoutEffect,
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
-import { sendChatMessage } from "../../lib/chat-send";
 import { cn } from "../../lib/utils";
 import { selectAttachments, useAttachmentStore } from "../../stores/attachment-store";
 import { useChatStore } from "../../stores/chat-store";
 import { useDraftStore } from "../../stores/draft-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useModelsStore } from "../../stores/models-store";
+import { submitDraft, useOutbox } from "../../stores/outbox";
 import { AttachMenu } from "./AttachMenu";
 import { ComposerAttachments } from "./ComposerAttachments";
+import { FailedSends } from "./FailedSends";
 import { ModelPicker } from "./ModelPicker";
 import { VoiceButton } from "./VoiceButton";
 
@@ -28,10 +29,11 @@ const MAX_TEXT_HEIGHT = 144;
  * reply is streaming. Each conversation keeps its own draft and images.
  */
 export function ChatInput() {
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const sessionKey = useChatStore((s) => s.sessionKey);
+  const sending = useOutbox((s) =>
+    s.attempts.some((a) => a.session === sessionKey && a.status === "sending"),
+  );
   const activeRun = useChatStore((s) => s.activeRun);
   const text = useDraftStore((s) => s.drafts[sessionKey] ?? "");
   const setDraft = useDraftStore((s) => s.setDraft);
@@ -54,7 +56,12 @@ export function ChatInput() {
   const isConnected = status === "connected";
   const isStreaming = activeRun !== null;
   const hasContent = text.trim().length > 0 || readyCount > 0;
-  const canSend = hasContent && isConnected && !sending && !preparing;
+  const canSend =
+    hasContent &&
+    isConnected &&
+    !sending &&
+    !preparing &&
+    !attachments.some((a) => a.status === "error");
 
   const handleFiles = useCallback(
     (files: File[]) => {
@@ -64,8 +71,6 @@ export function ChatInput() {
     [addAttachments, sessionKey],
   );
 
-  useEffect(() => setSendError(null), [sessionKey]);
-
   // Fit the draft, including the one restored when the conversation changes.
   useEffect(() => {
     const el = textareaRef.current;
@@ -74,31 +79,17 @@ export function ChatInput() {
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXT_HEIGHT)}px`;
   }, [text, sessionKey]);
 
-  // Opening a conversation puts the cursor in its draft.
-  useEffect(() => {
-    textareaRef.current?.focus();
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const saved = useDraftStore.getState().selection[sessionKey];
+    el.focus();
+    if (saved) el.setSelectionRange(saved[0], saved[1]);
   }, [sessionKey]);
 
-  const handleSend = useCallback(async () => {
-    const trimmed = text.trim();
-    if (!canSend) return;
-    const sent = useAttachmentStore.getState().take(sessionKey);
-    setDraft(sessionKey, "");
-    setSendError(null);
-    setSending(true);
-    try {
-      await sendChatMessage(trimmed, sent);
-    } catch (err) {
-      console.error("[chat] send failed:", err);
-      // Nothing was sent, so nothing is lost: put it all back, unless the
-      // person has already started typing something else here.
-      if (!useDraftStore.getState().drafts[sessionKey]) setDraft(sessionKey, trimmed);
-      useAttachmentStore.getState().restore(sessionKey, sent);
-      setSendError("That message was not sent. It is still here; try again.");
-    } finally {
-      setSending(false);
-    }
-  }, [text, canSend, sessionKey, setDraft]);
+  const handleSend = useCallback(() => {
+    if (canSend) submitDraft(sessionKey);
+  }, [sessionKey, canSend]);
 
   const handlePaste = useCallback(
     (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -137,18 +128,57 @@ export function ChatInput() {
 
   return (
     <div className="shrink-0 px-3 pb-3 md:px-5 md:pb-5">
+      <FailedSends draftBusy={Boolean(text || attachments.length)} />
       <div
         className="mx-auto w-full max-w-[800px] rounded-composer border border-line bg-raised shadow-composer transition-colors focus-within:border-control"
         data-slot="chat-input-wrapper"
       >
         <ComposerAttachments sessionKey={sessionKey} />
+        {text.length > 3000 && text.length <= 64000 && attachments.length < 20 && (
+          <button
+            type="button"
+            className="mx-3 mt-2 rounded-md border border-line px-3 py-1 text-xs hover:bg-hover"
+            onClick={async () => {
+              const file = new File([text], "Pasted text.txt", { type: "text/plain" });
+              const before = useAttachmentStore.getState().items[sessionKey] ?? [];
+              await addAttachments(sessionKey, [file]);
+              const item = useAttachmentStore
+                .getState()
+                .items[sessionKey]?.find(
+                  (a) => !before.some((b) => a.id === b.id) && a.document?.text === text,
+                );
+              if (!item) return;
+              if (useDraftStore.getState().drafts[sessionKey] === text) setDraft(sessionKey, "");
+              else useAttachmentStore.getState().remove(sessionKey, item.id);
+            }}
+          >
+            Attach draft as text file
+          </button>
+        )}
         <textarea
           ref={textareaRef}
           value={text}
           onChange={(e) => {
             setDraft(sessionKey, e.target.value);
-            if (sendError) setSendError(null);
           }}
+          onBlur={(e) =>
+            useDraftStore
+              .getState()
+              .rememberSelection(
+                sessionKey,
+                e.currentTarget.selectionStart,
+                e.currentTarget.selectionEnd,
+              )
+          }
+          onSelect={(e) =>
+            useDraftStore
+              .getState()
+              .rememberSelection(
+                sessionKey,
+                e.currentTarget.selectionStart,
+                e.currentTarget.selectionEnd,
+              )
+          }
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder="Message Bitterbot"
@@ -160,13 +190,9 @@ export function ChatInput() {
         <div className="flex items-center gap-1 px-2 pb-2 pt-2">
           <AttachMenu onFiles={handleFiles} />
           <p className="min-w-0 flex-1 truncate px-1 text-sm text-ink-secondary" aria-live="polite">
-            {sendError ? (
-              <span role="alert" className="text-danger">
-                {sendError}
-              </span>
-            ) : readyCount > 0 && !readsImages ? (
-              "This model may not read images."
-            ) : null}
+            {attachments.some((a) => a.image) && !readsImages
+              ? "This model may not read images."
+              : null}
           </p>
           <ModelPicker />
           <VoiceButton disabled={!isConnected} />

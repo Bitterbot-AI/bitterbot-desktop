@@ -12,6 +12,9 @@ export type GatewaySessionRow = {
   key: string;
   kind: "direct" | "group" | "global" | "unknown";
   label?: string;
+  pinned?: boolean;
+  archived?: boolean;
+  projectId?: string;
   displayName?: string;
   derivedTitle?: string;
   lastMessagePreview?: string;

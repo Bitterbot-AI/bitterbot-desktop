@@ -779,6 +779,9 @@ export function listSessionsFromStore(params: {
         origin,
         updatedAt,
         sessionId: entry?.sessionId,
+        pinned: entry?.pinned,
+        archived: entry?.archived,
+        projectId: entry?.projectId,
         systemSent: entry?.systemSent,
         abortedLastRun: entry?.abortedLastRun,
         thinkingLevel: entry?.thinkingLevel,
@@ -819,7 +822,12 @@ export function listSessionsFromStore(params: {
 
   if (typeof opts.limit === "number" && Number.isFinite(opts.limit)) {
     const limit = Math.max(1, Math.floor(opts.limit));
-    sessions = sessions.slice(0, limit);
+    if (opts.includeOrganized) {
+      const recent = sessions.filter((s) => !s.archived).slice(0, limit);
+      sessions = Array.from(
+        new Set([...recent, ...sessions.filter((s) => s.archived || s.pinned || s.projectId)]),
+      );
+    } else sessions = sessions.slice(0, limit);
   }
 
   const finalSessions: GatewaySessionRow[] = sessions.map((s) => {

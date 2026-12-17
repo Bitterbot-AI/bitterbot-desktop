@@ -55,7 +55,7 @@ export function DailyStackedChart({ daily }: { daily: UsageDailyPoint[] }) {
   const format = metric === "cost" ? formatCost : formatTokens;
 
   return (
-    <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm p-4">
+    <div className="rounded-xl border border-line bg-card p-4">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-medium text-foreground">
           Daily {metric === "cost" ? "spend" : "tokens"} by model

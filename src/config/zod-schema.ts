@@ -175,6 +175,42 @@ const UsageBudgetLimitSchema = z.object({ usd: z.number().positive() }).strict()
 
 export const BitterbotSchema = z
   .object({
+    projects: z
+      .object({
+        list: z.array(
+          z
+            .object({
+              id: z.string().regex(/^[a-zA-Z0-9_-]+$/),
+              name: z.string().trim().min(1).max(100),
+              systemPrompt: z.string().max(12000).optional(),
+              createdAt: z.number().optional(),
+              updatedAt: z.number().optional(),
+              knowledgeBase: z
+                .object({
+                  files: z
+                    .array(
+                      z
+                        .object({
+                          id: z.string().regex(/^[a-zA-Z0-9_-]+$/),
+                          name: z.string().min(1).max(160),
+                          path: z.string(),
+                          sizeBytes: z.number().nonnegative(),
+                          addedAt: z.number(),
+                        })
+                        .strict(),
+                    )
+                    .optional(),
+                  autoRag: z.boolean().optional(),
+                  ragThresholdTokens: z.number().positive().optional(),
+                })
+                .strict()
+                .optional(),
+            })
+            .strict(),
+        ),
+      })
+      .strict()
+      .optional(),
     $schema: z.string().optional(),
     meta: z
       .object({

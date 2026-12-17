@@ -113,7 +113,7 @@ export function UsageModelsTable({ models }: { models: UsageModelSummary[] }) {
           ))}
         </div>
       </div>
-      <div className="rounded-xl border border-border/20 bg-card/60 backdrop-blur-sm overflow-x-auto">
+      <div className="rounded-xl border border-line bg-card overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -164,7 +164,7 @@ export function UsageModelsTable({ models }: { models: UsageModelSummary[] }) {
                     <div className="text-foreground truncate max-w-[260px]" title={key}>
                       {m.model ?? "unknown"}
                     </div>
-                    <div className="text-2xs text-muted-foreground/60">{m.provider ?? ""}</div>
+                    <div className="text-2xs text-ink-secondary">{m.provider ?? ""}</div>
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">

@@ -20,9 +20,9 @@ export function ManagementView() {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-6 md:pt-6">
         <div>
-          <h1 className="text-xl font-bold">Management Dashboard</h1>
+          <h1 className="text-2xl font-semibold">Management</h1>
           <p className="text-sm text-muted-foreground">
             Network oversight, anomaly detection, and economic monitoring
           </p>
@@ -31,7 +31,7 @@ export function ManagementView() {
           href={dashboardUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors underline"
+          className="text-sm text-muted-foreground hover:text-foreground transition-colors underline"
         >
           Open in new tab
         </a>

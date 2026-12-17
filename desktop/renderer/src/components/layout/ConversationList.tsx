@@ -1,10 +1,17 @@
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Pin, Archive, ArchiveRestore, Folder, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type JSX } from "react";
 import { toast } from "sonner";
 import { openSession, startNewChat } from "../../lib/chat-nav";
 import { describeError } from "../../lib/describe-error";
+import { organize, useCanOrganize } from "../../lib/organize";
 import { cn } from "../../lib/utils";
+import { useAttachmentStore } from "../../stores/attachment-store";
 import { useChatStore } from "../../stores/chat-store";
+import { useDraftStore } from "../../stores/draft-store";
+import { useOutbox } from "../../stores/outbox";
+import { useProjectsStore } from "../../stores/projects-store";
+import { useReviewStore } from "../../stores/review-store";
+import { useSessionRuns, localKey } from "../../stores/session-runs";
 import {
   groupByRecency,
   sessionTitle,
@@ -67,6 +74,21 @@ function ConversationRow({
 }) {
   const [renaming, setRenaming] = useState(false);
   const title = sessionTitle(session);
+  const allowed = useCanOrganize();
+  const projects = useProjectsStore((s) => s.projects);
+  const run = useSessionRuns((s) => s.byChat[session.key]?.status);
+  const waiting = useReviewStore((s) =>
+    s.pending.some((a) => a.sessionKey && localKey(a.sessionKey) === session.key),
+  );
+  const unsent = useOutbox((s) =>
+    s.attempts.some((a) => a.session === session.key && a.status !== "sending"),
+  );
+  const hasDraft = useDraftStore((s) => Boolean(s.drafts[session.key])) || false;
+  const hasFiles = useAttachmentStore((s) => Boolean(s.items[session.key]?.length));
+  const apply = (patch: Parameters<typeof organize>[1]) =>
+    void organize(session.key, patch).catch((err) =>
+      toast.error("Couldn’t update this chat", { description: describeError(err) }),
+    );
 
   if (renaming) {
     return (
@@ -97,6 +119,12 @@ function ConversationRow({
           active && "font-medium",
         )}
       >
+        {(waiting || run) && (
+          <span className="mr-1 text-xs text-ink-secondary">{waiting ? "Review" : run} ·</span>
+        )}
+        {(unsent || hasDraft || hasFiles) && (
+          <span className="mr-1 text-xs text-ink-secondary">{unsent ? "Unsent ·" : "Draft ·"}</span>
+        )}
         {title}
       </button>
       <DropdownMenu>
@@ -119,6 +147,35 @@ function ConversationRow({
             <Pencil className="size-4" strokeWidth={1.75} />
             Rename
           </DropdownMenuItem>
+          {allowed && (
+            <>
+              <DropdownMenuItem onSelect={() => apply({ pinned: !session.pinned })}>
+                <Pin className="size-4" />
+                {session.pinned ? "Unpin" : "Pin"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => apply({ archived: !session.archived })}>
+                {session.archived ? (
+                  <ArchiveRestore className="size-4" />
+                ) : (
+                  <Archive className="size-4" />
+                )}
+                {session.archived ? "Restore" : "Archive"}
+              </DropdownMenuItem>
+              {session.projectId && (
+                <DropdownMenuItem onSelect={() => apply({ projectId: null })}>
+                  Remove from project
+                </DropdownMenuItem>
+              )}
+              {projects
+                .filter((p) => p.id !== session.projectId)
+                .map((p) => (
+                  <DropdownMenuItem key={p.id} onSelect={() => apply({ projectId: p.id })}>
+                    <Folder className="size-4" />
+                    <span className="truncate">Move to {p.name}</span>
+                  </DropdownMenuItem>
+                ))}
+            </>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={onDelete}>
             <Trash2 className="size-4" strokeWidth={1.75} />
@@ -137,8 +194,24 @@ export function ConversationList(): JSX.Element | null {
   const onChat = useUIStore((s) => s.activeTab === "chat");
   const [confirm, confirmElement] = useConfirm();
 
-  // A clean profile shows no empty section.
-  if (sessions.length === 0) return null;
+  const [showArchive, setShowArchive] = useState(false);
+  const projects = useProjectsStore((s) => s.projects);
+  const pinned = sessions.filter((s) => s.pinned && !s.archived);
+  const archived = sessions.filter((s) => s.archived);
+  const groups = [
+    { id: "pinned", label: "Pinned", sessions: pinned },
+    ...projects.map((p) => ({
+      id: "project-" + p.id,
+      label: p.name,
+      sessions: sessions.filter((s) => s.projectId === p.id && !s.archived && !s.pinned),
+    })),
+    ...groupByRecency(
+      sessions.filter(
+        (s) => !s.pinned && !s.archived && !projects.some((p) => p.id === s.projectId),
+      ),
+    ),
+    { id: "archived", label: "Archived", sessions: showArchive ? archived : [] },
+  ].filter((g) => g.sessions.length);
 
   const rename = async (key: string, title: string) => {
     try {
@@ -168,9 +241,10 @@ export function ConversationList(): JSX.Element | null {
 
   return (
     <div className="flex flex-col gap-5 px-3 pb-3">
-      {groupByRecency(sessions).map((group) => (
+      <LocalDrafts sessions={sessions} />
+      {groups.map((group) => (
         <section key={group.id} aria-label={group.label}>
-          <h2 className="px-3 pb-1 text-xs text-ink-muted">{group.label}</h2>
+          <h2 className="truncate px-3 pb-1 text-xs text-ink-muted">{group.label}</h2>
           <div className="flex flex-col gap-0.5">
             {group.sessions.map((session) => (
               <ConversationRow
@@ -184,7 +258,54 @@ export function ConversationList(): JSX.Element | null {
           </div>
         </section>
       ))}
+      {archived.length > 0 && (
+        <button
+          type="button"
+          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-secondary hover:bg-hover"
+          aria-expanded={showArchive}
+          onClick={() => setShowArchive(!showArchive)}
+        >
+          <Archive className="size-4" />
+          {showArchive ? "Hide archive" : "Archived"} ({archived.length})
+        </button>
+      )}
       {confirmElement}
     </div>
+  );
+}
+
+function LocalDrafts({ sessions }: { sessions: SessionEntry[] }) {
+  const drafts = useDraftStore((s) => s.drafts);
+  const items = useAttachmentStore((s) => s.items);
+  const attempts = useOutbox((s) => s.attempts);
+  const tracking = useSessionRuns((s) => s.byChat);
+  const current = useChatStore((s) => s.sessionKey);
+  const keys = [
+    ...new Set([
+      ...Object.keys(drafts),
+      ...Object.keys(items),
+      ...Object.keys(tracking),
+      ...attempts.map((a) => a.session),
+    ]),
+  ].filter((key) => key !== current && !sessions.some((s) => s.key === key));
+  if (!keys.length) return null;
+  return (
+    <section aria-label="Local conversations">
+      <h2 className="px-3 pb-1 text-xs text-ink-muted">In this window</h2>
+      {keys.map((key) => (
+        <button
+          type="button"
+          className="block h-9 w-full truncate rounded-md px-3 text-left text-sm hover:bg-hover"
+          key={key}
+          onClick={() => openSession(key)}
+        >
+          {drafts[key] ||
+            items[key]?.[0]?.name ||
+            attempts.find((a) => a.session === key)?.text ||
+            tracking[key]?.status ||
+            "Unsent message"}
+        </button>
+      ))}
+    </section>
   );
 }

@@ -1,8 +1,10 @@
 import { MessageSquare, Monitor, Moon, SquarePen, Sun } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAvailableFeatures } from "../../hooks/useAvailableFeatures";
 import { openSession, startNewChat } from "../../lib/chat-nav";
+import { useCanOrganize } from "../../lib/organize";
 import { CONTROL_SECTIONS, visibleNavItems } from "../../nav-manifest";
+import { useGatewayStore } from "../../stores/gateway-store";
 import { sessionTitle, useSessionsStore } from "../../stores/sessions-store";
 import { useUIStore, type TabId, type ThemePreference } from "../../stores/ui-store";
 import {
@@ -30,12 +32,6 @@ export function matchesAllWords(_value: string, search: string, keywords?: strin
   return words.every((word) => haystack.includes(word)) ? 1 : 0;
 }
 
-/**
- * Search and jump (PLAN-65). Finds a conversation by its title, goes to any
- * view this gateway offers, and runs a few commands. Matching conversation
- * content arrives with the transcript-search phase; until then this searches
- * titles only and says so.
- */
 export function CommandPalette() {
   const open = useUIStore((s) => s.paletteOpen);
   const setOpen = useUIStore((s) => s.setPaletteOpen);
@@ -43,6 +39,45 @@ export function CommandPalette() {
   const setTheme = useUIStore((s) => s.setTheme);
   const sessions = useSessionsStore((s) => s.sessions);
   const features = useAvailableFeatures();
+  const client = useGatewayStore((s) => s.client);
+  const canSearch = useCanOrganize();
+  const request = useGatewayStore((s) => s.request);
+  const [query, setQuery] = useState("");
+  const term = query.trim();
+  const [search, setSearch] = useState<{
+    results: {
+      key: string;
+      title: string;
+      snippet: string;
+      through?: number;
+      updatedAt: number | null;
+      archived: boolean;
+    }[];
+    incomplete: boolean;
+    error?: boolean;
+  }>();
+  useEffect(() => {
+    setSearch(undefined);
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    if (!canSearch || term.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void request<NonNullable<typeof search>>("sessions.search", { query: term })
+        .then((result) => {
+          if (!cancelled) setSearch(result);
+        })
+        .catch(() => {
+          if (!cancelled) setSearch({ results: [], incomplete: true, error: true });
+        });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      cancelled = true;
+    };
+  }, [client, open, term, canSearch, request]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -70,13 +105,24 @@ export function CommandPalette() {
       title="Search"
       description="Find a conversation by title, go to a view, or run a command."
       // 560px wide, in the upper third of the window.
-      contentClassName="top-[32%] sm:max-w-[560px]"
+      contentClassName="top-1/2 max-h-[90dvh] sm:max-w-[560px]"
       filter={matchesAllWords}
     >
-      <CommandInput placeholder="Search conversations and commands" />
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        maxLength={160}
+        placeholder="Search conversations and commands"
+      />
       <CommandList>
         <CommandEmpty>
-          Nothing matches. Search covers conversation titles, not their contents yet.
+          {canSearch
+            ? term.length < 2
+              ? "Enter at least two characters."
+              : !search
+                ? "Searching messages…"
+                : "No matching conversations."
+            : "Nothing matches. Search covers conversation titles, not their contents yet."}
         </CommandEmpty>
         {sessions.length > 0 && (
           <CommandGroup heading="Conversations">
@@ -91,6 +137,46 @@ export function CommandPalette() {
                 <span className="truncate">{sessionTitle(session)}</span>
               </CommandItem>
             ))}
+          </CommandGroup>
+        )}
+        {search && (
+          <CommandGroup heading="Chat history">
+            {search.results
+              .filter((r) => r.snippet || !sessions.some((s) => s.key === r.key))
+              .map((r) => {
+                const i = r.snippet.toLowerCase().indexOf(term.toLowerCase());
+                return (
+                  <CommandItem
+                    key={r.key}
+                    value={"history " + r.key}
+                    keywords={[term]}
+                    onSelect={() =>
+                      run(() =>
+                        openSession(
+                          r.key,
+                          r.through ? { through: r.through, query: term } : undefined,
+                        ),
+                      )
+                    }
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate">
+                        {r.title} {r.archived ? "· Archived" : ""}{" "}
+                        <span className="text-xs text-ink-secondary">
+                          {r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : ""}
+                        </span>
+                      </div>
+                      {i >= 0 && (
+                        <div className="truncate text-sm text-ink-secondary">
+                          {r.snippet.slice(0, i)}
+                          <mark>{r.snippet.slice(i, i + term.length)}</mark>
+                          {r.snippet.slice(i + term.length)}
+                        </div>
+                      )}
+                    </div>
+                  </CommandItem>
+                );
+              })}
           </CommandGroup>
         )}
         <CommandGroup heading="Go to">
@@ -149,6 +235,13 @@ export function CommandPalette() {
           </CommandItem>
         </CommandGroup>
       </CommandList>
+      {search?.incomplete && (
+        <p role="status" className="px-4 py-2 text-xs text-ink-secondary">
+          {search.error
+            ? "Message search unavailable. Showing titles only."
+            : "Partial results. Some conversations could not be searched."}
+        </p>
+      )}
     </CommandDialog>
   );
 }
