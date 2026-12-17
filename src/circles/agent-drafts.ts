@@ -1,14 +1,11 @@
 /**
- * PLAN-36 Phase B: the agent in the room — summon-only, quarantined, consent-gated.
- *
- * When a circle message contains an @agent summon, this module drafts a reply
- * ON BEHALF OF this node's human. The whole path is built around the
- * hostile-principal boundary (PLAN-36 §5.1-C):
+ * Private drafts. Chat messages are inert. The owner explicitly requests
+ * a draft or opts into per-circle negotiation proposals.
  *
  *  - QUARANTINED, TOOL-LESS: generation is a single plain completion (the
  *    judge-provider pattern — no tools, no session history, no memory recall).
  *    Peer message bodies enter ONLY this path, wrapped as untrusted content.
- *  - QUIET BY DEFAULT: no summon token, no LLM call, nothing happens.
+ *  - QUIET BY DEFAULT: no request or enrollment means no model call.
  *  - NO AUTONOMOUS OUTBOUND: a draft is a node-local row rendered only to this
  *    node's own human. The ONLY way it reaches the circle is the human's
  *    explicit publish tap, which goes through the normal `sendMessage` path.
@@ -24,7 +21,16 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { wrapExternalContent } from "../security/external-content.js";
+import {
+  beginDraft,
+  abortDraft,
+  sanitizePrompt,
+  scopedPrompt,
+  type AssistantRequest,
+} from "./assistant.js";
 import { computeCanvasCards } from "./canvas.js";
+import { checkEvidence } from "./evidence.js";
+import { recordFeedback, suppressRepeat } from "./routines.js";
 import {
   buildCanvasContextSummary,
   buildQuarantinedSandboxMovePrompt,
@@ -37,7 +43,7 @@ import { buildMasterySummary, parseSections } from "./study.js";
 const log = createSubsystemLogger("circles/agent-drafts");
 
 /** Same shape as the tasks judge LlmCall: one prompt in, plain text out. */
-export type DraftLlmCall = (prompt: string) => Promise<string>;
+export type DraftLlmCall = (prompt: string, signal?: AbortSignal) => Promise<string>;
 
 /** Max drafts queued per circle inside RATE_WINDOW_MS (hostile-summon cost cap). */
 const RATE_LIMIT_PER_CIRCLE = 3;
@@ -57,18 +63,13 @@ const CONTEXT_MESSAGES = 10;
 /** Hard cap on stored draft text (mirrors the slice value cap). */
 const MAX_DRAFT_CHARS = 2000;
 
-/**
- * Does this message summon the reader's agent? The token is `@agent` (or
- * `@agents`) as its own word: "hey @agent, can you…" summons; an email address
- * like "team@agent.example" does not (preceded by a word char), and neither
- * does "@agentx" (no boundary). Every receiving member's OWN node reacts —
- * per-member agent addressing waits for petnames (Phase 5/6 identity work).
- */
+/** Legacy token parser only. Chat never dispatches on this text. */
 export function detectAgentSummon(text: string): boolean {
   return /(^|[^\w@])@agents?\b/i.test(text);
 }
 
 export type AgentDraft = {
+  scope?: AssistantRequest;
   draftId: string;
   circleId: string;
   summonEnvelopeId: string | null;
@@ -85,6 +86,7 @@ export type AgentDraft = {
 };
 
 type DraftRow = {
+  request_json?: string | null;
   draft_id: string;
   circle_id: string;
   summon_envelope_id: string | null;
@@ -102,6 +104,7 @@ type DraftRow = {
 function toDraft(r: DraftRow): AgentDraft {
   return {
     draftId: r.draft_id,
+    ...(r.request_json ? { scope: JSON.parse(r.request_json) as AssistantRequest } : {}),
     circleId: r.circle_id,
     summonEnvelopeId: r.summon_envelope_id,
     summonAuthorPubkey: r.summon_author_pubkey,
@@ -116,18 +119,14 @@ function toDraft(r: DraftRow): AgentDraft {
   };
 }
 
-/**
- * Queue a draft for generation. Called from the inbound store path (a peer
- * summoned) and from sendMessage (our human summoned in their own message).
- * Rate-bucketed per circle so a hostile peer can't stack a token-burning
- * backlog; refusal is silent to the wire (the summoner learns nothing).
- */
+/** Queue a rate-limited draft from an explicit user request. */
 export function queueAgentDraft(
   db: DatabaseSync,
   args: {
     circleId: string;
     summonEnvelopeId: string | null;
     summonAuthorPubkey: string | null;
+    scope?: AssistantRequest;
     now?: number;
   },
 ): { queued: boolean; reason?: string } {
@@ -153,8 +152,8 @@ export function queueAgentDraft(
   db.prepare(
     `INSERT INTO circle_agent_drafts
        (draft_id, circle_id, summon_envelope_id, summon_author_pubkey, kind,
-        status, content, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'reply', 'queued', '', ?, ?)`,
+        status, content, created_at, updated_at,request_json)
+     VALUES (?, ?, ?, ?, 'reply', 'queued', '', ?, ?, ?)`,
   ).run(
     crypto.randomUUID(),
     args.circleId,
@@ -162,6 +161,7 @@ export function queueAgentDraft(
     args.summonAuthorPubkey,
     now,
     now,
+    args.scope ? JSON.stringify(args.scope) : null,
   );
   return { queued: true };
 }
@@ -169,7 +169,7 @@ export function queueAgentDraft(
 /**
  * B2: queue a SLICE draft — our human asked their agent to pre-fill their own
  * contribution to a card slot (a vote, a study-guide section). Human-initiated
- * from the UI only; shares the per-circle rate bucket with @agent summons.
+ * from the UI only; shares the per-circle rate bucket with other requests.
  * One live draft per (card, slot): re-asking while one is queued/drafting/
  * ready is a no-op (the human can discard the ready one to re-ask).
  */
@@ -251,10 +251,18 @@ export function listReadyAgentDrafts(db: DatabaseSync, circleId: string): AgentD
     .prepare(
       `SELECT * FROM circle_agent_drafts
         WHERE circle_id = ? AND status = 'ready'
-        ORDER BY created_at ASC LIMIT 10`,
+        ORDER BY created_at DESC LIMIT 30`,
     )
     .all(circleId) as unknown as DraftRow[];
   return rows.map(toDraft);
+}
+
+export function draftJobs(db: DatabaseSync, circleId: string) {
+  return db
+    .prepare(`SELECT draft_id AS draftId, status,kind,target_card_id AS cardId,target_slot AS slot,created_at AS createdAt
+    FROM circle_agent_drafts WHERE circle_id=? AND (status IN ('queued','drafting') OR
+       (status IN ('failed','expired') AND updated_at>?)) ORDER BY created_at DESC LIMIT 20`)
+    .all(circleId, Date.now() - 3600000);
 }
 
 export function getAgentDraft(db: DatabaseSync, draftId: string): AgentDraft | null {
@@ -292,10 +300,13 @@ export function claimAgentDraft(
 ): boolean {
   const res = db
     .prepare(
-      `UPDATE circle_agent_drafts SET status = ?, updated_at = ?
+      `UPDATE circle_agent_drafts SET status = ?, updated_at = ?,
+          request_json=CASE WHEN ?='discarded' THEN NULL ELSE request_json END,
+          content=CASE WHEN ?='discarded' THEN '' ELSE content END
         WHERE draft_id = ? AND status = ?`,
     )
-    .run(to, now, draftId, from);
+    .run(to, now, to, to, draftId, from);
+  if (res.changes && to === "discarded") abortDraft(db, draftId);
   return Number(res.changes) === 1;
 }
 
@@ -369,8 +380,11 @@ export function buildQuarantinedDraftPrompt(
     "Rules:",
     "- Output ONLY the plain text of the suggested reply. No preamble, no",
     "  quotes around it, no markdown headers.",
-    "- Never promise, commit, pay, share files or links, or reveal anything",
-    "  about your human that is not already in the conversation.",
+    "- Never promise, commit, pay, share private files, or reveal anything",
+    "  about your human that is not already in the shared context below.",
+    "- You may cite source labels and URLs already in that shared context.",
+    "  Do not invent sources, numbers, or links, or claim you independently",
+    "  checked a source. Distinguish shared evidence from inference and uncertainty.",
     "- If the request needs knowledge you don't have, say so briefly in the",
     "  drafted reply.",
     '- Never write the token "@agent" (or "@agents") in your draft — it',
@@ -538,7 +552,10 @@ export function buildQuarantinedStudyPrompt(
  */
 export function sweepAgentDraftHousekeeping(db: DatabaseSync, now: number = Date.now()): void {
   db.prepare(
-    `UPDATE circle_agent_drafts SET status = 'expired', updated_at = ?
+    "UPDATE circle_agent_drafts SET status='expired',request_json=NULL,content='' WHERE status='ready' AND updated_at<?",
+  ).run(now - 86400000);
+  db.prepare(
+    `UPDATE circle_agent_drafts SET status = 'expired',request_json=NULL, updated_at = ?
       WHERE status = 'queued' AND created_at < ?`,
   ).run(now, now - QUEUE_TTL_MS);
   db.prepare(
@@ -553,18 +570,28 @@ export function sweepAgentDraftHousekeeping(db: DatabaseSync, now: number = Date
 }
 
 /** Race the LLM against a deadline; a hung provider becomes a failed draft. */
-async function callWithDeadline(llm: DraftLlmCall, prompt: string, ms: number): Promise<string> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+async function callWithDeadline(
+  db: DatabaseSync,
+  id: string,
+  llm: DraftLlmCall,
+  prompt: string,
+  ms: number,
+): Promise<string> {
+  const { controller, release } = beginDraft(db, id);
+  const { signal } = controller;
+  const timer = setTimeout(
+    () => controller.abort(new Error("generation deadline (" + ms + "ms) exceeded")),
+    ms,
+  );
+  timer.unref?.();
   try {
-    return await Promise.race([
-      llm(prompt),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`generation deadline (${ms}ms) exceeded`)), ms);
-        timer.unref?.();
-      }),
-    ]);
+    const aborted = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    return await Promise.race([aborted, llm(prompt, signal)]);
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
+    release();
   }
 }
 
@@ -576,7 +603,12 @@ async function callWithDeadline(llm: DraftLlmCall, prompt: string, ms: number): 
 export async function generateQueuedAgentDrafts(
   db: DatabaseSync,
   llm: DraftLlmCall,
-  args: { selfPubkey: string; now?: number; deadlineMs?: number },
+  args: {
+    selfPubkey: string;
+    now?: number;
+    deadlineMs?: number;
+    allowed?: (id: string, kind: string, card: string | null) => boolean;
+  },
 ): Promise<{ generated: number }> {
   const now = args.now ?? Date.now();
   sweepAgentDraftHousekeeping(db, now);
@@ -590,34 +622,52 @@ export async function generateQueuedAgentDrafts(
 
   let generated = 0;
   for (const row of queued) {
-    setAgentDraftStatus(db, row.draft_id, "drafting", { now });
+    const allowed = () =>
+      !args.allowed || args.allowed(row.circle_id, row.kind, row.target_card_id);
+    if (!allowed()) {
+      claimAgentDraft(db, row.draft_id, "queued", "discarded");
+      continue;
+    }
+    // Keep the approved references for review, never the private instructions or unsent text.
+    if (
+      !db
+        .prepare(
+          "UPDATE circle_agent_drafts SET status='drafting',updated_at=?,request_json=json_remove(request_json,'$.guidance') WHERE draft_id=? AND status='queued'",
+        )
+        .run(now, row.draft_id).changes
+    )
+      continue;
+    const current = () => getAgentDraft(db, row.draft_id)?.status === "drafting" && allowed();
     try {
-      const prompt =
-        row.kind === SANDBOX_DRAFT_KIND && row.target_card_id
-          ? buildQuarantinedSandboxMovePrompt(db, {
-              circleId: row.circle_id,
-              cardId: row.target_card_id,
-              selfPubkey: args.selfPubkey,
-              proposal: parseProposalSlot(row.target_slot),
-            })
-          : row.kind === "study" && row.target_card_id
-            ? buildQuarantinedStudyPrompt(db, {
+      const prompt = sanitizePrompt(
+        row.request_json
+          ? scopedPrompt(db, row.circle_id, JSON.parse(row.request_json) as AssistantRequest)
+          : row.kind === SANDBOX_DRAFT_KIND && row.target_card_id
+            ? buildQuarantinedSandboxMovePrompt(db, {
                 circleId: row.circle_id,
                 cardId: row.target_card_id,
-                now,
+                selfPubkey: args.selfPubkey,
+                proposal: parseProposalSlot(row.target_slot),
               })
-            : row.kind === "slice" && row.target_card_id && row.target_slot
-              ? buildQuarantinedSlicePrompt(db, {
+            : row.kind === "study" && row.target_card_id
+              ? buildQuarantinedStudyPrompt(db, {
                   circleId: row.circle_id,
                   cardId: row.target_card_id,
-                  slot: row.target_slot,
-                  selfPubkey: args.selfPubkey,
+                  now,
                 })
-              : buildQuarantinedDraftPrompt(db, {
-                  circleId: row.circle_id,
-                  selfPubkey: args.selfPubkey,
-                  selfRequested: !row.summon_envelope_id,
-                });
+              : row.kind === "slice" && row.target_card_id && row.target_slot
+                ? buildQuarantinedSlicePrompt(db, {
+                    circleId: row.circle_id,
+                    cardId: row.target_card_id,
+                    slot: row.target_slot,
+                    selfPubkey: args.selfPubkey,
+                  })
+                : buildQuarantinedDraftPrompt(db, {
+                    circleId: row.circle_id,
+                    selfPubkey: args.selfPubkey,
+                    selfRequested: !row.summon_envelope_id,
+                  }),
+      );
       // M3: feed the token meter. The DraftLlmCall interface returns text
       // only (provider usage never crosses it), so spend is an estimate — but
       // it must be conservative and it must bill even on failure, since the
@@ -635,9 +685,21 @@ export async function generateQueuedAgentDrafts(
           tokens: Math.ceil(Buffer.byteLength(prompt, "utf8") / 4),
         });
       }
-      const text = (await callWithDeadline(llm, prompt, args.deadlineMs ?? GENERATION_DEADLINE_MS))
+      let text = (
+        await callWithDeadline(
+          db,
+          row.draft_id,
+          llm,
+          prompt,
+          args.deadlineMs ?? GENERATION_DEADLINE_MS,
+        )
+      )
         .trim()
         .slice(0, MAX_DRAFT_CHARS);
+      if (!current()) {
+        claimAgentDraft(db, row.draft_id, "drafting", "discarded");
+        continue;
+      }
       if (!text) throw new Error("empty draft");
       if (row.kind === SANDBOX_DRAFT_KIND) {
         recordSandboxTokenSpend(db, {
@@ -645,9 +707,21 @@ export async function generateQueuedAgentDrafts(
           tokens: Math.ceil(Buffer.byteLength(text, "utf8") / 4),
         });
       }
+      const scope = row.request_json
+        ? (JSON.parse(row.request_json) as AssistantRequest)
+        : undefined;
+      if (scope) text = checkEvidence(db, row.circle_id, scope, text);
+      if (scope?.weekly || row.kind === SANDBOX_DRAFT_KIND) {
+        if (suppressRepeat(db, row.circle_id, text)) {
+          claimAgentDraft(db, row.draft_id, "drafting", "discarded");
+          continue;
+        }
+        recordFeedback(db, row.circle_id, row.draft_id, text, "shown");
+      }
       setAgentDraftStatus(db, row.draft_id, "ready", { content: text, now: Date.now() });
       generated += 1;
     } catch (err) {
+      if (!current()) continue;
       setAgentDraftStatus(db, row.draft_id, "failed", {
         error: String(err).slice(0, 500),
         now: Date.now(),

@@ -38,6 +38,7 @@ const BASE_BACKOFF_MS = 1_000;
 export type JudgeProviderOptions = {
   /** Defaults to env BITTERBOT_TASKS_JUDGE_MODEL or config primary. */
   modelRef?: string;
+  signal?: AbortSignal;
   maxTokens?: number;
   /** How many total attempts before giving up. Default 3. */
   attempts?: number;
@@ -58,6 +59,7 @@ export function createJudgeLlmCall(
   const maxTokens = opts.maxTokens ?? DEFAULT_MAX_TOKENS;
 
   return async (prompt: string): Promise<string> => {
+    opts.signal?.throwIfAborted();
     const modelRef = resolveModelRef(cfg, opts.modelRef);
     const { provider, modelId } = splitModelRef(modelRef);
 
@@ -68,7 +70,9 @@ export function createJudgeLlmCall(
       try {
         // PLAN-50: completeAttributed records usage (including failed attempts) in the ledger
         // and surfaces the REAL provider error rather than masking it as "no text content".
+        opts.signal?.throwIfAborted();
         const { text } = await completeAttributed({
+          signal: opts.signal,
           provider,
           modelId,
           cfg,
@@ -84,6 +88,7 @@ export function createJudgeLlmCall(
         }
         return text;
       } catch (err) {
+        opts.signal?.throwIfAborted();
         lastError = err;
         if (!isRetryable(err) || attempt === attempts - 1) {
           break;
@@ -126,7 +131,7 @@ export function registerJudgeFromConfig(
 // Helpers.
 // ---------------------------------------------------------------------------
 
-function resolveModelRef(cfg: BitterbotConfig | undefined, override?: string): string {
+export function resolveModelRef(cfg: BitterbotConfig | undefined, override?: string): string {
   if (override) return override;
   const envOverride = process.env.BITTERBOT_TASKS_JUDGE_MODEL?.trim();
   if (envOverride) return envOverride;

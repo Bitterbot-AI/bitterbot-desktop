@@ -47,6 +47,10 @@ interface Props {
   focusEnvelopeId?: string | null;
   /** Called once the jump has been handled (found or not). */
   onFocusConsumed?: () => void;
+  onAtBottom?: (atBottom: boolean) => void;
+  onThread?: (m: CircleMessage) => void;
+  onAsk?: (m: CircleMessage) => void;
+  onRetry?: (m: CircleMessage) => void;
   onReply: (m: CircleMessage) => void;
   /** Phase D: reactions + pins folded from the event log. */
   annotations?: MessageAnnotations;
@@ -99,6 +103,10 @@ export function CircleMessageList({
   focusEnvelopeId,
   onFocusConsumed,
   onReply,
+  onAtBottom,
+  onThread,
+  onAsk,
+  onRetry,
   annotations,
   onToggleReaction,
   onJoinInvite,
@@ -152,6 +160,7 @@ export function CircleMessageList({
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
     atBottomRef.current = true;
+    onAtBottom?.(true);
     setPendingNew(0);
   };
 
@@ -228,6 +237,7 @@ export function CircleMessageList({
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_SLACK_PX;
     atBottomRef.current = atBottom;
+    onAtBottom?.(atBottom);
     if (atBottom) setPendingNew(0);
   };
 
@@ -423,6 +433,20 @@ export function CircleMessageList({
                 >
                   <Reply className="w-3.5 h-3.5" />
                 </button>
+                {m.envelopeId && onThread && (
+                  <button className="p-1 text-xs" onClick={() => onThread(m)}>
+                    Thread
+                  </button>
+                )}
+                {m.envelopeId && onAsk && m.kind !== "system" && (
+                  <button
+                    className="p-1 text-xs text-circle-agent"
+                    aria-label="Ask privately about message"
+                    onClick={() => onAsk(m)}
+                  >
+                    Ask
+                  </button>
+                )}
                 {onAddToCanvas && (
                   <button
                     type="button"
@@ -528,11 +552,6 @@ export function CircleMessageList({
                     {isAgent && (
                       <span className="text-badge font-bold uppercase tracking-wide rounded px-1.5 py-0.5 bg-circle-agent-soft text-circle-agent">
                         agent
-                      </span>
-                    )}
-                    {isSelf && !isAgent && (
-                      <span className="text-badge font-bold uppercase tracking-wide rounded px-1.5 py-0.5 bg-circle-you-soft text-circle-you">
-                        you
                       </span>
                     )}
                     {m.kind !== "message" && (
@@ -661,21 +680,38 @@ export function CircleMessageList({
                     ))}
                   </div>
                 )}
-                {isSelf && m.deliveryStatus && m.deliveryStatus !== "delivered" && (
-                  <span
-                    className={cn(
-                      "inline-block mt-1 text-badge font-medium rounded px-1.5 py-0.5",
-                      m.deliveryStatus === "failed"
-                        ? "bg-destructive/10 text-destructive"
-                        : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {m.deliveryStatus === "failed"
-                      ? "not delivered"
-                      : m.deliveryStatus === "partial"
-                        ? "partly delivered"
-                        : "sending…"}
-                  </span>
+                {isSelf && m.deliveryStatus && !m.deleted && (
+                  <div className="flex flex-wrap gap-2 mt-1 text-xs text-muted-foreground">
+                    <details>
+                      <summary className="cursor-pointer">
+                        {m.deliveryStatus === "delivered"
+                          ? m.recipients?.length
+                            ? "Delivered"
+                            : "Sent"
+                          : m.deliveryStatus === "queued"
+                            ? "Queued for pickup"
+                            : m.deliveryStatus === "failed"
+                              ? "Not delivered"
+                              : m.deliveryStatus === "partial"
+                                ? "Partly delivered"
+                                : "Sending…"}
+                      </summary>
+                      {m.recipients?.map((r) => (
+                        <div key={r.peer}>
+                          {members.find((x) => x.memberPubkey === r.peer)?.displayName ?? "Member"}{" "}
+                          · {r.state}
+                        </div>
+                      ))}
+                    </details>
+                    {onRetry &&
+                      (m.deliveryStatus === "failed" ||
+                        m.deliveryStatus === "partial" ||
+                        (m.deliveryStatus === "pending" && Date.now() - m.createdAt > 60000)) && (
+                        <button className="underline" onClick={() => onRetry(m)}>
+                          Retry failed
+                        </button>
+                      )}
+                  </div>
                 )}
               </div>
             </div>

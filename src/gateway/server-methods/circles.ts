@@ -135,7 +135,8 @@ async function getService(): Promise<
   // would all lie whenever drafts are actually enabled (Phase C review).
   // Generation itself still runs only on the scheduler's sweep.
   const { createJudgeLlmCall } = await import("../../tasks/judge-provider.js");
-  const draftLlm = createJudgeLlmCall(config, { maxTokens: 700 });
+  const draftLlm = (prompt: string, signal?: AbortSignal) =>
+    createJudgeLlmCall(config, { maxTokens: 700, signal })(prompt);
   return { ok: true, service: new CirclesService({ db, config, draftLlm }) };
 }
 
@@ -229,7 +230,7 @@ export const circlesHandlers: GatewayRequestHandlers = {
           // (allowlisted on receipt; null until their node ships the field).
           agentPosture:
             m.memberPubkey === selfPubkey
-              ? svc.service.selfAgentPosture()
+              ? svc.service.selfAgentPosture(c.circleId)
               : (presence.get(m.memberPubkey)?.agentPosture ?? null),
         };
       }),
@@ -485,6 +486,8 @@ export const circlesHandlers: GatewayRequestHandlers = {
             targetPubkey: sendToPubkey,
             circleName,
           });
+          if (sent.failed.length)
+            throw new Error("Could not reach this member. Share an invitation link instead.");
           respond(
             true,
             { ...invite, sentVia: sent.viaCircleId, delivered: sent.delivered },
@@ -773,8 +776,21 @@ export const circlesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "circleId required"));
       return;
     }
+    if (typeof params.revisionsFor === "string") {
+      const { cardRevisions } = await import("../../circles/canvas.js");
+      respond(
+        true,
+        { revisions: cardRevisions(svc.service.dbHandle, circleId, params.revisionsFor) },
+        undefined,
+      );
+      return;
+    }
     const state = svc.service.canvasState(circleId);
-    respond(true, { cards: state.cards, removed: state.removed }, undefined);
+    respond(
+      true,
+      { cards: state.cards, removed: state.removed, history: svc.service.historyStatus(circleId) },
+      undefined,
+    );
   },
 
   "circles.canvas.put": async ({ params, respond }) => {
@@ -798,7 +814,14 @@ export const circlesHandlers: GatewayRequestHandlers = {
       // A new card gets a fresh id; an update targets an existing cardId.
       const cardId = typeof params.cardId === "string" ? params.cardId : crypto.randomUUID();
       const cardType = typeof params.cardType === "string" ? params.cardType : "note";
-      const result = await svc.service.putCanvasCard({ circleId, cardId, cardType, title, text });
+      const result = await svc.service.putCanvasCard({
+        circleId,
+        cardId,
+        cardType,
+        title,
+        text,
+        task: params.task,
+      });
       respond(true, { ...result, cardId }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
@@ -946,13 +969,130 @@ export const circlesHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "circleId required"));
       return;
     }
-    if (!svc.service.agentDraftsEnabled()) {
-      respond(true, { drafts: [] }, undefined);
-      return;
-    }
-    respond(true, { drafts: svc.service.agentDrafts(circleId) }, undefined);
+    respond(true, svc.service.assistantState(circleId), undefined);
   },
 
+  "circles.assistant.set": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      const { circleId, mode } = params;
+      if (
+        typeof circleId !== "string" ||
+        (mode !== "off" && mode !== "request" && mode !== "proactive")
+      )
+        throw new Error("Choose an assistant mode");
+      svc.service.setAssistantMode(circleId, mode);
+      respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
+  "circles.retry": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      if (typeof params.circleId !== "string" || typeof params.envelopeId !== "string")
+        throw new Error("Select a message to retry");
+      await svc.service.retryDelivery(params.circleId, params.envelopeId);
+      respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
+
+  // Distinct method names fail closed on gateways predating scoped requests.
+  "circles.assistant.routine": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      const { circleId } = params;
+      if (typeof circleId !== "string" || !circleId) throw new Error("Choose a circle");
+      svc.service.scheduleRoutine(circleId, params.routine);
+      respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
+  "circles.assistant.feedback": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      const { circleId } = params;
+      if (typeof circleId !== "string" || !circleId) throw new Error("Choose a circle");
+      svc.service.rateDraft(circleId, String(params.draftId), params.vote);
+      respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
+  "circles.assistant.search": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      const { circleId } = params;
+      if (typeof circleId !== "string" || !circleId) throw new Error("Choose a circle");
+      respond(true, { results: await svc.service.searchPublic(circleId, params.query) }, undefined);
+    } catch {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Search unavailable. Check your web provider or paste a public HTTPS URL.",
+        ),
+      );
+    }
+  },
+  "circles.assistant.source": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      const { circleId } = params;
+      if (typeof circleId !== "string" || !circleId) throw new Error("Choose a circle");
+      respond(true, await svc.service.fetchPublic(circleId, params.url), undefined);
+    } catch {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Could not verify this public page. Check the link and web fetch settings.",
+        ),
+      );
+    }
+  },
+  "circles.assistant.request": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      if (typeof params.circleId !== "string" || !params.scope)
+        throw new Error("Select a circle and sources");
+      respond(
+        true,
+        svc.service.requestAgentReplyDraft({ circleId: params.circleId, scope: params.scope }),
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
+  "circles.assistant.share": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      const { draftId, destination, text } = params;
+      if (
+        typeof draftId !== "string" ||
+        typeof text !== "string" ||
+        (destination !== "review" && destination !== "canvas" && destination !== "procedure")
+      )
+        throw new Error("Invalid draft destination");
+      respond(true, await svc.service.publishAgentDraft({ draftId, text, destination }), undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
   "circles.drafts.request": async ({ params, respond }) => {
     const svc = await getService();
     if (!svc.ok) {
@@ -995,7 +1135,7 @@ export const circlesHandlers: GatewayRequestHandlers = {
           ? svc.service.requestAgentStudyDraft({ circleId, cardId })
           : cardId
             ? svc.service.requestAgentSliceDraft({ circleId, cardId, slot })
-            : svc.service.requestAgentReplyDraft({ circleId }),
+            : svc.service.requestAgentReplyDraft({ circleId, scope: params.scope }),
         undefined,
       );
     } catch (err) {
@@ -1339,7 +1479,16 @@ export const circlesHandlers: GatewayRequestHandlers = {
     respond(
       true,
       {
-        messages: svc.service.messages(circleId, limit, before, beforeId),
+        messages: svc.service.messages(
+          circleId,
+          limit,
+          before,
+          beforeId,
+          typeof params.query === "string" ? params.query : undefined,
+          typeof params.threadRoot === "string" ? params.threadRoot : undefined,
+        ),
+        threaded: typeof params.threadRoot === "string",
+        searched: typeof params.query === "string",
         // Phase D: reactions + pins ride the same response so one refresh
         // paints the whole conversation state. Pinned messages are resolved
         // server-side by envelope id (no window limit — review F4).

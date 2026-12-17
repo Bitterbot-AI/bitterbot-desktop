@@ -157,7 +157,7 @@ describe("circle lifecycle (Phase B)", () => {
     });
     render(<CirclesView />);
     await userEvent.click(await screen.findByRole("button", { name: /New circle/i }));
-    await userEvent.type(screen.getByPlaceholderText("bbc1.…"), CODE);
+    await userEvent.type(screen.getByPlaceholderText("Paste an invite link or code"), CODE);
     // Pasting is not joining: the code is verified and the signer shown first.
     await userEvent.click(screen.getByRole("button", { name: /Check invite/i }));
     expect(await screen.findByText(/signed by someone you don't know/)).toBeTruthy();
@@ -180,7 +180,7 @@ describe("circle lifecycle (Phase B)", () => {
     render(<CirclesView />);
     // The only circle is archived → nothing auto-selected, no hidden-tile
     // dead-end; the empty state (with its CTA) shows instead.
-    expect(await screen.findByText(/No circles yet/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Make progress together." })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Old crew" })).toBeNull();
   });
 
@@ -207,8 +207,8 @@ describe("circle lifecycle (Phase B)", () => {
       return base(method, params);
     });
     render(<CirclesView />);
-    // Chip reads the roster's self row (agentPosture: "summon-only").
-    const chip = await screen.findByRole("button", { name: /Agents: summon-only/ });
+    await userEvent.click(await screen.findByRole("button", { name: "Open private assistant" }));
+    const chip = await screen.findByRole("button", { name: "Disable for all circles" });
     await userEvent.click(chip);
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("circles.agentDrafts.set", { enabled: false }),
@@ -219,6 +219,8 @@ describe("circle lifecycle (Phase B)", () => {
     stubRpcs();
     const base = requestMock.getMockImplementation()!;
     requestMock.mockImplementation((method: string, params?: unknown) => {
+      if (method === "circles.drafts.list")
+        return Promise.resolve({ mode: "proactive", enabled: true, drafts: [], jobs: [] });
       if (method === "circles.sandbox.state") {
         return Promise.resolve({
           generationEnabled: false,
@@ -232,7 +234,7 @@ describe("circle lifecycle (Phase B)", () => {
     });
     render(<CirclesView />);
     // Ticking the box would be a silent no-op — it must say so and disable.
-    expect(await screen.findByText(/Agent generation is off on this node/)).toBeTruthy();
+    expect(await screen.findByText(/Canvas assistance is off/)).toBeTruthy();
     const checkbox = screen.getByRole("checkbox");
     expect((checkbox as HTMLInputElement).disabled).toBe(true);
   });
@@ -304,6 +306,7 @@ describe("circle lifecycle (Phase B)", () => {
     });
     render(<CirclesView />);
     // The backend-with-no-UI gap is closed: balances render in the roster pane.
+    await userEvent.click(await screen.findByRole("button", { name: /^members$/i }));
     expect(await screen.findByText("Shared tab")).toBeTruthy();
     expect(screen.getByText(/is owed \$12\.50/)).toBeTruthy();
     expect(screen.getByText(/owes \$12\.50/)).toBeTruthy();

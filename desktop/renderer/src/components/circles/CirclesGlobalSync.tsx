@@ -27,7 +27,12 @@ export function CirclesGlobalSync() {
   // Inbound (direct dial or mailbox drain) pushes a "circles" event.
   useGatewayEvent(
     "circles",
-    useCallback(() => void refreshList(), [refreshList]),
+    useCallback(
+      (payload: unknown) => {
+        if ((payload as { source?: string })?.source !== "drafts") void refreshList();
+      },
+      [refreshList],
+    ),
   );
 
   return null;

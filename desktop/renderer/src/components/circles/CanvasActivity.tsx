@@ -76,7 +76,9 @@ export function CanvasLiveStrip({
   const part = sandbox?.participation ?? null;
   const paused = Boolean(part?.pausedAt);
   const budgetPaused = paused && /budget/.test(part?.pauseReason ?? "");
-  const sessions = sandbox?.sessions ?? [];
+  const sessions = (sandbox?.sessions ?? []).filter((s) =>
+    cards?.some((c) => c.cardType === "negotiation" && c.cardId === s.cardId),
+  );
 
   const proposals = (drafts ?? []).filter((d) => d.kind === "sandbox" && d.targetCardId);
   const thinkingIds = (sandbox?.thinkingCardIds ?? []).filter(

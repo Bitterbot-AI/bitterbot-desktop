@@ -43,6 +43,39 @@ describe("startCirclesScheduler", () => {
     h.stop();
   });
 
+  it("keeps mail and presence moving during recovery and prevents overlapping sweeps", async () => {
+    let finish!: (value: { applied: number; changed: boolean }) => void;
+    const recovery = vi.fn(
+      () =>
+        new Promise<{ applied: number; changed: boolean }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { svc, calls } = stubService({ recoverHistory: recovery });
+    const onInbound = vi.fn();
+    const h = startCirclesScheduler({
+      getConfig: () => ({ circles: { enabled: true } }),
+      resolveService: async () => svc,
+      pollIntervalMs: 1000,
+      presenceIntervalMs: 2000,
+      onInbound,
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls.poll).toBe(6);
+    expect(calls.heartbeat).toBeGreaterThan(1);
+    expect(recovery).toHaveBeenCalledOnce();
+    finish({ applied: 0, changed: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onInbound).toHaveBeenCalledWith({ count: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(recovery).toHaveBeenCalledTimes(2);
+    h.stop();
+    onInbound.mockClear();
+    finish({ applied: 32, changed: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onInbound).not.toHaveBeenCalled();
+  });
+
   it("polls on the fast cadence but throttles presence to its sub-cadence", async () => {
     const { svc, calls } = stubService();
     const h = startCirclesScheduler({

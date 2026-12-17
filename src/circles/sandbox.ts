@@ -719,6 +719,11 @@ export function computeSandboxSessions(
     enrollments.push({ authorPubkey: e.row.author_pubkey, mode, updatedAt: e.updatedAt });
   }
   enrollments.sort((a, b) => (a.authorPubkey < b.authorPubkey ? -1 : 1));
+  const electorate = (
+    db
+      .prepare("SELECT member_pubkey FROM circle_members WHERE circle_id=? AND status='active'")
+      .all(circleId) as { member_pubkey: string }[]
+  ).map((r) => r.member_pubkey);
   const speakers = enrollments.filter((e) => e.mode !== "off").map((e) => e.authorPubkey);
 
   // One session per LIVE CARD — the card is the session. A frame event, when
@@ -822,12 +827,18 @@ export function computeSandboxSessions(
       for (const line of card.text.split("\n")) {
         const label = line.trim().slice(0, 200);
         if (!label) continue;
-        const optionId = `opt-${label
+        const slug = label
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "")
-          .slice(0, 24)}`;
-        if (!SLUG_RE.test(optionId) || options.has(optionId)) continue;
+          .slice(0, 24);
+        // Preserve existing IDs for old ballots. Disambiguate collisions without dropping non-Latin labels.
+        const legacy = "opt-" + slug;
+        if (options.get(legacy)?.label === label) continue;
+        const optionId = options.has(legacy)
+          ? "opt-" + crypto.createHash("sha256").update(label).digest("hex").slice(0, 28)
+          : legacy;
+        if (options.has(optionId)) continue;
         options.set(optionId, {
           optionId,
           label,
@@ -868,8 +879,10 @@ export function computeSandboxSessions(
       const cur = latestVote.get(m.authorPubkey);
       if (!cur || m.round > cur.round) latestVote.set(m.authorPubkey, m);
     }
-    const votes: Record<string, string[]> = {};
+    const votes: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
     for (const v of latestVote.values()) {
+      if (card.cardType === "decision" && (!electorate.includes(v.authorPubkey) || v.agentAuthored))
+        continue;
       (votes[v.optionId] ??= []).push(v.authorPubkey);
     }
     // Legacy slice votes (the pre-sandbox Decision poll) still count when
@@ -878,9 +891,20 @@ export function computeSandboxSessions(
     const optionByLabel = new Map([...options.values()].map((o) => [o.label.trim(), o.optionId]));
     for (const slice of card.slices) {
       if (slice.slot !== "vote") continue;
-      if (latestVote.has(slice.authorPubkey)) continue;
+      if (
+        card.cardType === "decision"
+          ? !electorate.includes(slice.authorPubkey)
+          : latestVote.has(slice.authorPubkey)
+      )
+        continue;
       const optionId = optionByLabel.get(slice.value.trim());
       if (!optionId) continue;
+      if (card.cardType === "decision") {
+        for (const key of Object.keys(votes)) {
+          votes[key] = votes[key]!.filter((pk) => pk !== slice.authorPubkey);
+          if (!votes[key]!.length) delete votes[key];
+        }
+      }
       const arr = (votes[optionId] ??= []);
       if (!arr.includes(slice.authorPubkey)) arr.push(slice.authorPubkey);
     }
@@ -1014,8 +1038,9 @@ export function computeSandboxSessions(
     // who speaks has voted. Surfaced only — ratifying stays a human act.
     const voterEntries = Object.entries(votes);
     const allVoters = new Set(voterEntries.flatMap(([, v]) => v));
+    const eligible = card.cardType === "decision" ? electorate : speakers;
     const agreedOptionId =
-      voterEntries.length === 1 && speakers.length > 0 && speakers.every((pk) => allVoters.has(pk))
+      voterEntries.length === 1 && eligible.length > 0 && eligible.every((pk) => allVoters.has(pk))
         ? (voterEntries[0]![0] ?? null)
         : null;
 

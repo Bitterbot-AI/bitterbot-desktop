@@ -23,6 +23,7 @@ export function InvitePanel({
   circleId,
   circleName,
   initialJoinCode,
+  onStartWithTemplate,
 }: {
   onClose: () => void;
   circleId?: string;
@@ -30,6 +31,7 @@ export function InvitePanel({
   /** Deep-link prefill (bitterbot://join#…): fills the join field and runs
    * the trust preview automatically. Joining still needs the explicit tap. */
   initialJoinCode?: string;
+  onStartWithTemplate?: () => void;
 }) {
   const request = useGatewayStore((s) => s.request);
   const refresh = useCirclesStore((s) => s.refresh);
@@ -47,7 +49,7 @@ export function InvitePanel({
     );
     const seen = new Map<string, string>();
     for (const c of circles) {
-      if (c.status !== "active") continue;
+      if (c.status !== "active" || c.kind === "practice" || c.members.length !== 2) continue;
       for (const m of c.members) {
         if (m.isSelf || current.has(m.memberPubkey) || seen.has(m.memberPubkey)) continue;
         seen.set(m.memberPubkey, memberName(m));
@@ -238,6 +240,17 @@ export function InvitePanel({
 
         {local && <p className="text-xs text-destructive">{local}</p>}
 
+        {!scoped && !invite && !initialJoinCode && onStartWithTemplate && (
+          <button
+            type="button"
+            onClick={onStartWithTemplate}
+            disabled={minting || creating}
+            className="text-sm text-circle-you underline disabled:opacity-50"
+          >
+            Start with a project brief
+          </button>
+        )}
+
         {scoped && knownConnections.length > 0 && (
           <div className="space-y-2">
             <h3 className="font-medium text-sm">Add someone you know</h3>
@@ -395,7 +408,7 @@ export function InvitePanel({
                 <textarea
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
-                  placeholder="bbc1.…"
+                  placeholder="Paste an invite link or code"
                   className="w-full h-16 text-xs font-mono rounded border bg-muted p-2"
                 />
                 <button
