@@ -50,6 +50,27 @@ describe("browser live view RPC scope gating", () => {
   });
 });
 
+describe("project scope gating", () => {
+  it.each([
+    "projects.list",
+    "projects.get",
+    "projects.context",
+    "projects.create",
+    "projects.update",
+    "projects.delete",
+    "projects.files.list",
+    "projects.files.upload",
+    "projects.files.delete",
+    "sessions.search",
+    "sessions.patch",
+  ])("%s requires owner access", (method) => {
+    expect(
+      authorizeGatewayMethod(method, operatorWith(["operator.read", "operator.write"]))?.message,
+    ).toContain("operator.admin");
+    expect(authorizeGatewayMethod(method, operatorWith(["operator.admin"]))).toBeNull();
+  });
+});
+
 describe("tool output RPC scope gating", () => {
   // Tool output is command output and file contents: the gate 866c6891 closed.
   // The lease that reopens it for the owner's pane must not be reachable with

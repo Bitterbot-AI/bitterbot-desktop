@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { link, mkdtemp, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
 import { resolveStateDir } from "../../config/paths.js";
 import type { SessionEntry } from "../../config/sessions.js";
@@ -91,6 +91,50 @@ it("keeps an uploaded reference in its own project and removes its file and cont
   await call("projects.files.delete", { projectId, fileId: file.id });
   expect(await context(projectId)).toBeNull();
   await expect(readFile(file.path)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("skips replaced files, hard links and directory links without touching another project's data", async () => {
+  const { project: a } = await call("projects.create", { name: "First" });
+  const { project: b } = await call("projects.create", { name: "Second" });
+  const upload = async (projectId: string, body: string) =>
+    (
+      await call("projects.files.upload", {
+        projectId,
+        fileName: "brief.txt",
+        content: Buffer.from(body).toString("base64"),
+      })
+    ).file;
+  const first = await upload(a.id, "alpha");
+  const other = await upload(b.id, "bravo");
+  const read = async () =>
+    (await call("projects.context", { projectId: a.id })).context.knowledgeContext;
+  expect(await read()).toContain("alpha");
+  await writeFile(first.path, "bravo");
+  expect(await read()).toBeNull();
+  await unlink(first.path);
+  await link(other.path, first.path);
+  expect(await read()).toBeNull();
+  await unlink(first.path);
+  const root = dirname(first.path);
+  await rename(root, root + "-original");
+  await symlink(dirname(other.path), root, process.platform === "win32" ? "junction" : "dir");
+  expect(await read()).toBeNull();
+  const respond = vi.fn();
+  await projectsHandlers["projects.files.upload"]({
+    respond,
+    params: {
+      projectId: a.id,
+      fileName: "test.txt",
+      content: Buffer.from("test").toString("base64"),
+    },
+  } as never);
+  expect(respond).toHaveBeenCalledWith(
+    false,
+    undefined,
+    expect.objectContaining({ code: "UNAVAILABLE" }),
+  );
+  await call("projects.files.delete", { projectId: a.id, fileId: first.id });
+  expect(await readFile(other.path, "utf8")).toBe("bravo");
 });
 
 it("enforces the project-wide byte limit and rejects incompatible files without changing the list", async () => {

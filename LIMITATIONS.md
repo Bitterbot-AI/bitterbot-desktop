@@ -55,9 +55,12 @@ open an issue.
 - **Your prompts go where your model is.** Memory lives on your disk. With a
   cloud model provider, each prompt (including the memories recalled into it)
   is sent to that provider. Only a local model keeps it on the machine.
-- **Memory governance is not active.** The code for sensitivity tagging,
-  per-memory TTL and access control exists, but nothing calls it: every
-  memory is treated the same. What does work: the Memory tab (and the
+- **Memory controls have limits.** Guest memory searches and file reads
+  require explicit sharing and normal sensitivity. Search, indexed file
+  reads and the Memory list and detail views check expiration before the
+  next cleanup cycle. These checks do not erase source files, exports,
+  existing transcripts or information already sent to a model. They do
+  not isolate projects or replace filesystem permissions. The Memory tab (and the
   `memory.*` RPCs, and `bitterbot memory forget|edit|export|import`) let you
   view, edit, forget, export and import memories, retire settled facts and
   remove learned preferences, and a forget or retire you make is not undone

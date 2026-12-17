@@ -86,6 +86,16 @@ Turning recovery off clears the saved copies. This requires a token and browser
 support for Web Crypto. Anyone with access to the same browser profile and
 credential can read the drafts. Reattach files before sending.
 
+In a project conversation, **Ctrl+K** or **Cmd+K** searches that project's
+titles and messages. Open a conversation outside a project for global search.
+An older gateway that cannot confirm the filter shows only local project titles.
+Project instructions, files and project chat history require an administrator.
+The gateway checks the conversation's saved membership before using project
+instructions. This search filter does not separate the agent's long-term memory.
+New uploads are checked against their saved content hash before use. A linked
+or modified file is skipped. To replace it, remove the reference and upload
+the new version. Older uploads lack hashes until you upload them again.
+
 Expand a **memory result** to inspect snippets returned by a recorded search.
 These are historical results. Other context may also have influenced the reply.
 Administrators can select **Check saved memory** on eligible results. If the

@@ -75,6 +75,20 @@ beforeEach(() => {
 });
 
 describe("listing", () => {
+  it("skips unpublished expirations on detail reads and across page boundaries", () => {
+    for (let i = 0; i < 4; i++) insert("note_ttl" + i, "Temporary");
+    db.prepare("UPDATE chunks SET governance_json=? WHERE id LIKE 'note_ttl%'").run(
+      JSON.stringify({ lifespanPolicy: "ttl", ttlMs: 1000 }),
+    );
+    const first = listMemories(db, { limit: 2 });
+    expect(first.memories.map((row) => row.id)).toEqual(["seed_frozen", "note_2"]);
+    expect(
+      listMemories(db, { limit: 2, cursor: first.nextCursor! }).memories.map((row) => row.id),
+    ).toEqual(["fact_1"]);
+    expect(getMemory(db, "note_ttl0")).toBeNull();
+    expect(getMemory(db, "fact_gone")).toBeNull();
+  });
+
   it("lists the agent's own memories, newest first, without forgotten ones", () => {
     const { memories } = listMemories(db);
     expect(memories.map((m) => m.id)).toEqual(["seed_frozen", "note_2", "fact_1"]);

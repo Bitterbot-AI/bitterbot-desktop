@@ -327,7 +327,34 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
         }
         if (width === 1440 && theme === "dark") {
           const sessionList = structuredClone(RESPONSES["sessions.list"]);
+          const searchScopes = [];
           gateway.scenario.intercept = (ws, frame) => {
+            if (frame.method === "sessions.search") {
+              searchScopes.push(frame.params.projectId);
+              const result = RESPONSES["sessions.search"]({ query: "weekly comparison" });
+              const scope =
+                frame.params.query === "unscoped" ? {} : { projectId: frame.params.projectId };
+              ws.send(
+                JSON.stringify({
+                  type: "res",
+                  id: frame.id,
+                  ok: true,
+                  payload: {
+                    ...result,
+                    ...scope,
+                    results: [
+                      ...result.results,
+                      {
+                        key: "chat-demo-2",
+                        title: "Outside this project",
+                        snippet: "weekly comparison from sibling",
+                      },
+                    ],
+                  },
+                }),
+              );
+              return true;
+            }
             if (!["sessions.patch", "sessions.list"].includes(frame.method)) return false;
             const item = sessionList.sessions.find((s) => s.key === frame.params.key);
             if (frame.method === "sessions.patch") Object.assign(item, frame.params);
@@ -356,6 +383,26 @@ export async function checkWorkflows(browser, gateway, out, solidPng) {
           await button(p, "Manage Release reports").click();
           await p.getByRole("textbox", { name: "Instructions" }).waitFor();
           await shot("project");
+          await p.keyboard.press("Escape");
+          await p.keyboard.press("Control+k");
+          const scoped = p.getByPlaceholder("Search Release reports and commands");
+          const palette = p.getByRole("dialog").filter({ has: scoped });
+          await scoped.waitFor();
+          assert.equal(await palette.getByText("Draft the release notes for 1.15").count(), 0);
+          await scoped.fill("weekly comparison");
+          await palette.locator("mark").first().waitFor();
+          await palette
+            .getByText("Searching in Release reports", { exact: true })
+            .or(palette.getByText("Searching in", { exact: true }))
+            .first()
+            .waitFor();
+          assert.equal(await palette.locator("mark").first().textContent(), "weekly comparison");
+          assert.equal(await palette.getByText("Outside this project").count(), 0);
+          await shot("project-search");
+          await scoped.fill("unscoped");
+          await palette.getByText("Message search unavailable. Showing titles only.").waitFor();
+          assert.equal(await palette.locator("mark").count(), 0);
+          assert.deepEqual(searchScopes, ["research", "research"]);
           await p.keyboard.press("Escape");
           gateway.scenario.intercept = undefined;
           await p

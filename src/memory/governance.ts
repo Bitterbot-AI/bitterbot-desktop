@@ -10,6 +10,8 @@ import { setChunkLifecycle, setChunkProvenance } from "./chunk-writer.js";
 import type { ProvenanceNode } from "./crystal-types.js";
 import { tagSensitivity } from "./guest-access.js";
 import { ensureColumn } from "./memory-schema.js";
+import { activePolicy, POLICY_COLUMNS, type PolicyRow } from "./retrieval-policy.js";
+
 const log = createSubsystemLogger("memory/governance");
 
 export type AccessContext = {
@@ -45,52 +47,21 @@ export class MemoryGovernance {
    */
   canAccess(crystalId: string, context: AccessContext): boolean {
     const row = this.db
-      .prepare(`SELECT governance_json, lifecycle FROM chunks WHERE id = ?`)
-      .get(crystalId) as { governance_json: string | null; lifecycle: string | null } | undefined;
+      .prepare(`SELECT ${POLICY_COLUMNS} FROM chunks WHERE id = ?`)
+      .get(crystalId) as PolicyRow | undefined;
 
     if (!row) {
       return false;
     }
 
-    // Expired crystals are not accessible
-    if (row.lifecycle === "expired") {
-      return false;
-    }
-
-    try {
-      const governance = row.governance_json ? JSON.parse(row.governance_json) : {};
-
-      // Confidential crystals: never share externally
-      if (governance.sensitivity === "confidential") {
-        return context.actor === "local_agent";
-      }
-
-      // Private: only local agent
-      if (governance.accessScope === "private") {
-        return context.actor === "local_agent";
-      }
-
-      // Shared: local agent + authenticated sessions
-      if (governance.accessScope === "shared") {
-        if (context.actor === "local_agent") {
-          return true;
-        }
-        if (context.sessionKey) {
-          return true;
-        } // authenticated session
-        return false;
-      }
-
-      // Public: anyone
-      if (governance.accessScope === "public") {
-        return true;
-      }
-    } catch (err) {
-      log.warn(`canAccess: failed to parse governance for crystal ${crystalId}: ${String(err)}`);
-    }
-
-    // Default: allow local agent, deny others
-    return context.actor === "local_agent";
+    const governance = activePolicy(row);
+    if (!governance) return false;
+    if (context.actor === "local_agent") return true;
+    if (governance.sensitivity !== undefined && governance.sensitivity !== "normal") return false;
+    return (
+      governance.accessScope === "public" ||
+      (governance.accessScope === "shared" && Boolean(context.sessionKey?.trim()))
+    );
   }
 
   /**

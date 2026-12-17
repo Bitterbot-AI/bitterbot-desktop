@@ -18,9 +18,10 @@
  */
 
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MEMORY_DIR = join(ROOT, "src", "memory");
 
 const ALLOWED = new Set(["circles-store.ts", "migrations.ts"]);
@@ -43,7 +44,7 @@ function* walk(dir) {
 
 const violations = [];
 for (const file of walk(MEMORY_DIR)) {
-  const base = file.split("/").pop();
+  const base = basename(file);
   if (ALLOWED.has(base)) continue;
   const lines = readFileSync(file, "utf8").split("\n");
   lines.forEach((line, i) => {

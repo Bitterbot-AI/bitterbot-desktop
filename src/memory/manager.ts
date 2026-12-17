@@ -127,7 +127,7 @@ import {
 import { MemoryGovernance } from "./governance.js";
 import { detectGraphGaps, emitGraphBridgeSignal } from "./graph-bridge-target.js";
 import { insertTrainingPair } from "./graph-optimizer.js";
-import { filterGuestResults, guestMayReadPath } from "./guest-access.js";
+import { filterGuestResults, guestMayReadPath, type GuestCandidate } from "./guest-access.js";
 import { HormonalStateManager } from "./hormonal.js";
 import {
   bm25RankToScore,
@@ -210,6 +210,12 @@ import { ProspectiveMemoryEngine } from "./prospective-memory.js";
 import { computeRecencyBoost, type RecencyConfig } from "./recency-boost.js";
 import { ReconsolidationEngine } from "./reconsolidation.js";
 import { readRegistryProvenances } from "./registry-provenance.js";
+import {
+  activeCandidates,
+  activePolicy,
+  POLICY_COLUMNS,
+  type PolicyRow,
+} from "./retrieval-policy.js";
 import {
   RetrievalObservability,
   TIME_WINDOW_LANE_MS,
@@ -1370,24 +1376,28 @@ export class MemoryIndexManager implements MemorySearchManager {
     }
   }
 
-  /** PLAN-53 G2: search for a non-owner sender. Over-fetches, then filters. */
+  /** PLAN-53 G2: guest retrieval never records owner evidence or touches the ledger. */
   async guestSearch(
     query: string,
     opts?: { maxResults?: number; minScore?: number; sessionKey?: string },
   ): Promise<MemorySearchResult[]> {
     const want = opts?.maxResults ?? this.settings.query.maxResults;
-    // PLAN-55 Phase 2: superseded tags carry ledger values; never for a guest.
-    const results = await this.search(query, {
+    const results = await this.searchInner(query, {
       ...opts,
       maxResults: want * 3,
-      tagSuperseded: false,
-      // PLAN-59 Phase 0: guest searches are not owner evidence.
-      observe: false,
+      guest: true,
     });
     // PLAN-58: a guest learns nothing about the shape of the owner's index.
     return filterGuestResults(this.db, results)
       .slice(0, want)
-      .map(({ channels: _c, fusion: _f, ...rest }) => rest);
+      .map(({ path, startLine, endLine, source, score, snippet }) => ({
+        path,
+        startLine,
+        endLine,
+        source,
+        score,
+        snippet,
+      }));
   }
 
   guestMayRead(relPath: string): boolean {
@@ -1402,7 +1412,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       sessionKey?: string;
       /**
        * PLAN-55 Phase 2: rank superseded results last and tag them with the
-       * ledger's current value. Owner searches only; guestSearch passes false.
+       * ledger's current value. Owner searches only.
        */
       tagSuperseded?: boolean;
       /**
@@ -1417,7 +1427,7 @@ export class MemoryIndexManager implements MemorySearchManager {
        * evidence row (`memory_search`, `deep_recall`, ...). Optional.
        */
       caller?: string;
-      /** PLAN-59 Phase 0: `false` skips the evidence row (guest searches). */
+      /** PLAN-59 Phase 0: `false` skips the evidence row. */
       observe?: boolean;
     },
   ): Promise<MemorySearchResult[]> {
@@ -1664,6 +1674,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       sessionKey?: string;
       /** See search(): the instant the query is asked, for age-dependent boosts. */
       now?: number;
+      guest?: boolean;
     },
     layers?: SearchLayerCounts,
   ): Promise<MemorySearchResult[]> {
@@ -1689,15 +1700,21 @@ export class MemoryIndexManager implements MemorySearchManager {
       Math.max(1, Math.floor(maxResults * hybrid.candidateMultiplier)),
     );
 
-    const keywordResults = hybrid.enabled
+    const keywords = hybrid.enabled
       ? await this.searchKeyword(cleaned, candidates).catch(() => [])
       : [];
 
     const queryVec = (await this.embedQueryWithTimeout(cleaned)) as number[];
     const hasVector = queryVec.some((v) => v !== 0);
-    const vectorResults = hasVector
+    const vectors = hasVector
       ? await this.searchVector(queryVec, candidates, cleaned).catch(() => [])
       : [];
+    const eligible = <T extends GuestCandidate & { id: string }>(rows: T[]) => {
+      const live = activeCandidates(this.db, rows);
+      return opts?.guest ? filterGuestResults(this.db, live) : live;
+    };
+    const keywordResults = eligible(keywords);
+    const vectorResults = eligible(vectors);
 
     const useRrf = hybrid.mergeStrategy === "rrf";
 
@@ -1767,7 +1784,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       // PLAN-18 Phase 2/5 — graph reader as a 3rd RRF channel. Silently
       // skipped if the knowledge graph isn't yet populated, or if the
       // sage config disables the reader.
-      const graphChannel = await this.computeGraphChannel(cleaned).catch(() => []);
+      const graphChannel = eligible(await this.computeGraphChannel(cleaned).catch(() => []));
       sageGraphChannel = graphChannel;
       if (layers) {
         layers.graphHits = graphChannel.length;
@@ -1943,6 +1960,9 @@ export class MemoryIndexManager implements MemorySearchManager {
     if (layers) {
       layers.fused = results.length;
     }
+    // Guest queries must not change what the owner recalls or what the agent
+    // decides to research, even when no hits survived the policy check.
+    if (opts?.guest) return results;
     this.trackSearchHits(results);
     this.recordSageSignals(cleaned, results, sageGraphChannel, sageVectorTopIds, sageKeywordTopIds);
 
@@ -2366,6 +2386,7 @@ export class MemoryIndexManager implements MemorySearchManager {
 
   async readFile(params: {
     relPath: string;
+    guest?: boolean;
     from?: number;
     lines?: number;
   }): Promise<{ text: string; path: string }> {
@@ -2419,6 +2440,16 @@ export class MemoryIndexManager implements MemorySearchManager {
       throw new Error("path required");
     }
     const content = await fs.readFile(absPath, "utf-8");
+    // Recheck the exact bytes after the asynchronous file read. An index
+    // entry must never authorize sharing a newer, unreviewed file.
+    if (params.guest) {
+      if (!guestMayReadPath(this.db, relPath, content)) throw new Error("Memory unavailable");
+    } else {
+      const indexed = this.db
+        .prepare(`SELECT ${POLICY_COLUMNS} FROM chunks WHERE path=? AND source='memory'`)
+        .all(relPath) as PolicyRow[];
+      if (indexed.some((row) => !activePolicy(row))) throw new Error("Memory unavailable");
+    }
     if (!params.from && !params.lines) {
       return { text: content, path: relPath };
     }

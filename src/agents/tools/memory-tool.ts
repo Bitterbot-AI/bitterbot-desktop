@@ -100,7 +100,11 @@ export function createMemorySearchTool(options: {
         agentId,
       });
       if (!manager) {
-        return jsonResult({ results: [], disabled: true, error });
+        return jsonResult({
+          results: [],
+          disabled: true,
+          error: options.memoryGuest ? GUEST_REFUSAL : error,
+        });
       }
       try {
         const citationsMode = resolveMemoryCitationsMode(cfg);
@@ -112,7 +116,6 @@ export function createMemorySearchTool(options: {
         const rawResults = options.memoryGuest
           ? ((await manager.guestSearch?.(query, searchOpts)) ?? [])
           : await manager.search(query, { ...searchOpts, caller: "memory_search" });
-        const status = manager.status();
         const decorated = decorateCitations(rawResults, includeCitations);
         // PLAN-58: per-channel diagnostics are model input, so their size is
         // a config decision ("ranks" by default); a guest never sees them.
@@ -120,6 +123,8 @@ export function createMemorySearchTool(options: {
           ? "off"
           : (resolveMemorySearchConfig(cfg, agentId)?.query.channelDiagnostics ?? "ranks");
         const results = projectChannelDiagnostics(decorated, diagnostics);
+        if (options.memoryGuest) return jsonResult({ results, citations: citationsMode });
+        const status = manager.status();
         // PLAN-40 funnel: the tool's return IS model input, so dream-origin
         // hits here are genuine consumption (unlike manager.search() calls
         // from the CLI or deep-recall candidate sweeps, which must never
@@ -140,9 +145,7 @@ export function createMemorySearchTool(options: {
           /* funnel unavailable — non-critical */
         }
         // The ledger holds facts about the owner; a guest never sees it.
-        const canonical = options.memoryGuest
-          ? []
-          : resolveCanonicalLookup(cfg, manager, query ?? "");
+        const canonical = resolveCanonicalLookup(cfg, manager, query ?? "");
         return jsonResult({
           // PLAN-33 Phase 4: ledger-first — authoritative exact-key hits before
           // the fuzzy semantic results. Omitted entirely when there is no match.
@@ -155,7 +158,11 @@ export function createMemorySearchTool(options: {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        return jsonResult({ results: [], disabled: true, error: message });
+        return jsonResult({
+          results: [],
+          disabled: true,
+          error: options.memoryGuest ? GUEST_REFUSAL : message,
+        });
       }
     },
   };
@@ -188,21 +195,32 @@ export function createMemoryGetTool(options: {
         agentId,
       });
       if (!manager) {
-        return jsonResult({ path: relPath, text: "", disabled: true, error });
-      }
-      if (options.memoryGuest && !manager.guestMayRead?.(relPath)) {
-        return jsonResult({ path: relPath, text: "", disabled: true, error: GUEST_REFUSAL });
+        return jsonResult({
+          path: relPath,
+          text: "",
+          disabled: true,
+          error: options.memoryGuest ? GUEST_REFUSAL : error,
+        });
       }
       try {
+        if (options.memoryGuest && !manager.guestMayRead?.(relPath)) {
+          return jsonResult({ path: relPath, text: "", disabled: true, error: GUEST_REFUSAL });
+        }
         const result = await manager.readFile({
           relPath,
+          ...(options.memoryGuest ? { guest: true } : {}),
           from: from ?? undefined,
           lines: lines ?? undefined,
         });
         return jsonResult(result);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        return jsonResult({ path: relPath, text: "", disabled: true, error: message });
+        return jsonResult({
+          path: relPath,
+          text: "",
+          disabled: true,
+          error: options.memoryGuest ? GUEST_REFUSAL : message,
+        });
       }
     },
   };

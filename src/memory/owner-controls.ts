@@ -82,6 +82,7 @@ import type {
   PracticesStore,
   PracticeUpsertResult,
 } from "./practices.js";
+import { activePolicy } from "./retrieval-policy.js";
 import type { MergeResult, TaskTypesStore } from "./task-types.js";
 
 /** Id prefixes of memories that exist only in the database (the agent's own). */
@@ -146,7 +147,7 @@ const isEditable = (row: Pick<ChunkRow, "id" | "lifecycle">): boolean =>
   kindOf(row.id) === "own" && row.lifecycle !== "frozen";
 
 const SUMMARY_COLUMNS =
-  "rowid, id, source, path, semantic_type, lifecycle, lifecycle_state, importance_score, created_at, updated_at, substr(text, 1, 240) AS text";
+  "rowid, id, source, path, semantic_type, lifecycle, lifecycle_state, importance_score, created_at, updated_at, governance_json, substr(text, 1, 240) AS text";
 
 function toSummary(row: ChunkRow): MemorySummary {
   return {
@@ -205,11 +206,20 @@ export function listMemories(
     where.push("rowid < ?");
     args.push(opts.cursor);
   }
-  const rows = db
-    .prepare(
-      `SELECT ${SUMMARY_COLUMNS} FROM chunks WHERE ${where.join(" AND ")} ORDER BY rowid DESC LIMIT ?`,
-    )
-    .all(...args, limit + 1) as unknown as ChunkRow[];
+  // Expiry may precede the cleanup job. Page past those rows so the cursor
+  // always points to a visible memory and a full page is possible.
+  const rows: ChunkRow[] = [];
+  const now = Date.now();
+  const select = db.prepare(
+    `SELECT ${SUMMARY_COLUMNS} FROM chunks WHERE ${where.join(" AND ")} AND rowid < ? ORDER BY rowid DESC LIMIT ?`,
+  );
+  let before = Number.MAX_SAFE_INTEGER;
+  while (rows.length <= limit) {
+    const batch = select.all(...args, before, limit + 1) as unknown as ChunkRow[];
+    rows.push(...batch.filter((row) => activePolicy(row, now)));
+    if (batch.length <= limit) break;
+    before = batch[batch.length - 1]!.rowid;
+  }
   const page = rows.slice(0, limit);
   return {
     memories: page.map(toSummary),
@@ -225,16 +235,9 @@ export function getMemory(db: DatabaseSync, id: string): MemoryDetail | null {
          FROM chunks WHERE id = ?`,
     )
     .get(id) as unknown as ChunkRow | undefined;
-  if (!row) {
-    return null;
-  }
-  let sensitivity: string | null = null;
-  try {
-    sensitivity =
-      (JSON.parse(row.governance_json || "{}") as { sensitivity?: string }).sensitivity ?? null;
-  } catch {
-    sensitivity = null;
-  }
+  const policy = row && activePolicy(row);
+  if (!row || !policy) return null;
+  const sensitivity = typeof policy.sensitivity === "string" ? policy.sensitivity : null;
   return {
     ...toSummary(row),
     text: row.text,
