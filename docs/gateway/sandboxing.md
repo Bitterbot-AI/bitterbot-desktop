@@ -60,10 +60,15 @@ Not sandboxed:
 - `"rw"`: mounts the agent workspace read/write at `/workspace`.
 
 Inbound media is copied into the active sandbox workspace (`media/inbound/*`).
-Skills note: the `read` tool is sandbox-rooted. With `workspaceAccess: "none"`,
-Bitterbot mirrors eligible skills into the sandbox workspace (`.../skills`) so
-they can be read. With `"rw"`, workspace skills are readable from
-`/workspace/skills`.
+With `workspaceAccess: "none"`, Bitterbot creates a fresh workspace under
+`workspaceRoot/isolated` without copying host instructions or skills.
+Previous sandbox files remain on disk. Use `"ro"` to mirror eligible skills
+or `"rw"` to work directly in the agent workspace.
+
+On upgrade, review any workflows that rely on shared browser sign-ins.
+The default scope gives each session a separate container and browser profile.
+Explicit `agent` or `shared` scope still allows sharing. A busy container with
+outdated permissions refuses new work until you recreate it or it goes idle.
 
 ## Custom bind mounts
 
@@ -74,8 +79,8 @@ Global and per-agent binds are **merged** (not replaced). Under `scope: "shared"
 
 `agents.defaults.sandbox.browser.binds` mounts additional host directories into the **sandbox browser** container only.
 
-- When set (including `[]`), it replaces `agents.defaults.sandbox.docker.binds` for the browser container.
-- When omitted, the browser container falls back to `agents.defaults.sandbox.docker.binds` (backwards compatible).
+- The browser only gets extra mounts listed in `browser.binds`.
+- Shell environment variables and setup commands stay in the shell container.
 
 Example (read-only source + an extra data directory):
 
@@ -113,7 +118,10 @@ Security notes:
 
 ## Images + setup
 
-Default image: .bitterbot-sandbox:bookworm-slim`
+The default image is `bitterbot-sandbox:bookworm-slim`. It runs as an
+unprivileged user. For a custom image on Linux, set `sandbox.docker.user`
+to the numeric UID and GID that own the sandbox workspace if writes fail.
+Keep the dropped capabilities and read-only root filesystem in place.
 
 Build it once:
 

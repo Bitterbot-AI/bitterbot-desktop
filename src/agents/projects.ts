@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { loadConfig, writeConfigFile } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
+import { openFileWithinRoot } from "../infra/fs-safe.js";
 import { ensureDir } from "../utils.js";
 
 export interface ProjectKnowledgeBase {
@@ -16,6 +17,7 @@ export interface ProjectKBFile {
   name: string;
   path: string;
   sizeBytes: number;
+  sha256?: string;
   addedAt: number;
 }
 
@@ -33,7 +35,7 @@ export interface ProjectConfig {
   name: string;
   systemPrompt?: string;
   knowledgeBase?: {
-    files?: Array<{ id: string; name: string; path: string; sizeBytes: number; addedAt: number }>;
+    files?: ProjectKBFile[];
     autoRag?: boolean;
     ragThresholdTokens?: number;
   };
@@ -51,6 +53,53 @@ function resolveProjectDir(projectId: string): string {
 
 function resolveProjectKnowledgeDir(projectId: string): string {
   return path.join(resolveProjectDir(projectId), "knowledge");
+}
+
+// Resolve each directory below the configured state root independently.
+// A junction between two otherwise valid projects must not share files.
+async function projectFolder(projectId: string, create = false) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(projectId)) throw new Error("Invalid project");
+  if (create) await ensureDir(resolveStateDir());
+  for (const folder of [
+    resolveProjectsDir(),
+    resolveProjectDir(projectId),
+    resolveProjectKnowledgeDir(projectId),
+  ]) {
+    if (create) {
+      try {
+        await fs.mkdir(folder, { mode: 0o700 });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+    }
+    const stat = await fs.lstat(folder);
+    if (!stat.isDirectory() || stat.isSymbolicLink())
+      throw new Error("Project directory unavailable");
+  }
+  return resolveProjectKnowledgeDir(projectId);
+}
+
+const digest = (data: Buffer) => crypto.createHash("sha256").update(data).digest("hex");
+
+export async function readProjectReference(
+  projectId: string,
+  file: ProjectKBFile,
+): Promise<string> {
+  const rootDir = await projectFolder(projectId);
+  const { handle, stat } = await openFileWithinRoot({
+    rootDir,
+    relativePath: path.relative(rootDir, file.path),
+  });
+  try {
+    if (stat.nlink !== 1 || stat.size !== file.sizeBytes || stat.size > 256_000)
+      throw new Error("Project file unavailable");
+    const data = await handle.readFile();
+    if (data.length !== stat.size || (file.sha256 !== undefined && digest(data) !== file.sha256))
+      throw new Error("Project file changed");
+    return data.toString("utf8");
+  } finally {
+    await handle.close();
+  }
 }
 
 function readProjectsFromConfig(): ProjectConfig[] {
@@ -82,8 +131,8 @@ function toProject(pc: ProjectConfig): Project {
       autoRag: pc.knowledgeBase?.autoRag ?? true,
       ragThresholdTokens: pc.knowledgeBase?.ragThresholdTokens ?? 100_000,
     },
-    createdAt: pc.createdAt ?? Date.now(),
-    updatedAt: pc.updatedAt ?? Date.now(),
+    createdAt: pc.createdAt ?? 0,
+    updatedAt: pc.updatedAt ?? pc.createdAt ?? 0,
   };
 }
 
@@ -183,20 +232,20 @@ export async function addProjectFile(
     return undefined;
   }
 
-  const kbDir = resolveProjectKnowledgeDir(projectId);
-  await ensureDir(kbDir);
+  const kbDir = await projectFolder(projectId, true);
 
   const fileId = crypto.randomUUID().slice(0, 8);
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const filePath = path.join(kbDir, `${fileId}_${safeName}`);
 
-  await fs.writeFile(filePath, content);
+  await fs.writeFile(filePath, content, { flag: "wx", mode: 0o600 });
 
   const file: ProjectKBFile = {
     id: fileId,
     name: fileName,
     path: filePath,
     sizeBytes: content.length,
+    sha256: digest(content),
     addedAt: Date.now(),
   };
 
@@ -234,7 +283,8 @@ export async function deleteProjectFile(projectId: string, fileId: string): Prom
 
   // Best effort: delete the actual file
   try {
-    await fs.unlink(removed.path);
+    const rootDir = await projectFolder(projectId);
+    if (path.dirname(removed.path) === rootDir) await fs.unlink(removed.path);
   } catch {
     // ignore
   }

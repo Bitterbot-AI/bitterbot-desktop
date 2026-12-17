@@ -8,7 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+import { loadConfig } from "../config/config.js";
 import { rawDataToString } from "../infra/ws.js";
+import { MemoryIndexManager } from "../memory/manager.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
 import { startGatewayServer } from "./server.js";
 import { issueSetupToken, SETUP_TOKEN_FILE } from "./setup-token.js";
@@ -58,6 +60,7 @@ const ENV_KEYS = [
 let tempHome: string;
 let port: number;
 let server: Awaited<ReturnType<typeof startGatewayServer>>;
+let startupConfig: ReturnType<typeof loadConfig>;
 const prev: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
@@ -87,6 +90,7 @@ beforeAll(async () => {
     process.env[key] = "1";
   }
   port = await getFreeGatewayPort();
+  startupConfig = loadConfig();
   server = await startGatewayServer(port, {
     bind: "loopback",
     auth: { mode: "token", token: "admin-token-not-used-by-setup" },
@@ -95,6 +99,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close({ reason: "setup e2e complete" });
+  // The wizard rewrites the config. Close the original manager before
+  // removing its temporary SQLite database on Windows.
+  if (startupConfig)
+    await MemoryIndexManager.peek({ cfg: startupConfig, agentId: "main" })?.close();
   await fs.rm(tempHome, { recursive: true, force: true });
   for (const key of ENV_KEYS) {
     if (prev[key] === undefined) {

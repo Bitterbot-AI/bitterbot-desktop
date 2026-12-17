@@ -407,6 +407,19 @@ describe("runCorrectionCaptureAfterTurn: follow-up learning (PLAN-64 Phase 1b)",
       followupRun: followupRun({ sessionId }),
     });
 
+  it("keeps project corrections out of personal memory and practice capture", async () => {
+    expect(
+      await captureLine({
+        ...base,
+        commandBody: "Remember that I prefer blue.",
+        replyText: "Okay.",
+        followupRun: followupRun({ projectId: "p" }),
+      }),
+    ).toBeNull();
+    expect(state.getManager).not.toHaveBeenCalled();
+    expect(llm).not.toHaveBeenCalled();
+  });
+
   it("stats answer, follow-up, second follow-up in another session, offer, yes", async () => {
     // A stats turn: nothing to say, no model call, the answer is on record.
     expect(await turn(STATS, STATS_ANSWER)).toBeNull();

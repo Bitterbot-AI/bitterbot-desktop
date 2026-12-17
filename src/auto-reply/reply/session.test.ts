@@ -50,6 +50,22 @@ async function makeStorePath(prefix: string): Promise<string> {
 
 const createStorePath = makeStorePath;
 
+it("preserves the project and rotates to a private transcript on reset", async () => {
+  const store = await makeStorePath("project-reset");
+  const key = "agent:main:chat-abc";
+  await saveSessionStore(store, {
+    [key]: { sessionId: "old", projectId: "p", updatedAt: Date.now() },
+  });
+  const result = await initSessionState({
+    ctx: { Body: "/reset", SessionKey: key },
+    cfg: { session: { store } },
+    commandAuthorized: true,
+  });
+  expect(result.sessionId).toMatch(/^project-/);
+  expect(result.sessionEntry.projectId).toBe("p");
+  expect(result.sessionEntry.sessionFile).toContain(result.sessionId);
+});
+
 describe("initSessionState thread forking", () => {
   it("forks a new session from the parent session file", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

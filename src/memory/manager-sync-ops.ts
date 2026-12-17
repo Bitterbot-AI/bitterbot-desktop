@@ -865,7 +865,11 @@ class MemoryManagerSyncOps {
       log.debug("memory sync: session indexing skipped (session.memory is off)");
       return;
     }
-    const files = await listSessionFilesForAgent(this.agentId);
+    const { resolveStorePath } = await import("../config/sessions/paths.js");
+    const files = await listSessionFilesForAgent(
+      this.agentId,
+      resolveStorePath(this.cfg.session?.store, { agentId: this.agentId }),
+    );
     const activePaths = new Set(files.map((file) => sessionPathForFile(file)));
     const indexAll = params.needsFullReindex || this.sessionsDirtyFiles.size === 0;
     log.debug("memory sync: indexing session files", {

@@ -1,7 +1,11 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { abortEmbeddedPiRun, waitForEmbeddedPiRunEnd } from "../../agents/embedded.js";
+import {
+  abortEmbeddedPiRun,
+  isEmbeddedPiRunActive,
+  waitForEmbeddedPiRunEnd,
+} from "../../agents/embedded.js";
+import { getProject } from "../../agents/projects.js";
 import { stopSubagentsForRequester } from "../../auto-reply/reply/abort.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue.js";
 import { loadConfig } from "../../config/config.js";
@@ -12,6 +16,14 @@ import {
   type SessionEntry,
   updateSessionStore,
 } from "../../config/sessions.js";
+import {
+  resolveSessionFilePath,
+  resolveSessionFilePathOptions,
+} from "../../config/sessions/paths.js";
+import {
+  markProjectTranscript,
+  newConversationId,
+} from "../../config/sessions/project-transcript.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import {
@@ -43,6 +55,7 @@ import {
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
+import { canOpenProjectSessions } from "./project-access.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
 
@@ -141,7 +154,7 @@ async function ensureSessionRuntimeCleanup(params: {
 }
 
 export const sessionsHandlers: GatewayRequestHandlers = {
-  "sessions.list": ({ params, respond }) => {
+  "sessions.list": ({ params, respond, client }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
       return;
     }
@@ -151,7 +164,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const result = listSessionsFromStore({
       cfg,
       storePath,
-      store,
+      store: canOpenProjectSessions(client)
+        ? store
+        : Object.fromEntries(Object.entries(store).filter(([, entry]) => !entry.projectId)),
       opts: p,
     });
     respond(true, result, undefined);
@@ -164,9 +179,24 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Use 2 to 160 characters"));
       return;
     }
+    const projectId = params.projectId;
+    if (
+      projectId !== undefined &&
+      (typeof projectId !== "string" || !projectId.trim() || !getProject(projectId))
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Project unavailable"));
+      return;
+    }
     const cfg = loadConfig();
     const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    const { sessions } = listSessionsFromStore({ cfg, storePath, store, opts: {} });
+    // Filter before deriving titles, opening transcripts, or charging the read budget.
+    const eligible =
+      projectId === undefined
+        ? store
+        : Object.fromEntries(
+            Object.entries(store).filter(([, entry]) => entry.projectId === projectId),
+          );
+    const { sessions } = listSessionsFromStore({ cfg, storePath, store: eligible, opts: {} });
     const { searchTranscripts } = await import("../transcript-search.js");
     const result = await searchTranscripts(query, sessions, (row) => {
       const target = resolveGatewaySessionStoreTarget({ cfg, key: row.key });
@@ -180,9 +210,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           )
         : [];
     });
-    respond(true, result);
+    respond(true, projectId === undefined ? result : { ...result, projectId });
   },
-  "sessions.preview": ({ params, respond }) => {
+  "sessions.preview": ({ params, respond, client }) => {
     if (!assertValidParams(params, validateSessionsPreviewParams, "sessions.preview", respond)) {
       return;
     }
@@ -220,7 +250,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           store,
         });
         const entry = target.storeKeys.map((candidate) => store[candidate]).find(Boolean);
-        if (!entry?.sessionId) {
+        if (!entry?.sessionId || (entry.projectId && !canOpenProjectSessions(client))) {
           previews.push({ key, status: "missing", items: [] });
           continue;
         }
@@ -271,13 +301,42 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     const applied = await updateSessionStore(storePath, async (store) => {
       const { primaryKey } = migrateAndPruneSessionStoreKey({ cfg, key, store });
-      return await applySessionsPatchToStore({
+      const previous = store[primaryKey];
+      const moving =
+        p.projectId !== undefined && (p.projectId ?? undefined) !== previous?.projectId;
+      if (
+        moving &&
+        previous?.sessionId &&
+        (isEmbeddedPiRunActive(previous.sessionId) ||
+          Array.from(context.chatAbortControllers?.values() ?? []).some(
+            (run) => run.sessionId === previous.sessionId,
+          ))
+      ) {
+        return {
+          ok: false as const,
+          error: errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Wait for the current reply before moving this chat.",
+          ),
+        };
+      }
+      const result = await applySessionsPatchToStore({
         cfg,
         store,
         storeKey: primaryKey,
         patch: p,
         loadGatewayModelCatalog: context.loadGatewayModelCatalog,
       });
+      if (result.ok && moving && previous?.sessionId) {
+        const agentId = parseAgentSessionKey(primaryKey)?.agentId ?? resolveDefaultAgentId(cfg);
+        const file = resolveSessionFilePath(
+          previous.sessionId,
+          previous,
+          resolveSessionFilePathOptions({ agentId, storePath }),
+        );
+        await markProjectTranscript(file);
+      }
+      return result;
     });
     if (!applied.ok) {
       respond(false, undefined, applied.error);
@@ -322,7 +381,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         cfg,
       },
     );
-    await triggerInternalHook(hookEvent);
+    if (!entry?.projectId) await triggerInternalHook(hookEvent);
     const sessionId = entry?.sessionId;
     const cleanupError = await ensureSessionRuntimeCleanup({ cfg, key, target, sessionId });
     if (cleanupError) {
@@ -338,7 +397,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       oldSessionFile = entry?.sessionFile;
       const now = Date.now();
       const nextEntry: SessionEntry = {
-        sessionId: randomUUID(),
+        sessionId: newConversationId(entry?.projectId),
         updatedAt: now,
         systemSent: false,
         abortedLastRun: false,
@@ -378,7 +437,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // working-memory state vector (debounced, no-op when scratch is empty).
     // This RPC is the reset path for the CLI and Control UI; channel-message
     // resets flush via initSessionState instead.
-    if (oldSessionId) {
+    if (oldSessionId && !entry?.projectId) {
       void (async () => {
         try {
           const { getMemorySearchManager } = await import("../../memory/index.js");

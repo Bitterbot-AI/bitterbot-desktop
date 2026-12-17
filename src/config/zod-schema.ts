@@ -195,6 +195,10 @@ export const BitterbotSchema = z
                           name: z.string().min(1).max(160),
                           path: z.string(),
                           sizeBytes: z.number().nonnegative(),
+                          sha256: z
+                            .string()
+                            .regex(/^[a-f0-9]{64}$/)
+                            .optional(),
                           addedAt: z.number(),
                         })
                         .strict(),

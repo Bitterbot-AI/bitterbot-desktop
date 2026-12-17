@@ -27,6 +27,7 @@ type Dispatch = (params: {
 const state = vi.hoisted(() => ({
   transcriptPath: "",
   sessionId: "",
+  projectId: undefined as string | undefined,
   dispatch: null as Dispatch | null,
 }));
 
@@ -37,11 +38,19 @@ vi.mock("../session-utils.js", async (importOriginal) => {
     loadSessionEntry: () => ({
       cfg: {},
       storePath: path.join(path.dirname(state.transcriptPath), "sessions.json"),
-      entry: { sessionId: state.sessionId, sessionFile: state.transcriptPath },
+      entry: {
+        sessionId: state.sessionId,
+        sessionFile: state.transcriptPath,
+        projectId: state.projectId,
+      },
       canonicalKey: "agent:main:main",
     }),
   };
 });
+
+vi.mock("../../agents/projects.js", () => ({
+  getProject: (id: string) => (id === "research" ? { id } : undefined),
+}));
 
 vi.mock("../../auto-reply/dispatch.js", () => ({
   dispatchInboundMessage: async (params: Parameters<Dispatch>[0]) => {
@@ -161,6 +170,7 @@ beforeEach(async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bitterbot-chat-note-"));
   state.transcriptPath = path.join(dir, "sess-main.jsonl");
   state.sessionId = "sess-main";
+  state.projectId = undefined;
   state.dispatch = null;
   await fs.writeFile(
     state.transcriptPath,
@@ -177,6 +187,96 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("project membership and session receipts", () => {
+  it.each([
+    [undefined, "research", "operator.admin"],
+    ["research", "other", "operator.admin"],
+    ["deleted", undefined, "operator.admin"],
+    ["research", "research", "operator.write"],
+  ] as const)(
+    "refuses stored %s, requested %s and scope %s before dispatch",
+    async (stored, requested, scope) => {
+      state.projectId = stored;
+      const context = createContext();
+      state.dispatch = vi.fn();
+      const respond = vi.fn();
+      await chatHandlers["chat.send"]({
+        params: {
+          sessionKey: "main",
+          message: "hello",
+          idempotencyKey: "test",
+          ...(requested ? { projectId: requested } : {}),
+        },
+        respond,
+        context,
+        client: { connect: { scopes: [scope] } },
+      } as never);
+      expect(respond.mock.calls[0]?.[0]).toBe(false);
+      expect(state.dispatch).not.toHaveBeenCalled();
+      expect(context.broadcast).not.toHaveBeenCalled();
+      expect(context.chatAbortControllers.size).toBe(0);
+      expect(context.dedupe.size).toBe(0);
+    },
+  );
+
+  it("uses the saved project even if the caller omits it", async () => {
+    state.projectId = "research";
+    const received = vi.fn();
+    state.dispatch = async ({ replyOptions }) => {
+      received(replyOptions.projectId);
+    };
+    await send(createContext(), "bound");
+    expect(received).toHaveBeenCalledWith("research");
+  });
+
+  it.each(["cached", "active"])("does not replay another session's %s receipt", async (source) => {
+    const context = createContext();
+    if (source === "cached")
+      context.dedupe.set("chat:shared", {
+        sessionKey: "other",
+        ok: true,
+        payload: { private: "hidden" },
+      });
+    else context.chatAbortControllers.set("shared", { sessionKey: "other" });
+    const respond = vi.fn();
+    await chatHandlers["chat.send"]({
+      params: { sessionKey: "main", message: "test", idempotencyKey: "shared" },
+      context,
+      respond,
+      client: null,
+    } as never);
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(respond.mock.calls[0]?.[1]).toBeUndefined();
+    expect(context.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("denies project history, interruption and delivery probes to a writer", async () => {
+    state.projectId = "research";
+    const context = createContext();
+    context.dedupe.set("chat:shared", { sessionKey: "main", ok: true });
+    for (const method of ["chat.history", "chat.abort", "chat.delivery", "chat.send"]) {
+      const params = {
+        sessionKey: "main",
+        ...(method === "chat.send"
+          ? { message: "", idempotencyKey: "shared", resumeOnly: true }
+          : method === "chat.history"
+            ? {}
+            : { runId: "shared" }),
+      };
+      const respond = vi.fn();
+      await chatHandlers[method]({
+        params,
+        context,
+        respond,
+        client: { connect: { scopes: ["operator.write"] } },
+      } as never);
+      if (method === "chat.delivery" || method === "chat.send")
+        expect(respond.mock.calls[0]?.[1]).toEqual({ runId: "shared", status: "unknown" });
+      else expect(respond.mock.calls[0]?.[0]).toBe(false);
+    }
+  });
 });
 
 describe("chat.send generated note", () => {

@@ -164,11 +164,13 @@ export async function resolveReplyDirectives(params: {
     triggerBodyNormalized,
     commandAuthorized,
   });
-  const allowTextCommands = shouldHandleTextCommands({
-    cfg,
-    surface: command.surface,
-    commandSource: ctx.CommandSource,
-  });
+  const allowTextCommands =
+    !sessionEntry?.projectId &&
+    shouldHandleTextCommands({
+      cfg,
+      surface: command.surface,
+      commandSource: ctx.CommandSource,
+    });
   const reservedCommands = new Set(
     listChatCommands().flatMap((cmd) =>
       cmd.textAliases.map((a) => a.replace(/^\//, "").toLowerCase()),

@@ -178,10 +178,30 @@ describe("memory tools for a guest (PLAN-53 G2)", () => {
     const tool = createMemorySearchTool({ config: cfg, memoryGuest: true });
     const result = await tool!.execute("g1", { query: "anything" });
     expect(stubManager.guestSearch).toHaveBeenCalledTimes(1);
+    expect(result.details).not.toHaveProperty("provider");
+    expect(result.details).not.toHaveProperty("fallback");
     expect(stubManager.search).not.toHaveBeenCalled();
     expect(
       (result.details as { results: unknown[]; canonical?: unknown }).canonical,
     ).toBeUndefined();
+  });
+
+  it("hides provider failures and local paths on guest searches and reads", async () => {
+    const failure = new Error("host /private/index.sqlite");
+    stubManager.guestSearch.mockRejectedValueOnce(failure);
+    stubManager.guestMayRead.mockImplementationOnce(() => {
+      throw failure;
+    });
+    const search = await createMemorySearchTool({ config: cfg, memoryGuest: true })!.execute("g5", {
+      query: "anything",
+    });
+    const get = await createMemoryGetTool({ config: cfg, memoryGuest: true })!.execute("g6", {
+      path: "memory/public.md",
+    });
+    for (const result of [search, get]) {
+      expect(result.details).toMatchObject({ disabled: true });
+      expect(JSON.stringify(result)).not.toContain("private/index.sqlite");
+    }
   });
 
   it("reads only files the guest may see", async () => {
@@ -191,6 +211,9 @@ describe("memory tools for a guest (PLAN-53 G2)", () => {
     expect(stubManager.readFile).not.toHaveBeenCalled();
     await tool!.execute("g3", { path: "memory/public.md" });
     expect(stubManager.readFile).toHaveBeenCalledTimes(1);
+    expect(stubManager.readFile).toHaveBeenCalledWith(
+      expect.objectContaining({ guest: true, relPath: "memory/public.md" }),
+    );
   });
 
   it("refuses raw transcripts and the facts ledger", async () => {

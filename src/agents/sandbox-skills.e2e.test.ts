@@ -46,6 +46,7 @@ describe("sandbox skill mirroring", () => {
     process.env.BITTERBOT_BUNDLED_SKILLS_DIR = bundledDir;
 
     const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "bitterbot-workspace-"));
+    await fs.writeFile(path.join(workspaceDir, "TOOLS.md"), "host-only instructions");
     await writeSkill({
       dir: path.join(workspaceDir, "skills", "demo-skill"),
       name: "demo-skill",
@@ -82,11 +83,15 @@ describe("sandbox skill mirroring", () => {
     await expect(fs.readFile(skillPath, "utf-8")).resolves.toContain("demo-skill");
   }, 20_000);
 
-  it("copies skills into the sandbox when workspaceAccess is none", async () => {
+  it("keeps host instructions and skills out of a no-access workspace", async () => {
     const { context } = await runContext("none");
 
     expect(context?.enabled).toBe(true);
     const skillPath = path.join(context?.workspaceDir ?? "", "skills", "demo-skill", "SKILL.md");
-    await expect(fs.readFile(skillPath, "utf-8")).resolves.toContain("demo-skill");
+    await expect(fs.readFile(skillPath, "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(
+      fs.readFile(path.join(context?.workspaceDir ?? "", "TOOLS.md"), "utf8"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(context?.workspaceDir).toContain(path.sep + "isolated" + path.sep);
   }, 20_000);
 });

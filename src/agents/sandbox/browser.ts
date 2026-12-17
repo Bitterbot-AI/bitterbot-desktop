@@ -6,7 +6,6 @@ import {
   DEFAULT_BITTERBOT_BROWSER_COLOR,
   DEFAULT_BITTERBOT_BROWSER_PROFILE_NAME,
 } from "../../browser/constants.js";
-import { defaultRuntime } from "../../runtime.js";
 import { BROWSER_BRIDGES } from "./browser-bridges.js";
 import { computeSandboxBrowserConfigHash } from "./config-hash.js";
 import { resolveSandboxBrowserDockerCreateConfig } from "./config.js";
@@ -159,7 +158,7 @@ export async function ensureSandboxBrowser(params: {
           }
           return "bitterbot sandbox recreate --browser --all";
         })();
-        defaultRuntime.log(
+        throw new Error(
           `Sandbox browser config changed for ${containerName} (recently used). Recreate to apply: ${hint}`,
         );
       } else {
@@ -308,7 +307,7 @@ export async function ensureSandboxBrowser(params: {
     createdAtMs: now,
     lastUsedAtMs: now,
     image: browserImage,
-    configHash: hashMismatch && running ? (currentHash ?? undefined) : expectedHash,
+    configHash: expectedHash,
     cdpPort: mappedCdp,
     noVncPort: mappedNoVnc ?? undefined,
   });

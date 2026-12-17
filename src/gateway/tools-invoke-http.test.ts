@@ -5,6 +5,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 const TEST_GATEWAY_TOKEN = "test-gateway-token-1234567890";
 
 let cfg: Record<string, unknown> = {};
+vi.mock("./server-methods/project-access.js", () => ({
+  requiresProjectAccess: (key: string) => key === "agent:main:chat-private",
+}));
 
 // Perf: keep this suite pure unit. Mock heavyweight config/session modules.
 vi.mock("../config/config.js", () => ({
@@ -230,6 +233,15 @@ const invokeTool = async (params: {
 };
 
 describe("POST /tools/invoke", () => {
+  it("refuses direct tool calls in a project even with a valid token", async () => {
+    allowAgentsListForMain();
+    const response = await invokeAgentsList({
+      port: sharedPort,
+      headers: { authorization: `Bearer ${resolveGatewayToken()}` },
+      sessionKey: "agent:main:chat-private",
+    });
+    expect(response.status).toBe(403);
+  });
   it("invokes a tool and returns {ok:true,result}", async () => {
     allowAgentsListForMain();
     const token = resolveGatewayToken();

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 import { DEFAULT_BROWSER_EVALUATE_ENABLED } from "../../browser/constants.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "../../browser/control-auth.js";
 import type { BitterbotConfig } from "../../config/config.js";
@@ -33,29 +34,30 @@ async function ensureSandboxWorkspaceLayout(params: {
   const agentWorkspaceDir = resolveUserPath(
     params.workspaceDir?.trim() || DEFAULT_AGENT_WORKSPACE_DIR,
   );
-  const workspaceRoot = resolveUserPath(cfg.workspaceRoot);
+  // Older sandbox directories may already contain mirrored owner files.
+  // Keep them intact and start no-access sandboxes in a separate directory.
+  const root = resolveUserPath(cfg.workspaceRoot);
+  const workspaceRoot = cfg.workspaceAccess === "none" ? path.join(root, "isolated") : root;
   const scopeKey = resolveSandboxScopeKey(cfg.scope, rawSessionKey);
   const sandboxWorkspaceDir =
     cfg.scope === "shared" ? workspaceRoot : resolveSandboxWorkspaceDir(workspaceRoot, scopeKey);
   const workspaceDir = cfg.workspaceAccess === "rw" ? agentWorkspaceDir : sandboxWorkspaceDir;
 
-  if (workspaceDir === sandboxWorkspaceDir) {
+  if (cfg.workspaceAccess === "ro") {
     await ensureSandboxWorkspace(
       sandboxWorkspaceDir,
       agentWorkspaceDir,
       params.config?.agents?.defaults?.skipBootstrap,
     );
-    if (cfg.workspaceAccess !== "rw") {
-      try {
-        await syncSkillsToWorkspace({
-          sourceWorkspaceDir: agentWorkspaceDir,
-          targetWorkspaceDir: sandboxWorkspaceDir,
-          config: params.config,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : JSON.stringify(error);
-        defaultRuntime.error?.(`Sandbox skill sync failed: ${message}`);
-      }
+    try {
+      await syncSkillsToWorkspace({
+        sourceWorkspaceDir: agentWorkspaceDir,
+        targetWorkspaceDir: sandboxWorkspaceDir,
+        config: params.config,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : JSON.stringify(error);
+      defaultRuntime.error?.(`Sandbox skill sync failed: ${message}`);
     }
   } else {
     await fs.mkdir(workspaceDir, { recursive: true });

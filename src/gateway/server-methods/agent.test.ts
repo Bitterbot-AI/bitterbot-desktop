@@ -85,6 +85,30 @@ const makeContext = (): GatewayRequestContext =>
   }) as unknown as GatewayRequestContext;
 
 describe("gateway agent handler", () => {
+  it.each(["/reset", "/new continue", "hi"])(
+    "refuses project turns before any mutation via agent (%s)",
+    async (message) => {
+      vi.clearAllMocks();
+      mocks.loadSessionEntry.mockReturnValue({ entry: { projectId: "alpha", sessionId: "uuid" } });
+      const respond = vi.fn();
+      await agentHandlers.agent({
+        params: { message, sessionKey: "agent:main:chat-1", idempotencyKey: "deny-project" },
+        respond,
+        context: makeContext(),
+        req: { type: "req", id: "1", method: "agent" },
+        client: null,
+        isWebchatConnect: () => false,
+      });
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ message: expect.stringContaining("chat.send") }),
+      );
+      expect(mocks.sessionsResetHandler).not.toHaveBeenCalled();
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+      expect(mocks.updateSessionStore).not.toHaveBeenCalled();
+    },
+  );
   it("preserves cliSessionIds from existing session entry", async () => {
     const existingCliSessionIds = { "claude-cli": "abc-123-def" };
     const existingClaudeCliSessionId = "abc-123-def";

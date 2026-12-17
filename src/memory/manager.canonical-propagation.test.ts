@@ -139,12 +139,16 @@ describe("manager canonical:changed wiring", () => {
     const db = dbOf(m);
     insertChunk(db, "stale", "The deploy endpoint is api.acme.com", 1);
     insertChunk(db, "fresh", "Deploy notes: the endpoint moved to api2.acme.com", 2);
-    db.prepare(`UPDATE chunks SET governance_json = '{"sensitivity":"normal"}'`).run();
+    db.prepare(
+      `UPDATE chunks SET governance_json = '{"sensitivity":"normal","accessScope":"shared"}'`,
+    ).run();
     const before = await m.guestSearch("deploy endpoint");
+    expect(db.prepare("SELECT SUM(access_count) AS hits FROM chunks").get()?.hits).toBe(0);
     await correctEndpoint(m);
     const after = await m.guestSearch("deploy endpoint");
+    expect(db.prepare("SELECT SUM(access_count) AS hits FROM chunks").get()?.hits).toBe(0);
     expect(after.length).toBeGreaterThan(0);
-    // Same order and text (scores drift with access tracking between calls).
+    // Same order and text without touching the owner's access counters.
     expect(after.map((h) => [h.startLine, h.snippet])).toEqual(
       before.map((h) => [h.startLine, h.snippet]),
     );
@@ -153,6 +157,32 @@ describe("manager canonical:changed wiring", () => {
       expect(h.snippet).not.toContain("[superseded]");
       expect(h.superseded).toBeUndefined();
     }
+  });
+
+  it("removes expired hits before ranking and checks indexed bytes on direct guest reads", async () => {
+    const m = await open();
+    const file = path.join(workspaceDir, "memory", "notes.md");
+    const content = "deploy endpoint";
+    await fs.writeFile(file, content);
+    await m.sync({ force: true });
+    const db = dbOf(m);
+    const relPath = "memory/notes.md";
+    expect(await m.guestSearch(content)).toEqual([]);
+    db.prepare("UPDATE chunks SET governance_json=?").run(
+      JSON.stringify({ accessScope: "public", sensitivity: "normal" }),
+    );
+    expect(await m.readFile({ relPath, guest: true })).toEqual({ path: relPath, text: content });
+    await fs.writeFile(file, content + "\ninternal release");
+    await expect(m.readFile({ relPath, guest: true, from: 1, lines: 1 })).rejects.toThrow(
+      "Memory unavailable",
+    );
+    insertChunk(db, "retired", "deploy endpoint deploy endpoint", 2);
+    db.prepare("UPDATE chunks SET created_at=1,governance_json=? WHERE id='retired'").run(
+      JSON.stringify({ lifespanPolicy: "ttl", ttlMs: 5000 }),
+    );
+    const results = await m.search(content, { maxResults: 1 });
+    expect(results.map((hit) => hit.startLine)).toEqual([1]);
+    await expect(m.readFile({ relPath })).rejects.toThrow("Memory unavailable");
   });
 
   it("demotes before the maxResults cut, so a current hit takes the slot", async () => {

@@ -11,6 +11,7 @@ export async function readLatestAssistantReply(params: {
 }): Promise<string | undefined> {
   const history = await callGateway<{ messages: Array<unknown> }>({
     method: "chat.history",
+    readOnly: true,
     params: { sessionKey: params.sessionKey, limit: params.limit ?? 50 },
   });
   const filtered = stripToolMessages(Array.isArray(history?.messages) ? history.messages : []);

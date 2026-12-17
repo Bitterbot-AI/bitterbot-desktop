@@ -7,6 +7,7 @@ const pickPrimaryTailnetIPv4 = vi.fn();
 const pickPrimaryLanIPv4 = vi.fn();
 
 let lastClientOptions: {
+  scopes?: string[];
   url?: string;
   token?: string;
   password?: string;
@@ -81,6 +82,13 @@ describe("callGateway url resolution", () => {
     startMode = "hello";
     closeCode = 1006;
     closeReason = "";
+  });
+
+  it("does not request owner privileges for agent transcript reads", async () => {
+    loadConfig.mockReturnValue({ gateway: { mode: "local" } });
+    resolveGatewayPort.mockReturnValue(18800);
+    await callGateway({ method: "chat.history", readOnly: true, params: { sessionKey: "main" } });
+    expect(lastClientOptions?.scopes).toEqual(["operator.read"]);
   });
 
   it("keeps loopback when local bind is auto even if tailnet is present", async () => {

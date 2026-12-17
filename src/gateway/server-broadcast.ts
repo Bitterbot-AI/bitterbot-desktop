@@ -1,4 +1,5 @@
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
+import { canOpenProjectSessions, requiresProjectAccess } from "./server-methods/project-access.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { isSetupOnlyScopes, SETUP_EVENTS } from "./setup-token.js";
 import { logWs, shouldLogWs, summarizeAgentEventForWsLog } from "./ws-log.js";
@@ -104,12 +105,21 @@ export function createGatewayBroadcaster(params: { clients: Set<GatewayWsClient>
       }
       logWs("out", "event", logMeta);
     }
+    const sessionKey =
+      event === "chat" || event === "agent"
+        ? (payload as { sessionKey?: unknown } | null)?.sessionKey
+        : undefined;
+    let ownerOnly: boolean | undefined;
     for (const c of params.clients) {
       if (targetConnIds && !targetConnIds.has(c.connId)) {
         continue;
       }
       if (!hasEventScope(c, event)) {
         continue;
+      }
+      if (typeof sessionKey === "string" && !canOpenProjectSessions(c)) {
+        ownerOnly ??= requiresProjectAccess(sessionKey);
+        if (ownerOnly) continue;
       }
       const slow = c.socket.bufferedAmount > MAX_BUFFERED_BYTES;
       if (slow && opts?.dropIfSlow) {

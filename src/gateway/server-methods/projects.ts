@@ -13,7 +13,7 @@ import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 const projectsList: GatewayRequestHandler = async ({ respond }) => {
   const projects = listProjects();
-  respond(true, { projects });
+  respond(true, { projects, isolation: "references-only" });
 };
 
 const projectsGet: GatewayRequestHandler = async ({ params, respond }) => {
@@ -139,7 +139,16 @@ const projectsFilesUpload: GatewayRequestHandler = async ({ params, respond }) =
     });
     return;
   }
-  const file = await addProjectFile(projectId, fileName, content);
+  let file: Awaited<ReturnType<typeof addProjectFile>>;
+  try {
+    file = await addProjectFile(projectId, fileName, content);
+  } catch {
+    respond(false, undefined, {
+      code: "UNAVAILABLE",
+      message: "Could not save this project file. Check the project folder.",
+    });
+    return;
+  }
   if (!file) {
     respond(false, undefined, { code: "NOT_FOUND", message: "project not found" });
     return;

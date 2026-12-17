@@ -35,7 +35,13 @@ export function resolveSandboxBrowserDockerCreateConfig(params: {
     // pass it separately as the final `docker create` argument.
     image: params.browser.image,
   };
-  return params.browser.binds !== undefined ? { ...base, binds: params.browser.binds } : base;
+  // Networked browsers must not inherit shell-only mounts, secrets or setup.
+  return {
+    ...base,
+    binds: params.browser.binds,
+    env: { LANG: "C.UTF-8" },
+    setupCommand: undefined,
+  };
 }
 
 export function resolveSandboxScope(params: {
@@ -48,7 +54,7 @@ export function resolveSandboxScope(params: {
   if (typeof params.perSession === "boolean") {
     return params.perSession ? "session" : "shared";
   }
-  return "agent";
+  return "session";
 }
 
 export function resolveSandboxDockerConfig(params: {
@@ -104,7 +110,7 @@ export function resolveSandboxBrowserConfig(params: {
   const agentBrowser = params.scope === "shared" ? undefined : params.agentBrowser;
   const globalBrowser = params.globalBrowser;
   const binds = [...(globalBrowser?.binds ?? []), ...(agentBrowser?.binds ?? [])];
-  // Treat `binds: []` as an explicit override, so it can disable `docker.binds` for the browser container.
+  // Only explicit browser binds are available to the networked container.
   const bindsConfigured = globalBrowser?.binds !== undefined || agentBrowser?.binds !== undefined;
   return {
     enabled: agentBrowser?.enabled ?? globalBrowser?.enabled ?? false,

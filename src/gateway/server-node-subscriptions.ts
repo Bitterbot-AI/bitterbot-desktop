@@ -1,3 +1,5 @@
+import { requiresProjectAccess } from "./server-methods/project-access.js";
+
 export type NodeSendEventFn = (opts: {
   nodeId: string;
   event: string;
@@ -111,6 +113,8 @@ export function createNodeSubscriptionManager(): NodeSubscriptionManager {
     if (!subs || subs.size === 0) {
       return;
     }
+    if ((event === "chat" || event === "agent") && requiresProjectAccess(normalizedSessionKey))
+      return;
 
     const payloadJSON = toPayloadJSON(payload);
     for (const nodeId of subs) {

@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions/paths.js";
+import { isProjectTranscript } from "../config/sessions/project-transcript.js";
+import { peekSessionStore } from "../config/sessions/store.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -33,35 +35,41 @@ export function isRemoteTaskTranscriptName(name: string): boolean {
   return name.startsWith("a2a-");
 }
 
-const storeCache = new Map<string, { mtimeMs: number; ids: Set<string> }>();
+// New project transcripts are self-identifying. A moved chat can have an
+// older filename. Its marker survives even when the store entry is pruned.
+export function isPrivateTranscript(file: string): boolean {
+  return isRemoteTaskTranscriptName(path.basename(file)) || isProjectTranscript(file);
+}
 
-async function loadRemoteTaskSessionIds(dir: string): Promise<Set<string>> {
-  const storePath = path.join(dir, "sessions.json");
-  try {
-    const stat = await fs.stat(storePath);
-    const cached = storeCache.get(storePath);
-    if (cached && cached.mtimeMs === stat.mtimeMs) {
-      return cached.ids;
-    }
-    const out = new Set<string>();
-    const raw = await fs.readFile(storePath, "utf-8");
-    const store = JSON.parse(raw) as Record<string, { sessionId?: string } | undefined>;
-    for (const [sessionKey, entry] of Object.entries(store)) {
-      const sessionId = entry?.sessionId;
+// The store replaces its read-only snapshot after each mutation. Reuse the
+// exclusion set only for the lifetime of that exact snapshot.
+const exclusions = new WeakMap<ReturnType<typeof peekSessionStore>, Set<string>>();
+export function personalTranscriptFilter(agentId: string, storePath?: string) {
+  const dir = resolveSessionTranscriptsDirForAgent(agentId);
+  const store = peekSessionStore(storePath ?? path.join(dir, "sessions.json"));
+  let excluded = exclusions.get(store);
+  if (!excluded) {
+    excluded = new Set<string>();
+    for (const [key, entry] of Object.entries(store)) {
       if (
-        typeof sessionId === "string" &&
-        sessionId &&
-        (isA2aTaskSessionKey(sessionKey) || isSkillEvolveValidationSessionKey(sessionKey))
-      ) {
-        out.add(sessionId);
-      }
+        !entry ||
+        !(
+          entry.projectId ||
+          entry.excludeFromPersonalMemory ||
+          isA2aTaskSessionKey(key) ||
+          isSkillEvolveValidationSessionKey(key)
+        )
+      )
+        continue;
+      if (entry.sessionId) excluded.add(entry.sessionId + ".jsonl");
+      if (entry.sessionFile) excluded.add(path.basename(entry.sessionFile));
     }
-    storeCache.set(storePath, { mtimeMs: stat.mtimeMs, ids: out });
-    return out;
-  } catch {
-    // Store unavailable: the filename-shape filter still applies.
-    return new Set<string>();
+    exclusions.set(store, excluded);
   }
+  return (file: string) => {
+    const name = path.basename(file);
+    return !excluded.has(name) && !isPrivateTranscript(path.join(dir, name));
+  };
 }
 
 export type SessionFileEntry = {
@@ -75,17 +83,19 @@ export type SessionFileEntry = {
   lineMap: number[];
 };
 
-export async function listSessionFilesForAgent(agentId: string): Promise<string[]> {
+export async function listSessionFilesForAgent(
+  agentId: string,
+  storePath?: string,
+): Promise<string[]> {
   const dir = resolveSessionTranscriptsDirForAgent(agentId);
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true });
-    const remoteTaskIds = await loadRemoteTaskSessionIds(dir);
+    const allowed = personalTranscriptFilter(agentId, storePath);
     return entries
       .filter((entry) => entry.isFile())
       .map((entry) => entry.name)
       .filter((name) => name.endsWith(".jsonl"))
-      .filter((name) => !isRemoteTaskTranscriptName(name))
-      .filter((name) => !remoteTaskIds.has(name.slice(0, -".jsonl".length)))
+      .filter(allowed)
       .map((name) => path.join(dir, name));
   } catch {
     return [];
@@ -133,6 +143,7 @@ export function extractSessionText(content: unknown): string | null {
 
 export async function buildSessionEntry(absPath: string): Promise<SessionFileEntry | null> {
   try {
+    if (isPrivateTranscript(absPath)) return null;
     const stat = await fs.stat(absPath);
     const raw = await fs.readFile(absPath, "utf-8");
     const lines = raw.split("\n");

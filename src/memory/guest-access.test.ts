@@ -1,11 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   filterGuestResults,
   guestMayReadPath,
   maxSensitivity,
   tagSensitivity,
 } from "./guest-access.js";
+import { hashText } from "./internal.js";
 import { ensureMemoryIndexSchema } from "./memory-schema.js";
 import type { MemorySearchResult } from "./types.js";
 
@@ -39,6 +40,8 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => db.close());
+
 describe("tagSensitivity", () => {
   it("tags secrets confidential, personal details personal, the rest normal", () => {
     expect(tagSensitivity("the staging api key is abc")).toBe("confidential");
@@ -58,12 +61,13 @@ describe("tagSensitivity", () => {
 
 describe("guest filtering", () => {
   beforeEach(() => {
-    put("a", "memory/stack.md", "The repo uses pnpm and vitest", { sensitivity: "normal" });
-    put("b", "memory/health.md", "Taking a new medication since June", { sensitivity: "normal" });
-    put("c", "memory/notes.md", "Lunch spot list", { sensitivity: "personal" });
+    const shared = { sensitivity: "normal", accessScope: "shared" };
+    put("a", "memory/stack.md", "The repo uses pnpm and vitest", shared);
+    put("b", "memory/health.md", "Taking a new medication since June", shared);
+    put("c", "memory/notes.md", "Lunch spot list", { ...shared, sensitivity: "personal" });
     put("d", "memory/insight.md", "Prefers short replies", null);
-    put("e", "sessions/x.jsonl", "chat text", { sensitivity: "normal" }, "sessions");
-    put("f", "MEMORY.md", "working memory", { sensitivity: "normal" });
+    put("e", "sessions/x.jsonl", "chat text", shared, "sessions");
+    put("f", "MEMORY.md", "working memory", shared);
   });
 
   it("returns only explicitly normal memories whose text is still normal", () => {
@@ -85,5 +89,36 @@ describe("guest filtering", () => {
     expect(guestMayReadPath(db, "memory/health.md")).toBe(false);
     expect(guestMayReadPath(db, "MEMORY.md")).toBe(false);
     expect(guestMayReadPath(db, "memory/unknown.md")).toBe(false);
+    put("g", "memory/stack.md", "hidden", { sensitivity: "normal", accessScope: "private" });
+    expect(guestMayReadPath(db, "memory/stack.md")).toBe(false);
+    expect(filterGuestResults(db, [hit("memory/stack.md")])).toEqual([]);
+  });
+
+  it.each([
+    {},
+    { accessScope: "private" },
+    { accessScope: "other" },
+    { accessScope: "shared", lifespanPolicy: "ttl", ttlMs: 1 },
+  ])("blocks missing or invalid grants and elapsed TTLs %o", (policy) => {
+    const path = "memory/restricted.md";
+    put("g", path, "Project schedule", { sensitivity: "normal", ...policy });
+    db.exec("UPDATE chunks SET created_at=1 WHERE id='g'");
+    expect(filterGuestResults(db, [hit(path)])).toEqual([]);
+    expect(guestMayReadPath(db, path)).toBe(false);
+  });
+
+  it("checks the current snippet and the whole file, including edits outside the requested lines", () => {
+    const path = "memory/stack.md";
+    const content = "The repo uses pnpm and vitest";
+    const match = { ...hit(path), snippet: "uses pnpm" };
+    expect(filterGuestResults(db, [match, { ...match, snippet: "old text" }])).toEqual([match]);
+    expect(guestMayReadPath(db, path, content)).toBe(false);
+    db.prepare("INSERT INTO files(path,hash,mtime,size) VALUES(?,?,0,?)").run(
+      path,
+      hashText(content),
+      content.length,
+    );
+    expect(guestMayReadPath(db, path, content)).toBe(true);
+    expect(guestMayReadPath(db, path, content + "\nUnreviewed")).toBe(false);
   });
 });

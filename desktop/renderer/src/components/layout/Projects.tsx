@@ -1,4 +1,4 @@
-import { Folder, Plus, Settings2 } from "lucide-react";
+import { Folder, Paperclip, Plus, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { organize, useCanOrganize } from "../../lib/organize";
@@ -75,6 +75,7 @@ export function Projects() {
 }
 
 function EditProject({ project, close }: { project?: Project; close: () => void }) {
+  const referenceOnly = useProjectsStore((s) => s.referenceOnly);
   const [name, setName] = useState(project?.name ?? "");
   const [prompt, setPrompt] = useState(project?.systemPrompt ?? "");
   const [busy, setBusy] = useState(false);
@@ -112,14 +113,16 @@ function EditProject({ project, close }: { project?: Project; close: () => void 
         if (!open && !busy) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)]">
         <DialogTitle>{project ? "Project settings" : "New project"}</DialogTitle>
         <DialogDescription>
-          Chats in this project share instructions and reference files on this gateway. Only add
-          material you trust.
+          {referenceOnly
+            ? "Chats share project instructions and can read the files you add here. Personal memory, browsing and computer controls are off."
+            : "This gateway hasn’t confirmed project isolation. Chats may use personal memory and computer tools."}{" "}
+          Only add material you trust.
         </DialogDescription>
         <form
-          className="flex flex-col gap-4 text-sm"
+          className="flex min-w-0 flex-col gap-4 text-sm"
           onSubmit={(e) => {
             e.preventDefault();
             void run(
@@ -179,17 +182,21 @@ function EditProject({ project, close }: { project?: Project; close: () => void 
                   </button>
                 </div>
               ))}
-              <input
-                type="file"
-                className="w-full text-xs"
-                aria-label="Add project file"
-                accept=".txt,.md,.csv"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file) void run(() => upload(file));
-                }}
-              />
+              <label className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-control text-sm text-ink-secondary hover:bg-canvas hover:text-ink focus-within:ring-2 focus-within:ring-ring">
+                <Paperclip className="size-4" aria-hidden="true" />
+                Add file
+                <input
+                  type="file"
+                  className="sr-only"
+                  aria-label="Add project file"
+                  accept=".txt,.md,.csv"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void run(() => upload(file));
+                  }}
+                />
+              </label>
             </fieldset>
           ) : (
             <p className="text-xs text-ink-secondary">

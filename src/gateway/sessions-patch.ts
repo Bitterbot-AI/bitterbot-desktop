@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { resolveAllowedModelRef, resolveDefaultModelForAgent } from "../agents/model-selection.js";
@@ -14,6 +13,7 @@ import {
 } from "../auto-reply/thinking.js";
 import type { BitterbotConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
+import { newConversationId } from "../config/sessions/project-transcript.js";
 import {
   isSubagentSessionKey,
   normalizeAgentId,
@@ -22,6 +22,11 @@ import {
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
+import {
+  isCronSessionKey,
+  isA2aTaskSessionKey,
+  isSkillEvolveValidationSessionKey,
+} from "../sessions/session-key-utils.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import {
   ErrorCodes,
@@ -77,7 +82,7 @@ export async function applySessionsPatchToStore(params: {
         ...existing,
         updatedAt: Math.max(existing.updatedAt ?? 0, now),
       }
-    : { sessionId: randomUUID(), updatedAt: now };
+    : { sessionId: newConversationId(patch.projectId), updatedAt: now };
 
   if ("spawnedBy" in patch) {
     const raw = patch.spawnedBy;
@@ -124,11 +129,22 @@ export async function applySessionsPatchToStore(params: {
 
   if (patch.pinned !== undefined) next.pinned = patch.pinned;
   if (patch.archived !== undefined) next.archived = patch.archived;
-  if (patch.projectId === null) delete next.projectId;
-  else if (patch.projectId !== undefined) {
+  if (patch.projectId === null) {
+    if (next.projectId) next.excludeFromPersonalMemory = true;
+    delete next.projectId;
+  } else if (patch.projectId !== undefined) {
+    if (
+      isCronSessionKey(storeKey) ||
+      isSubagentSessionKey(storeKey) ||
+      isA2aTaskSessionKey(storeKey) ||
+      isSkillEvolveValidationSessionKey(storeKey)
+    ) {
+      return invalid("Only conversations can be moved into projects");
+    }
     const { getProject } = await import("../agents/projects.js");
     if (!getProject(patch.projectId)) return invalid("Project no longer exists");
     next.projectId = patch.projectId;
+    next.excludeFromPersonalMemory = true;
   }
   if ("label" in patch) {
     const raw = patch.label;

@@ -7,7 +7,6 @@ import {
   isEmbeddedPiRunStreaming,
   resolveEmbeddedSessionLane,
 } from "../../agents/embedded.js";
-import { buildProjectContext } from "../../agents/project-rag.js";
 import type { BitterbotConfig } from "../../config/config.js";
 import {
   resolveGroupSessionKey,
@@ -188,43 +187,9 @@ export async function runPreparedReply(
   const inboundMetaPrompt = buildInboundMetaSystemPrompt(
     isNewSession ? sessionCtx : { ...sessionCtx, ThreadStarterBody: undefined },
   );
-  // Inject project context if an active project is specified
-  let projectContextPrompt = "";
-  const projectId = opts?.projectId;
-  if (projectId) {
-    try {
-      const projectCtx = await buildProjectContext(projectId);
-      if (projectCtx) {
-        const parts: string[] = [];
-        if (projectCtx.systemPrompt) {
-          parts.push(`# Project Instructions\n\n${projectCtx.systemPrompt}`);
-        }
-        if (projectCtx.knowledgeContext) {
-          parts.push(`# Project Knowledge Base\n\n${projectCtx.knowledgeContext}`);
-        } else if (projectCtx.ragActive) {
-          parts.push(
-            "# Project Knowledge Base\n\n" +
-              "The project knowledge base is too large for full context inclusion " +
-              `(~${projectCtx.totalKBTokens.toLocaleString()} tokens). ` +
-              "Use the memory search tool to query project knowledge on demand.",
-          );
-        }
-        if (parts.length > 0) {
-          projectContextPrompt = parts.join("\n\n");
-        }
-      }
-    } catch {
-      // Silently skip project context if it fails to load
-    }
-  }
-
-  const extraSystemPrompt = [
-    projectContextPrompt,
-    inboundMetaPrompt,
-    groupChatContext,
-    groupIntro,
-    groupSystemPrompt,
-  ]
+  // Files and membership are resolved when the queued turn actually runs.
+  const projectId = sessionEntry?.projectId;
+  const extraSystemPrompt = [inboundMetaPrompt, groupChatContext, groupIntro, groupSystemPrompt]
     .filter(Boolean)
     .join("\n\n");
   const baseBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
@@ -286,13 +251,14 @@ export async function runPreparedReply(
   });
   const isGroupSession = sessionEntry?.chatType === "group" || sessionEntry?.chatType === "channel";
   const isMainSession = !isGroupSession && sessionKey === normalizeMainKey(sessionCfg?.mainKey);
-  prefixedBodyBase = await prependSystemEvents({
-    cfg,
-    sessionKey,
-    isMainSession,
-    isNewSession,
-    prefixedBodyBase,
-  });
+  if (!projectId)
+    prefixedBodyBase = await prependSystemEvents({
+      cfg,
+      sessionKey,
+      isMainSession,
+      isNewSession,
+      prefixedBodyBase,
+    });
   prefixedBodyBase = appendUntrustedContext(prefixedBodyBase, sessionCtx.UntrustedContext);
   const threadStarterBody = ctx.ThreadStarterBody?.trim();
   const threadHistoryBody = ctx.ThreadHistoryBody?.trim();
@@ -302,18 +268,20 @@ export async function runPreparedReply(
       : isNewSession && threadStarterBody
         ? `[Thread starter - for context]\n${threadStarterBody}`
         : undefined;
-  const skillResult = await ensureSkillSnapshot({
-    sessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    sessionId,
-    isFirstTurnInSession,
-    workspaceDir,
-    cfg,
-    skillFilter: opts?.skillFilter,
-    agentId,
-  });
+  const skillResult = projectId
+    ? { sessionEntry, systemSent: currentSystemSent, skillsSnapshot: undefined }
+    : await ensureSkillSnapshot({
+        sessionEntry,
+        sessionStore,
+        sessionKey,
+        storePath,
+        sessionId,
+        isFirstTurnInSession,
+        workspaceDir,
+        cfg,
+        skillFilter: opts?.skillFilter,
+        agentId,
+      });
   sessionEntry = skillResult.sessionEntry ?? sessionEntry;
   currentSystemSent = skillResult.systemSent;
   const skillsSnapshot = skillResult.skillsSnapshot;
@@ -438,6 +406,7 @@ export async function runPreparedReply(
       agentDir,
       sessionId: sessionIdFinal,
       sessionKey,
+      projectId,
       messageProvider: sessionCtx.Provider?.trim().toLowerCase() || undefined,
       agentAccountId: sessionCtx.AccountId,
       groupId: resolveGroupSessionKey(sessionCtx)?.id ?? undefined,

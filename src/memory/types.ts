@@ -125,6 +125,7 @@ export interface MemorySearchManager {
   ): Promise<MemorySearchResult[]>;
   readFile(params: {
     relPath: string;
+    guest?: boolean;
     from?: number;
     lines?: number;
   }): Promise<{ text: string; path: string }>;

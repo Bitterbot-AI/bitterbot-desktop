@@ -46,6 +46,14 @@ beforeEach(() => {
     hello: { type: "hello-ok", protocol: 3, features: { methods } },
   });
 });
+it("shows project citations without personal memory controls", async () => {
+  render(<MemorySources sources={[{ ...source, source: "project", name: "weekly.md" }]} />);
+  await userEvent.click(screen.getByText("1 project result"));
+  expect(screen.getByText("weekly.md")).toBeTruthy();
+  expect(screen.queryByText("Manage memories")).toBeNull();
+  expect(screen.queryByText("Check saved memory")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
 async function open() {
   const user = userEvent.setup();
   render(<MemorySources sources={[source]} />);

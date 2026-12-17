@@ -86,6 +86,28 @@ Turning recovery off clears the saved copies. This requires a token and browser
 support for Web Crypto. Anyone with access to the same browser profile and
 credential can read the drafts. Reattach files before sending.
 
+In a project conversation, **Ctrl+K** or **Cmd+K** searches that project's
+titles and messages. Open a conversation outside a project for global search.
+An older gateway that cannot confirm the filter shows only local project titles.
+Project instructions, files and project chat history require an administrator.
+The gateway checks the conversation's saved membership before using project
+instructions and again when a queued reply starts. Project chats use the
+current conversation, project instructions and read-only reference files.
+They require an embedded model. Personal recall, workspace files, browser,
+shell, messaging, scheduling and payment tools are unavailable in these chats.
+The configured model provider still receives your message and project context.
+Moving a chat carries its history with it. A transcript that has been in a
+project stays excluded from personal indexing after removal. Moving a chat
+does not erase facts or summaries learned before the move.
+
+Raw memory, audit history, deletion previews and per-session usage reports
+require `operator.admin`. Clients with only read or write access should hide
+those views. The desktop's default owner connection already has this scope.
+
+New uploads are checked against their saved content hash before use. A linked
+or modified file is skipped. To replace it, remove the reference and upload
+the new version. Older uploads lack hashes until you upload them again.
+
 Expand a **memory result** to inspect snippets returned by a recorded search.
 These are historical results. Other context may also have influenced the reply.
 Administrators can select **Check saved memory** on eligible results. If the

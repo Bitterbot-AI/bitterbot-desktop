@@ -345,6 +345,7 @@ export function createSessionsSendTool(opts?: {
 
       const history = await callGateway<{ messages: Array<unknown> }>({
         method: "chat.history",
+        readOnly: true,
         params: { sessionKey: resolvedKey, limit: 50 },
       });
       const filtered = stripToolMessages(Array.isArray(history?.messages) ? history.messages : []);

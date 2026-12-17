@@ -1,10 +1,11 @@
-import { MessageSquare, Monitor, Moon, SquarePen, Sun } from "lucide-react";
+import { Folder, MessageSquare, Monitor, Moon, SquarePen, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAvailableFeatures } from "../../hooks/useAvailableFeatures";
 import { openSession, startNewChat } from "../../lib/chat-nav";
 import { useCanOrganize } from "../../lib/organize";
 import { CONTROL_SECTIONS, visibleNavItems } from "../../nav-manifest";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { useProjectsStore } from "../../stores/projects-store";
 import { sessionTitle, useSessionsStore } from "../../stores/sessions-store";
 import { useUIStore, type TabId, type ThemePreference } from "../../stores/ui-store";
 import {
@@ -37,14 +38,20 @@ export function CommandPalette() {
   const setOpen = useUIStore((s) => s.setPaletteOpen);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const setTheme = useUIStore((s) => s.setTheme);
-  const sessions = useSessionsStore((s) => s.sessions);
+  const allSessions = useSessionsStore((s) => s.sessions);
+  const projectId = useProjectsStore((s) => s.activeProjectId) ?? undefined;
+  const projectName = useProjectsStore((s) => s.projects.find((p) => p.id === projectId)?.name);
+  const sessions = projectId ? allSessions.filter((s) => s.projectId === projectId) : allSessions;
   const features = useAvailableFeatures();
   const client = useGatewayStore((s) => s.client);
   const canSearch = useCanOrganize();
   const request = useGatewayStore((s) => s.request);
   const [query, setQuery] = useState("");
   const term = query.trim();
-  const [search, setSearch] = useState<{
+  const [response, setSearch] = useState<{
+    projectId?: string;
+    term: string;
+    client: typeof client;
     results: {
       key: string;
       title: string;
@@ -56,6 +63,15 @@ export function CommandPalette() {
     incomplete: boolean;
     error?: boolean;
   }>();
+  // Never paint the previous project's snippets while the new query debounces.
+  const search =
+    canSearch &&
+    response &&
+    response.projectId === projectId &&
+    response.term === term &&
+    response.client === client
+      ? response
+      : undefined;
   useEffect(() => {
     setSearch(undefined);
     if (!open) {
@@ -65,19 +81,27 @@ export function CommandPalette() {
     if (!canSearch || term.length < 2) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void request<NonNullable<typeof search>>("sessions.search", { query: term })
+      void request<Omit<NonNullable<typeof response>, "term" | "client">>("sessions.search", {
+        query: term,
+        ...(projectId ? { projectId } : {}),
+      })
         .then((result) => {
-          if (!cancelled) setSearch(result);
+          if (cancelled) return;
+          // Older gateways ignore the filter. Keep local titles only.
+          if (result.projectId !== projectId)
+            throw new Error("Unexpected project in search response");
+          setSearch({ ...result, term, client });
         })
         .catch(() => {
-          if (!cancelled) setSearch({ results: [], incomplete: true, error: true });
+          if (!cancelled)
+            setSearch({ results: [], incomplete: true, error: true, projectId, term, client });
         });
     }, 300);
     return () => {
       clearTimeout(timer);
       cancelled = true;
     };
-  }, [client, open, term, canSearch, request]);
+  }, [client, open, term, canSearch, request, projectId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -109,11 +133,30 @@ export function CommandPalette() {
       filter={matchesAllWords}
     >
       <CommandInput
+        className="min-w-0 pr-8"
+        aria-label={
+          projectId
+            ? `Search conversations in ${projectName ?? "this project"} and commands`
+            : "Search conversations and commands"
+        }
         value={query}
         onValueChange={setQuery}
         maxLength={160}
-        placeholder="Search conversations and commands"
+        placeholder={
+          projectId
+            ? `Search ${projectName ?? "this project"} and commands`
+            : "Search conversations and commands"
+        }
       />
+      {projectId && (
+        <div className="flex min-w-0 items-center gap-2 border-b px-4 py-2 text-xs text-ink-secondary">
+          <Folder aria-hidden="true" size={14} className="shrink-0" />
+          <span className="truncate">
+            Searching in{" "}
+            <strong className="font-medium text-ink">{projectName ?? "this project"}</strong>
+          </span>
+        </div>
+      )}
       <CommandList>
         <CommandEmpty>
           {canSearch
@@ -142,6 +185,7 @@ export function CommandPalette() {
         {search && (
           <CommandGroup heading="Chat history">
             {search.results
+              .filter((r) => !projectId || sessions.some((s) => s.key === r.key))
               .filter((r) => r.snippet || !sessions.some((s) => s.key === r.key))
               .map((r) => {
                 const i = r.snippet.toLowerCase().indexOf(term.toLowerCase());
@@ -167,9 +211,11 @@ export function CommandPalette() {
                         </span>
                       </div>
                       {i >= 0 && (
-                        <div className="truncate text-sm text-ink-secondary">
+                        <div className="mt-0.5 line-clamp-2 whitespace-normal text-sm text-ink-secondary [overflow-wrap:anywhere]">
                           {r.snippet.slice(0, i)}
-                          <mark>{r.snippet.slice(i, i + term.length)}</mark>
+                          <mark className="rounded-sm bg-brand/25 px-0.5 font-medium text-ink">
+                            {r.snippet.slice(i, i + term.length)}
+                          </mark>
                           {r.snippet.slice(i + term.length)}
                         </div>
                       )}

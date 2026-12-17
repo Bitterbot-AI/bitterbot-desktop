@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { GENERATED_NOTE_FIELD } from "../../agents/generated-note.js";
 import { resolveThinkingDefault } from "../../agents/model-selection.js";
+import { getProject } from "../../agents/projects.js";
 import { openTranscriptForAgent } from "../../agents/runtime/open-transcript.js";
 import {
   TRANSCRIPT_VERSION,
@@ -46,6 +47,7 @@ import {
 import { formatForLog } from "../ws-log.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { canOpenProjectSessions } from "./project-access.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 
 type TranscriptAppendResult = {
@@ -422,7 +424,7 @@ function deliveryStatus(context: GatewayRequestContext, sessionKey: string, runI
 }
 
 export const chatHandlers: GatewayRequestHandlers = {
-  "chat.delivery": ({ params, context, respond }) => {
+  "chat.delivery": ({ params, context, respond, client }) => {
     // Same session + run identifier shape as abort, with a required run ID.
     if (!validateChatAbortParams(params) || !params.runId) {
       respond(
@@ -433,9 +435,14 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const { sessionKey, runId } = params;
-    respond(true, { runId, status: deliveryStatus(context, sessionKey, runId) });
+    const restricted =
+      !canOpenProjectSessions(client) && loadSessionEntry(sessionKey).entry?.projectId;
+    respond(true, {
+      runId,
+      status: restricted ? "unknown" : deliveryStatus(context, sessionKey, runId),
+    });
   },
-  "chat.history": async ({ params, respond, context }) => {
+  "chat.history": async ({ params, respond, context, client }) => {
     if (!validateChatHistoryParams(params)) {
       respond(
         false,
@@ -452,6 +459,10 @@ export const chatHandlers: GatewayRequestHandlers = {
       limit?: number;
     };
     const { cfg, storePath, entry } = loadSessionEntry(sessionKey);
+    if (entry?.projectId && !canOpenProjectSessions(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Session unavailable"));
+      return;
+    }
     const sessionId = entry?.sessionId;
     const rawMessages =
       sessionId && storePath ? readSessionMessages(sessionId, storePath, entry?.sessionFile) : [];
@@ -492,7 +503,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       verboseLevel,
     });
   },
-  "chat.abort": ({ params, respond, context }) => {
+  "chat.abort": ({ params, respond, context, client }) => {
     if (!validateChatAbortParams(params)) {
       respond(
         false,
@@ -509,6 +520,10 @@ export const chatHandlers: GatewayRequestHandlers = {
       runId?: string;
     };
 
+    if (!canOpenProjectSessions(client) && loadSessionEntry(rawSessionKey).entry?.projectId) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Session unavailable"));
+      return;
+    }
     const ops = createChatAbortOps(context);
 
     if (!runId) {
@@ -594,7 +609,11 @@ export const chatHandlers: GatewayRequestHandlers = {
     // A status probe must never record another user turn or dispatch work.
     // A cache miss after restart or eviction is ambiguous, not a refusal.
     if (p.resumeOnly) {
-      const status = deliveryStatus(context, p.sessionKey, p.idempotencyKey);
+      const restricted =
+        !canOpenProjectSessions(client) && loadSessionEntry(p.sessionKey).entry?.projectId;
+      const status = restricted
+        ? "unknown"
+        : deliveryStatus(context, p.sessionKey, p.idempotencyKey);
       respond(true, { runId: p.idempotencyKey, status });
       return;
     }
@@ -650,31 +669,22 @@ export const chatHandlers: GatewayRequestHandlers = {
     const rawSessionKey = p.sessionKey;
     const { cfg, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
 
-    // PLAN-20: record the user turn in the session-context tracker so
-    // interceptors (recall-before-claim, protocol-quiet-in-groups,
-    // calibrate-claim-confidence) see real recent-turn previews, and
-    // attempt outcome backfill for any pending intervention records
-    // matched to the next-turn user reaction (thanks/wrong/cancel/etc).
-    //
-    // Both must key by the SAME string the interceptor runner sees. That is
-    // the canonical key, lowercased (resolveSessionKey lowercases an explicit
-    // ctx.SessionKey) — NOT the raw RPC param. Keying by the raw param meant a
-    // client sending "main" wrote turns under "main" while records landed
-    // under "agent:main:main", so no record was ever matched and outcome_tag
-    // stayed NULL for every intervention.
-    const interceptorSessionKey = sessionKey.toLowerCase();
-    void import("../../agents/skills/session-context-tracker.js")
-      .then((m) => m.recordTurn(interceptorSessionKey, "user", inboundMessage))
-      .catch(() => {
-        /* tracker is best-effort */
-      });
-    void import("../../agents/skills/outcome-backfill.js")
-      .then(({ backfillFromUserMessage }) => {
-        backfillFromUserMessage(interceptorSessionKey, inboundMessage);
-      })
-      .catch(() => {
-        /* best-effort */
-      });
+    // A client may assert an expected membership, never grant one. Only
+    // sessions.patch can bind a project, including for the first turn.
+    const projectId = entry?.projectId;
+    if (
+      (projectId && !canOpenProjectSessions(client)) ||
+      (!stopCommand &&
+        ((p.projectId !== undefined && p.projectId !== projectId) ||
+          (projectId && !getProject(projectId))))
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Project unavailable for this conversation"),
+      );
+      return;
+    }
     const timeoutMs = resolveAgentTimeoutMs({
       cfg,
       overrideMs: p.timeoutMs,
@@ -711,6 +721,18 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
 
     const cached = context.dedupe.get(`chat:${clientRunId}`);
+    const activeExisting = context.chatAbortControllers.get(clientRunId);
+    if (
+      (cached && cached.sessionKey !== rawSessionKey) ||
+      (activeExisting && activeExisting.sessionKey !== rawSessionKey)
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Use a new request ID for this conversation"),
+      );
+      return;
+    }
     if (cached) {
       respond(cached.ok, cached.payload, cached.error, {
         cached: true,
@@ -718,13 +740,40 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const activeExisting = context.chatAbortControllers.get(clientRunId);
     if (activeExisting) {
       respond(true, { runId: clientRunId, status: "in_flight" as const }, undefined, {
         cached: true,
         runId: clientRunId,
       });
       return;
+    }
+
+    // PLAN-20: record the user turn in the session-context tracker so
+    // interceptors (recall-before-claim, protocol-quiet-in-groups,
+    // calibrate-claim-confidence) see real recent-turn previews, and
+    // attempt outcome backfill for any pending intervention records
+    // matched to the next-turn user reaction (thanks/wrong/cancel/etc).
+    //
+    // Both must key by the SAME string the interceptor runner sees. That is
+    // the canonical key, lowercased (resolveSessionKey lowercases an explicit
+    // ctx.SessionKey) — NOT the raw RPC param. Keying by the raw param meant a
+    // client sending "main" wrote turns under "main" while records landed
+    // under "agent:main:main", so no record was ever matched and outcome_tag
+    // stayed NULL for every intervention.
+    if (!projectId) {
+      const interceptorSessionKey = sessionKey.toLowerCase();
+      void import("../../agents/skills/session-context-tracker.js")
+        .then((m) => m.recordTurn(interceptorSessionKey, "user", inboundMessage))
+        .catch(() => {
+          /* tracker is best-effort */
+        });
+      void import("../../agents/skills/outcome-backfill.js")
+        .then(({ backfillFromUserMessage }) => {
+          backfillFromUserMessage(interceptorSessionKey, inboundMessage);
+        })
+        .catch(() => {
+          /* best-effort */
+        });
     }
 
     try {
@@ -765,7 +814,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         Surface: INTERNAL_MESSAGE_CHANNEL,
         OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
         ChatType: "direct",
-        CommandAuthorized: true,
+        CommandAuthorized: !projectId,
         MessageSid: clientRunId,
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,
@@ -810,7 +859,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           abortSignal: abortController.signal,
           images: parsedImages.length > 0 ? parsedImages : undefined,
           disableBlockStreaming: true,
-          projectId: entry?.projectId ?? p.projectId,
+          projectId,
           // The reply of an agent run reaches this surface through the agent
           // event stream, and the final payload text is discarded below. The
           // turn's generated one-line note ("Memory updated", a practice

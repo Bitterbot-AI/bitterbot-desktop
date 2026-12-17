@@ -7,7 +7,7 @@
  * doctor summary and the completion screen.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -114,17 +114,21 @@ function DoctorBlock({ data }: { data: DoctorData }) {
   );
 }
 
-export function SetupStepView({
-  step,
-  busy,
-  onAnswer,
-}: {
+type StepProps = {
   step: SetupStep;
   busy: boolean;
   onAnswer: (value: unknown) => void;
-}) {
+};
+
+export function SetupStepView(props: StepProps) {
+  // Reset inputs synchronously on a new step. A late effect can undo a
+  // just-selected provider or briefly carry sensitive text into the next step.
+  return <StepForm key={props.step.id} {...props} />;
+}
+
+function StepForm({ step, busy, onAnswer }: StepProps) {
   const data = step.data as FirstTurnData | DoctorData | DoneData | undefined;
-  const options = useMemo(() => step.options ?? [], [step.options]);
+  const options = step.options ?? [];
   const [selected, setSelected] = useState<string>(() =>
     keyOf(step.initialValue ?? options[0]?.value),
   );
@@ -134,13 +138,6 @@ export function SetupStepView({
   const [checked, setChecked] = useState<Set<string>>(
     () => new Set(Array.isArray(step.initialValue) ? step.initialValue.map(keyOf) : []),
   );
-
-  // A new step resets the local inputs.
-  useEffect(() => {
-    setSelected(keyOf(step.initialValue ?? options[0]?.value));
-    setText(typeof step.initialValue === "string" && !step.sensitive ? step.initialValue : "");
-    setChecked(new Set(Array.isArray(step.initialValue) ? step.initialValue.map(keyOf) : []));
-  }, [step.id, step.initialValue, step.sensitive, options]);
 
   const submitSelect = () => {
     const match = options.find((o) => keyOf(o.value) === selected);

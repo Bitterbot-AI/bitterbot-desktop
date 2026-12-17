@@ -320,6 +320,31 @@ describe("SetupWizard (the /setup page)", () => {
 });
 
 describe("SetupStepView renders any step type", () => {
+  it("retains a choice when the same step refreshes and resets it on a new step", () => {
+    const onAnswer = vi.fn();
+    const form = (id: string) => (
+      <SetupStepView
+        busy={false}
+        onAnswer={onAnswer}
+        step={{
+          id,
+          type: "select",
+          options: [
+            { label: "Use environment", value: "env" },
+            { label: "Enter manually", value: "paste" },
+          ],
+        }}
+      />
+    );
+    const { rerender } = render(form("first"));
+    fireEvent.click(screen.getByLabelText("Enter manually"));
+    rerender(form("first"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onAnswer).toHaveBeenLastCalledWith("paste");
+    rerender(form("next"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onAnswer).toHaveBeenLastCalledWith("env");
+  });
   it("confirm answers true or false", () => {
     const onAnswer = vi.fn();
     render(
