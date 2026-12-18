@@ -160,7 +160,7 @@
     "version:sync": "node scripts/bump-version.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.12.1",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@anthropic-ai/claude-agent-sdk": "^0.3.296",
     "@anthropic-ai/sdk": "^0.133.0",
     "@aws-sdk/client-bedrock": "^3.1146.0",
@@ -189,7 +189,7 @@
     "@twurple/api": "^8.2.0",
     "@twurple/auth": "^8.2.0",
     "@twurple/chat": "^8.2.0",
-    "@whiskeysockets/baileys": "7.1.1",
+    "@whiskeysockets/baileys": "7.2.2",
     "ajv": "^8.20.0",
     "chalk": "^6.0.1",
     "chokidar": "^5.0.0",
