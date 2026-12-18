@@ -347,6 +347,21 @@ body::before {
   border: 1px solid rgba(239, 68, 68, 0.4);
   color: #fca5a5; font-size: 0.8rem;
 }
+#outbox { flex-shrink: 0; max-height: 34dvh; overflow-y: auto; overflow-wrap: anywhere; }
+#outbox .error-toast {
+  margin: 8px 12px; border-radius: 16px; padding: 12px;
+  font-size: 0.875rem; line-height: 1.4;
+}
+#outbox p { margin: 6px 0 10px; color: #f5f5f8; white-space: pre-wrap; font-size: 1rem; }
+#outbox .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+#outbox button {
+  font: inherit; font-weight: 600; padding: 0 12px; min-height: 42px;
+  border-radius: 12px; border: 1px solid #76697d;
+  color: #f5f5f8; background: var(--card-solid); cursor: pointer;
+}
+#outbox button:first-child { background: #6d36cb; border-color: #9c71e8; }
+#outbox button:last-child { border-color: transparent; background: transparent; color: #fecaca; }
+#outbox button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 /* Footer / composer */
 .footer {
   position: relative; z-index: 1;
@@ -411,8 +426,9 @@ body::before {
     </div>
   </div>
 </div>
+<section id="outbox" aria-live="polite" aria-label="Unsent messages"></section>
 <div class="footer">
-  <textarea id="input" rows="1" placeholder="Message Bitterbot"></textarea>
+  <textarea aria-label="Message" id="input" rows="1" placeholder="Message Bitterbot"></textarea>
   <button id="send" disabled>Send</button>
 </div>
 <script>
@@ -766,16 +782,82 @@ function extractText(message) {
   return "";
 }
 
-async function send() {
+let sending = false;
+function keepDraft(text, id, err) {
+  // Keep this outside the transcript. A history refresh on reconnect replaces it.
+  const card = document.createElement("div");
+  card.className = "error-toast";
+  const status = document.createElement("div");
+  status.textContent = err?.refused ? "Send failed: " + err.message : "Delivery unknown. Check before sending again.";
+  const draft = document.createElement("p");
+  draft.textContent = text;
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  card.append(status, draft, actions);
+  const action = (name, fn) => {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.onclick = fn;
+    actions.appendChild(button);
+    return button;
+  };
+  const retry = action(err?.refused ? "Retry" : "Check delivery", async () => {
+    if (!connected || sending) {
+      status.textContent = connected ? "Finish sending the current message first." : "Reconnect to continue.";
+      return;
+    }
+    if (retry.disabled) return;
+    if (err?.refused) {
+      card.remove();
+      await send({ text, id });
+      return;
+    }
+    retry.disabled = true;
+    try {
+      const result = await rpc("chat.delivery", { sessionKey: SESSION_KEY, runId: id });
+      if (result.status === "ok" || result.status === "in_flight") {
+        card.remove();
+        await refreshHistory();
+      } else {
+        status.textContent = result.status === "error"
+          ? "Reply failed. Check the conversation for any completed actions."
+          : "Still unconfirmed. Check the conversation before resending.";
+      }
+    } catch {
+      status.textContent = "Could not confirm delivery. Check the conversation.";
+    } finally {
+      retry.disabled = false;
+    }
+  });
+  action("Edit", () => {
+    const input = document.getElementById("input");
+    if (input.value) {
+      status.textContent = "Finish your current draft before editing this one.";
+      return;
+    }
+    input.value = text;
+    input.dispatchEvent(new Event("input"));
+    input.focus();
+    card.remove();
+  });
+  action("Discard", () => card.remove());
+  document.getElementById("outbox").appendChild(card);
+}
+
+async function send(retry) {
   const input = document.getElementById("input");
   const btn = document.getElementById("send");
-  const text = input.value.trim();
-  if (!text || !connected) return;
-  input.value = "";
-  input.style.height = "auto";
+  const text = retry?.text ?? input.value.trim();
+  if (!text || !connected || sending) return;
+  sending = true;
+  const id = retry?.id ?? ("m-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8));
+  if (!retry) {
+    input.value = "";
+    input.style.height = "auto";
+  }
   btn.disabled = true;
 
-  appendMessage("user", text);
+  const { row } = appendMessage("user", text);
   appendTyping();
   streamBubble = null;
 
@@ -783,7 +865,7 @@ async function send() {
     await rpc("chat.send", {
       sessionKey: SESSION_KEY,
       message: text,
-      idempotencyKey: "m-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+      idempotencyKey: id,
     }, 60000);
     // Streaming events take it from here. Belt-and-braces: in case the
     // stream goes silent for any reason, refresh history once after a
@@ -798,12 +880,11 @@ async function send() {
   } catch (err) {
     clearTyping();
     streamBubble = null;
-    const t = document.createElement("div");
-    t.className = "error-toast";
-    t.textContent = "Send failed: " + (err?.message || "unknown");
-    document.getElementById("scroll").appendChild(t);
+    row.remove();
+    keepDraft(text, id, err);
   } finally {
-    btn.disabled = false;
+    sending = false;
+    btn.disabled = !connected;
     input.focus();
   }
 }
@@ -851,12 +932,14 @@ function connect() {
     if (msg.type === "res" && msg.id && pending.has(msg.id)) {
       const { resolve, reject } = pending.get(msg.id);
       pending.delete(msg.id);
-      if (msg.ok === false) reject(new Error(msg.error?.message || "RPC error"));
+      if (msg.ok === false) reject(Object.assign(new Error(msg.error?.message || "RPC error"), { refused: true }));
       else resolve(msg.payload ?? msg.result ?? {});
     }
   };
   ws.onclose = () => {
     connected = false;
+    for (const item of pending.values()) item.reject(new Error("Disconnected"));
+    pending.clear();
     setStatus("err", "Disconnected");
     document.getElementById("send").disabled = true;
     setTimeout(connect, 3000);
@@ -866,7 +949,7 @@ function connect() {
   };
 }
 
-document.getElementById("send").addEventListener("click", send);
+document.getElementById("send").addEventListener("click", () => send());
 document.getElementById("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();

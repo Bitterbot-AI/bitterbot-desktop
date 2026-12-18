@@ -174,6 +174,10 @@ export async function runAgentTurnWithFallback(params: {
           });
 
           if (isCliProvider(provider, params.followupRun.run.config)) {
+            if (params.followupRun.run.draftOnly)
+              throw new Error(
+                "Draft only requires an embedded model. CLI providers cannot enforce a tool-free turn.",
+              );
             if (params.followupRun.run.projectId)
               throw new Error(
                 "Project chats require an embedded model. CLI providers cannot enforce project permissions.",
@@ -283,6 +287,8 @@ export async function runAgentTurnWithFallback(params: {
               : undefined;
           return runEmbeddedPiAgent({
             projectId: params.followupRun.run.projectId,
+            draftOnly: params.followupRun.run.draftOnly,
+            disableTools: params.followupRun.run.draftOnly,
             sessionId: params.followupRun.run.sessionId,
             sessionKey: params.sessionKey,
             agentId: params.followupRun.run.agentId,

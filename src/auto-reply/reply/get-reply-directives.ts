@@ -166,6 +166,7 @@ export async function resolveReplyDirectives(params: {
   });
   const allowTextCommands =
     !sessionEntry?.projectId &&
+    !opts?.draftOnly &&
     shouldHandleTextCommands({
       cfg,
       surface: command.surface,

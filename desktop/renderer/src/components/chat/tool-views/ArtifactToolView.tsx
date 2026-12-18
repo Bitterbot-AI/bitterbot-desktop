@@ -1,6 +1,6 @@
 import { Code, ExternalLink } from "lucide-react";
 import { useCallback } from "react";
-import { useArtifactStore } from "../../../stores/artifact-store";
+import { readArtifact, useArtifactStore } from "../../../stores/artifact-store";
 import { useUIStore } from "../../../stores/ui-store";
 import type { ToolViewProps } from "./ToolViewRegistry";
 
@@ -17,14 +17,15 @@ export function ArtifactToolView({ toolCall }: ToolViewProps) {
   const type = typeof args?.type === "string" ? args.type : "html";
   const identifier = typeof args?.identifier === "string" ? args.identifier : "";
 
+  const saved = toolCall.status === "completed" && readArtifact(toolCall.result);
   const isRunning = toolCall.status === "running";
 
   const handleOpenArtifact = useCallback(() => {
-    if (identifier) {
-      openArtifact(identifier);
+    if (saved) {
+      openArtifact(saved.id, saved);
       setToolPanelOpen(true);
     }
-  }, [identifier, openArtifact, setToolPanelOpen]);
+  }, [saved, openArtifact, setToolPanelOpen]);
 
   return (
     <div className="flex flex-col h-full">
@@ -54,6 +55,8 @@ export function ArtifactToolView({ toolCall }: ToolViewProps) {
             <span className="w-2 h-2 rounded-full bg-ink-muted motion-safe:animate-pulse" />
             <span className="text-sm">Creating artifact...</span>
           </div>
+        ) : !saved ? (
+          <p role="status">No saved revision confirmed</p>
         ) : (
           <button
             onClick={handleOpenArtifact}

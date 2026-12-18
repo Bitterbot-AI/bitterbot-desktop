@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { scriptDraftRequested } from "../agents/draft-policy.js";
 import { runEmbeddedPiAgent } from "../agents/embedded-runner/run.js";
 import { AGENT_LANE_NESTED } from "../agents/lanes.js";
 import { readLatestAssistantReply } from "../agents/tools/agent-step.js";
@@ -35,6 +36,9 @@ const DEFAULT_TURN_TIMEOUT_MS = 5 * 60_000;
 export async function runIsolatedJob(job: CronJob): Promise<void> {
   if (job.payload.kind !== "agentTurn") {
     throw new Error('isolated jobs require payload.kind = "agentTurn"');
+  }
+  if (scriptDraftRequested(job.payload.message) && job.delivery?.mode !== "none") {
+    throw new Error("Script drafts require private delivery. Set delivery to none.");
   }
   const sessionKey = `cron:${job.jobId}`;
   const cfg = loadConfig();
@@ -395,6 +399,7 @@ export async function runIsolatedAgentTurn(args: {
       workspaceDir,
       config: cfg,
       prompt: job.payload.message,
+      ...(scriptDraftRequested(job.payload.message) ? { draftOnly: true, disableTools: true } : {}),
       model: job.payload.model,
       thinkLevel: job.payload.thinking as "off" | "minimal" | "low" | "medium" | "high" | undefined,
       timeoutMs,

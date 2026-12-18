@@ -49,7 +49,7 @@ export async function createDraftBackup(url: string, token: string, storage: Sto
       for (const k of entries()) storage.removeItem(k);
     }
   };
-  const save = async (session: string, text: string) => {
+  const save = async (session: string, text: string, draftOnly = false) => {
     if (!enabled()) return;
     const epoch = generation;
     const revision = (revisions.get(session) ?? 0) + 1;
@@ -63,7 +63,7 @@ export async function createDraftBackup(url: string, token: string, storage: Sto
       return;
     }
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = encoder.encode(JSON.stringify([Date.now(), session, text]));
+    const data = encoder.encode(JSON.stringify([Date.now(), session, text, draftOnly]));
     const encrypted = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv, additionalData: encoder.encode(name) },
       key,
@@ -73,7 +73,7 @@ export async function createDraftBackup(url: string, token: string, storage: Sto
   };
   const load = async () => {
     const epoch = generation;
-    const result: [number, string, string][] = [];
+    const result: [number, string, string, true?][] = [];
     if (!enabled()) return result;
     for (const name of entries()) {
       const value = storage.getItem(name);
@@ -85,7 +85,7 @@ export async function createDraftBackup(url: string, token: string, storage: Sto
           key,
           decode(content),
         );
-        const [at, session, text] = JSON.parse(new TextDecoder().decode(plaintext));
+        const [at, session, text, draftOnly] = JSON.parse(new TextDecoder().decode(plaintext));
         if (
           typeof at !== "number" ||
           typeof session !== "string" ||
@@ -94,7 +94,8 @@ export async function createDraftBackup(url: string, token: string, storage: Sto
           Date.now() - at >= lifetime
         )
           throw new Error("Expired");
-        if (!revisions.has(session)) result.push([at, session, text]);
+        if (!revisions.has(session))
+          result.push(draftOnly ? [at, session, text, true] : [at, session, text]);
       } catch {
         if (storage.getItem(name) === value) storage.removeItem(name);
       }

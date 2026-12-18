@@ -225,8 +225,10 @@ export const walletHandlers: GatewayRequestHandlers = {
         dailySpendLimitUsd: walletConfig?.dailySpendLimitUsd ?? 50,
         x402Enabled: walletConfig?.x402?.enabled ?? false,
         x402MaxPerRequestUsd: walletConfig?.x402?.maxCostPerRequestUsd ?? 1,
-        // Onramp is always available — either via local keys, custom endpoint, or hosted service
-        stripeOnrampEnabled: true,
+        stripeOnrampEnabled:
+          walletConfig?.enabled === true &&
+          walletConfig.network === "base" &&
+          config.payments?.fiat?.onramp?.monthlyCeilingUsd !== 0,
         onrampTier,
         // PLAN-49 Phase 1: present the wallet as dollars + a plain-English ledger.
         // Display-only, default on.
@@ -400,7 +402,7 @@ export const walletHandlers: GatewayRequestHandlers = {
     });
   },
 
-  "wallet.stripeOnramp": async ({ respond }) => {
+  "wallet.stripeOnramp": async ({ params, respond }) => {
     try {
       const config = loadConfig();
       const walletConfig = config.tools?.wallet;
@@ -408,6 +410,24 @@ export const walletHandlers: GatewayRequestHandlers = {
       const svc = getWalletService();
       const walletAddress = await svc.getAddress();
       const network = (walletConfig?.network ?? "base-sepolia") as "base" | "base-sepolia";
+
+      if (
+        !walletConfig?.enabled ||
+        network !== "base" ||
+        svc.getNetwork() !== network ||
+        (params.expectedNetwork !== undefined && params.expectedNetwork !== network) ||
+        (params.expectedAddress !== undefined && params.expectedAddress !== walletAddress)
+      ) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Card funding requires a matching live Base wallet",
+          ),
+        );
+        return;
+      }
 
       // PLAN-53 C5: the monthly funding ceiling is enforced here, where money
       // comes in, against the top-ups already completed this period. The

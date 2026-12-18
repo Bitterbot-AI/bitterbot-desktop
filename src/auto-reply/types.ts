@@ -56,6 +56,7 @@ export type GetReplyOptions = {
   timeoutOverrideSeconds?: number;
   /** Active project ID for project context injection. */
   projectId?: string;
+  draftOnly?: boolean;
 };
 
 export type ReplyPayload = {

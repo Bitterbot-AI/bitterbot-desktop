@@ -5,7 +5,7 @@ import {
   setConnectorExecutor,
   setConnectorTools,
 } from "bitterbot/plugin-sdk";
-import { McpManager } from "./src/manager.js";
+import { McpManager, connectorReviewId } from "./src/manager.js";
 import { FileOAuthProvider, oauthFile, stateMatches } from "./src/oauth.js";
 import { loadServers, parseServerSpec, saveServers, serversFile } from "./src/store.js";
 import { buildAgentTools, listConnectorTools, toToolResult } from "./src/tools.js";
@@ -91,12 +91,20 @@ const plugin = {
       if (!file) throw new Error("connectors are still starting");
       return file;
     };
+    let updating = false;
     const update = async (fn: (servers: McpServerSpec[]) => McpServerSpec[]) => {
       const f = requireFile();
-      const next = fn(await loadServers(f));
-      await saveServers(f, next);
-      await manager.sync(next);
-      return manager.status();
+      if (updating)
+        throw new Error("Another connector update is in progress. Refresh and try again.");
+      updating = true;
+      try {
+        const next = fn(await loadServers(f));
+        await saveServers(f, next);
+        await manager.sync(next);
+        return manager.status();
+      } finally {
+        updating = false;
+      }
     };
     type Respond = Parameters<
       Parameters<BitterbotPluginApi["registerGatewayMethod"]>[1]
@@ -131,6 +139,18 @@ const plugin = {
           const existing = list.find((s) => s.name === name);
           if (!existing) throw new Error(`no connector named ${name}`);
           const patch = (params.patch ?? {}) as Record<string, unknown>;
+          if (patch.trustWrites === true && !existing.trustWrites) {
+            const current = manager.status().find((s) => s.name === name);
+            if (
+              !current ||
+              !params.reviewId ||
+              current.reviewId !== params.reviewId ||
+              connectorReviewId(existing, current.tools) !== params.reviewId ||
+              Object.keys(patch).length !== 1
+            ) {
+              throw new Error("Review the current connector before allowing future changes.");
+            }
+          }
           return list.map((s) =>
             s.name === name ? parseServerSpec({ ...existing, ...patch, name }) : s,
           );

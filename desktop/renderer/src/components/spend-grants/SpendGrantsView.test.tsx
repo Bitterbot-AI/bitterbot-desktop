@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSpendGrantsStore } from "../../stores/spend-grants-store";
 import { SpendGrantsView } from "./SpendGrantsView";
@@ -102,6 +103,8 @@ describe("SpendGrantsView", () => {
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("spendGrant.approve", {
         approvalId: "approval:xyz",
+        expectedAmountUsd: approval.amountUsd,
+        expectedPayee: approval.payee,
       }),
     );
   });
@@ -134,6 +137,8 @@ describe("SpendGrantsView", () => {
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("spendGrant.approve", {
         approvalId: "approval:big",
+        expectedAmountUsd: bigApproval.amountUsd,
+        expectedPayee: bigApproval.payee,
         confirmation: "passkey",
       }),
     );
@@ -154,6 +159,8 @@ describe("SpendGrantsView", () => {
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("spendGrant.approve", {
         approvalId: "approval:big",
+        expectedAmountUsd: bigApproval.amountUsd,
+        expectedPayee: bigApproval.payee,
         confirmation: "typed",
       }),
     );
@@ -169,6 +176,8 @@ describe("SpendGrantsView", () => {
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("spendGrant.approve", {
         approvalId: "approval:xyz",
+        expectedAmountUsd: approval.amountUsd,
+        expectedPayee: approval.payee,
       }),
     );
     expect(passkeyCeremony).not.toHaveBeenCalled();
@@ -216,18 +225,49 @@ describe("SpendGrantsView", () => {
     expect(screen.queryByText(/Start safe/i)).toBeNull();
   });
 
-  it("creates a grant with parsed params", async () => {
+  it("retains an unconfirmed grant with one inline warning", async () => {
+    const handler = requestMock.getMockImplementation()!;
+    requestMock.mockImplementation((method: string) =>
+      method === "spendGrant.set" ? Promise.reject(new Error("no reply")) : handler(method),
+    );
+    vi.mocked(toast.error).mockClear();
+    render(<SpendGrantsView />);
+    const input = await screen.findByPlaceholderText(/5\.00/);
+    fireEvent.change(input, { target: { value: "4" } });
+    fireEvent.click(screen.getByLabelText(/allow any payee/i));
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(screen.getByRole("button", { name: /Create Grant/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Check active grants");
+    expect((input as HTMLInputElement).value).toBe("4");
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit wildcard and review before signing", async () => {
     render(<SpendGrantsView />);
     const input = await screen.findByPlaceholderText(/5\.00/);
     fireEvent.change(input, { target: { value: "10" } });
     fireEvent.submit(input.closest("form")!);
+    expect(requestMock.mock.calls.some(([m]) => m === "spendGrant.set")).toBe(false);
+    fireEvent.click(screen.getByLabelText(/allow any payee/i));
+    expect(
+      (screen.getByRole("button", { name: /Review grant/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    fireEvent.submit(input.closest("form")!);
+    expect(screen.getByText(/Any current or future payee/i)).toBeTruthy();
+    fireEvent.change(input, { target: { value: "11" } });
+    expect(screen.queryByRole("button", { name: /Create Grant/i })).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: /Review grant/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(screen.getByRole("button", { name: /Create Grant/i }));
 
     await waitFor(() => {
       const call = requestMock.mock.calls.find((c) => c[0] === "spendGrant.set");
       expect(call).toBeTruthy();
       const params = call![1] as { allowanceUsd: number; payees: string[]; periodSeconds: number };
-      expect(params.allowanceUsd).toBe(10);
-      expect(params.payees).toEqual(["*"]); // blank payees => any
+      expect(params.allowanceUsd).toBe(11);
+      expect(params.payees).toEqual(["*"]);
       expect(params.periodSeconds).toBe(86_400);
     });
   });

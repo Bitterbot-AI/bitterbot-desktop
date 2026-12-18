@@ -145,7 +145,13 @@ export function renderWalletFundingPage(gatewayWsUrl: string, gatewayToken?: str
       document.getElementById("status-msg").classList.add("hidden");
     }
 
+    let walletAddress;
     async function loadWalletInfo() {
+      stripeEnabled = false;
+      const btn = document.getElementById("fund-btn");
+      btn.disabled = true;
+      walletAddress = undefined;
+      document.getElementById("faucet-link").classList.add("hidden");
       try {
         const [addrResp, balResp, configResp] = await Promise.all([
           rpc("wallet.getAddress"),
@@ -157,16 +163,24 @@ export function renderWalletFundingPage(gatewayWsUrl: string, gatewayToken?: str
         document.getElementById("wallet-balance").textContent =
           (balResp.balance ?? "—") + " USDC";
 
-        stripeEnabled = configResp.stripeOnrampEnabled;
-        const network = addrResp.network || "";
-
-        // Onramp is always available (local keys, custom endpoint, or hosted service)
-        document.getElementById("fund-btn").disabled = false;
-
-        // Show faucet link for testnet
-        if (network.includes("sepolia")) {
+        const network = addrResp.network;
+        if (!addrResp.address || !configResp.enabled || configResp.network !== network ||
+            (network !== "base" && network !== "base-sepolia")) {
+          showStatus("Check wallet settings and reconnect to verify the network.", "error");
+          return;
+        }
+        walletAddress = addrResp.address;
+        document.getElementById("wallet-network").textContent =
+          network === "base" ? "Base · real funds" : "Base Sepolia · test funds only";
+        stripeEnabled = network === "base" && configResp.stripeOnrampEnabled === true &&
+          typeof window.StripeOnramp === "function";
+        btn.disabled = !stripeEnabled;
+        if (!stripeEnabled) showStatus(network === "base" ?
+          "Card funding is unavailable." : "Test tokens have no cash value. Use the testnet faucet.");
+        if (network === "base-sepolia") {
           const faucetResp = await rpc("wallet.fund");
           const faucetLink = document.getElementById("faucet-link");
+          if (faucetResp.network !== network || !/^https:/.test(faucetResp.fundingUrl)) return;
           faucetLink.href = faucetResp.fundingUrl;
           faucetLink.classList.remove("hidden");
         }
@@ -176,13 +190,14 @@ export function renderWalletFundingPage(gatewayWsUrl: string, gatewayToken?: str
     }
 
     async function startOnramp() {
+      if (!stripeEnabled || !walletAddress || document.getElementById("fund-btn").disabled) return;
       hideStatus();
       const btn = document.getElementById("fund-btn");
       btn.disabled = true;
       btn.textContent = "Loading…";
 
       try {
-        const resp = await rpc("wallet.stripeOnramp");
+        const resp = await rpc("wallet.stripeOnramp", { expectedAddress: walletAddress, expectedNetwork: "base" });
         const container = document.getElementById("onramp-container");
         container.classList.remove("hidden");
         container.innerHTML = "";
@@ -227,11 +242,11 @@ export function renderWalletFundingPage(gatewayWsUrl: string, gatewayToken?: str
         });
 
         btn.textContent = "Fund with Card (Stripe)";
-        btn.disabled = false;
+        btn.disabled = !stripeEnabled;
       } catch (err) {
         showStatus("Failed to start Stripe Onramp: " + err.message, "error");
         btn.textContent = "Fund with Card (Stripe)";
-        btn.disabled = false;
+        btn.disabled = !stripeEnabled;
       }
     }
 
@@ -246,7 +261,7 @@ export function renderWalletFundingPage(gatewayWsUrl: string, gatewayToken?: str
         const connId = String(++rpcId);
         pending.set(connId, {
           resolve: () => { wsConnected = true; loadWalletInfo(); },
-          reject: () => { wsConnected = true; loadWalletInfo(); }
+          reject: () => { wsConnected = false; showStatus("Gateway authorization required.", "error"); }
         });
         ws.send(JSON.stringify({
           type: "req", id: connId, method: "connect",
@@ -274,7 +289,13 @@ export function renderWalletFundingPage(gatewayWsUrl: string, gatewayToken?: str
         } catch {}
       };
       ws.onerror = () => showStatus("WebSocket error", "error");
-      ws.onclose = () => { wsConnected = false; showStatus("Disconnected from gateway", "error"); };
+      ws.onclose = () => {
+        stripeEnabled = false;
+        wsConnected = false;
+        document.getElementById("fund-btn").disabled = true;
+        document.getElementById("faucet-link").classList.add("hidden");
+        showStatus("Disconnected from gateway", "error");
+      };
     }
 
     document.getElementById("fund-btn").addEventListener("click", startOnramp);

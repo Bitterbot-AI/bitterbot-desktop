@@ -54,6 +54,7 @@ export type FollowupRun = {
     sessionId: string;
     sessionKey?: string;
     projectId?: string;
+    draftOnly?: boolean;
     messageProvider?: string;
     agentAccountId?: string;
     groupId?: string;

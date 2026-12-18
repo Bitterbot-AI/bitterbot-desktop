@@ -94,7 +94,7 @@ function ApprovalCard({
             </span>
           </div>
           <p className="text-sm text-ink-secondary">{approval.reason}</p>
-          <p className="text-2xs text-muted-foreground/70 mt-0.5">
+          <p className="text-2xs text-ink-secondary mt-0.5">
             {fmtAgo(approval.createdAt)}
             {stepUp && (
               <span className="ml-2 inline-flex items-center gap-1 text-brand">
@@ -253,7 +253,7 @@ function GrantRow({
           )}
         </div>
         <p className="text-xs text-ink-secondary [overflow-wrap:anywhere]">to {payees}</p>
-        <p className="text-2xs text-muted-foreground/70">expires {fmtDate(grant.exp)}</p>
+        <p className="text-2xs text-ink-secondary">expires {fmtDate(grant.exp)}</p>
       </div>
       <button
         onClick={() => onRevoke(grant.grant_id)}
@@ -269,11 +269,11 @@ function GrantRow({
   );
 }
 
-function AddGrantForm({
+export function AddGrantForm({
   onAdd,
   busy,
 }: {
-  onAdd: (p: Record<string, unknown>) => void;
+  onAdd: (p: Record<string, unknown>) => Promise<boolean>;
   busy: boolean;
 }) {
   const [payees, setPayees] = useState("");
@@ -283,99 +283,205 @@ function AddGrantForm({
   const [ttlDays, setTtlDays] = useState("30");
 
   const input = cn(
-    "h-8 px-3 text-sm rounded-lg border bg-transparent w-full",
+    "h-10 min-w-0 px-3 text-sm rounded-lg border bg-transparent w-full",
     "border-border/30 focus:border-brand focus:outline-none",
   );
 
+  const [anyPayee, setAnyPayee] = useState(false);
+  const [review, setReview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const list = payees.split(",").map((s) => s.trim().toLowerCase());
+  const terms = {
+    payees: anyPayee ? ["*"] : list,
+    allowanceUsd: Number(allowanceUsd),
+    periodSeconds: Number(periodDays) * DAY,
+    ...(perTxUsd ? { perTxUsd: Number(perTxUsd) } : {}),
+    ttlMs: Number(ttlDays) * DAY * 1000,
+  };
+  const valid =
+    (anyPayee || list.every((p) => p.length > 0 && !p.includes("*"))) &&
+    terms.allowanceUsd > 0 &&
+    Number.isFinite(terms.allowanceUsd) &&
+    (!perTxUsd || (Number(perTxUsd) > 0 && Number(perTxUsd) <= terms.allowanceUsd)) &&
+    Number.isSafeInteger(terms.periodSeconds) &&
+    terms.periodSeconds > 0 &&
+    Number.isSafeInteger(terms.ttlMs) &&
+    terms.ttlMs >= DAY * 1000;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const list = payees
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    onAdd({
-      payees: list.length > 0 ? list : ["*"],
-      allowanceUsd: Number(allowanceUsd),
-      periodSeconds: Math.max(1, Math.round(Number(periodDays) * DAY)),
-      ...(perTxUsd ? { perTxUsd: Number(perTxUsd) } : {}),
-      ttlMs: Math.max(1, Math.round(Number(ttlDays) * DAY * 1000)),
-    });
-    setAllowanceUsd("");
-    setPerTxUsd("");
+    if (!valid || busy || inFlight.current || review) return;
+    setReview(true);
+  };
+
+  const confirm = async () => {
+    if (!valid || !review || busy || inFlight.current) return;
+    inFlight.current = true;
+    setError(null);
+    try {
+      if (await onAdd(terms)) {
+        setAnyPayee(false);
+        setPayees("");
+        setAllowanceUsd("");
+        setPerTxUsd("");
+        setReview(false);
+      } else {
+        setError("Grant could not be confirmed. Check active grants before trying again.");
+      }
+    } finally {
+      inFlight.current = false;
+    }
   };
 
   return (
-    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-4 space-y-3">
+    <form
+      onSubmit={submit}
+      onChange={() => {
+        setReview(false);
+        setError(null);
+      }}
+      className="rounded-xl border border-line bg-card p-4 space-y-3"
+    >
       <h3 className="text-sm font-medium text-foreground">Create a spend grant</h3>
-      <div>
-        <label className="text-xs text-muted-foreground">
-          Payees (comma-separated addresses, or blank for any)
+      <fieldset disabled={busy} className="min-w-0 space-y-3">
+        <label className="flex gap-2 items-center text-sm">
+          <input
+            type="checkbox"
+            checked={anyPayee}
+            onChange={(e) => setAnyPayee(e.target.checked)}
+          />
+          Allow any payee
         </label>
-        <input
-          value={payees}
-          onChange={(e) => setPayees(e.target.value)}
-          placeholder="0x… , 0x…  (blank = *)"
-          className={input}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="text-xs text-muted-foreground">Allowance (USD / period)</label>
+          <label htmlFor="grant-payees" className="text-xs text-ink-secondary">
+            Payees (comma-separated addresses)
+          </label>
           <input
-            value={allowanceUsd}
-            onChange={(e) => setAllowanceUsd(e.target.value)}
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="5.00"
+            id="grant-payees"
+            disabled={anyPayee}
+            required={!anyPayee}
+            value={anyPayee ? "" : payees}
+            onChange={(e) => setPayees(e.target.value)}
+            placeholder="0x… , 0x…"
             className={input}
           />
         </div>
-        <div>
-          <label className="text-xs text-muted-foreground">Max per transaction (optional)</label>
-          <input
-            value={perTxUsd}
-            onChange={(e) => setPerTxUsd(e.target.value)}
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="1.00"
-            className={input}
-          />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="grant-allowanceUsd" className="text-xs text-ink-secondary">
+              Allowance (USD / period)
+            </label>
+            <input
+              id="grant-allowanceUsd"
+              value={allowanceUsd}
+              onChange={(e) => setAllowanceUsd(e.target.value)}
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="5.00"
+              className={input}
+            />
+          </div>
+          <div>
+            <label htmlFor="grant-perTxUsd" className="text-xs text-ink-secondary">
+              Max per transaction (optional)
+            </label>
+            <input
+              id="grant-perTxUsd"
+              value={perTxUsd}
+              onChange={(e) => setPerTxUsd(e.target.value)}
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="1.00"
+              className={input}
+            />
+          </div>
+          <div>
+            <label htmlFor="grant-periodDays" className="text-xs text-ink-secondary">
+              Period (days)
+            </label>
+            <input
+              id="grant-periodDays"
+              value={periodDays}
+              onChange={(e) => setPeriodDays(e.target.value)}
+              type="number"
+              min="0.5"
+              step="0.5"
+              className={input}
+            />
+          </div>
+          <div>
+            <label htmlFor="grant-ttlDays" className="text-xs text-ink-secondary">
+              Expires in (days)
+            </label>
+            <input
+              id="grant-ttlDays"
+              value={ttlDays}
+              onChange={(e) => setTtlDays(e.target.value)}
+              type="number"
+              min="1"
+              step="1"
+              className={input}
+            />
+          </div>
         </div>
-        <div>
-          <label className="text-xs text-muted-foreground">Period (days)</label>
-          <input
-            value={periodDays}
-            onChange={(e) => setPeriodDays(e.target.value)}
-            type="number"
-            min="0"
-            step="0.5"
-            className={input}
-          />
+      </fieldset>
+      {!anyPayee && payees.includes("*") && (
+        <p role="alert">Use Allow any payee to grant unrestricted access.</p>
+      )}
+      {Number(perTxUsd) > terms.allowanceUsd && (
+        <p role="alert">The transaction limit cannot exceed the allowance.</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {review ? (
+        <div
+          className="space-y-2 rounded-lg border p-3 text-sm"
+          role="region"
+          aria-label="Review grant"
+        >
+          <p className="break-all">
+            Payees · {anyPayee ? "Any current or future payee" : terms.payees.join(", ")}
+          </p>
+          <p>
+            {terms.allowanceUsd} USDC every {Number(periodDays)} days, up to{" "}
+            {terms.perTxUsd ?? terms.allowanceUsd} USDC per transaction. Expires {Number(ttlDays)}{" "}
+            days after signing.
+          </p>
+          <p>
+            This authorizes recurring agent payments in every category. The grant has no network
+            restriction and can cover real funds. Revoke it in Spend Grants.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            className="px-3 py-2 rounded-lg bg-brand text-brand-foreground"
+            onClick={() => void confirm()}
+          >
+            Create Grant
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            className="px-3 py-2"
+            onClick={() => setReview(false)}
+          >
+            Cancel
+          </button>
         </div>
-        <div>
-          <label className="text-xs text-muted-foreground">Expires in (days)</label>
-          <input
-            value={ttlDays}
-            onChange={(e) => setTtlDays(e.target.value)}
-            type="number"
-            min="1"
-            step="1"
-            className={input}
-          />
-        </div>
-      </div>
-      <button
-        type="submit"
-        disabled={busy || !allowanceUsd || Number(allowanceUsd) <= 0}
-        className={cn(
-          "px-4 py-1.5 text-xs rounded-lg font-medium transition-colors",
-          "bg-brand text-brand-foreground hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed",
-        )}
-      >
-        Create Grant
-      </button>
+      ) : (
+        <button
+          type="submit"
+          disabled={busy || !valid}
+          className={cn(
+            "px-4 py-1.5 text-xs rounded-lg font-medium transition-colors",
+            "bg-brand text-brand-foreground hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed",
+          )}
+        >
+          Review grant
+        </button>
+      )}
     </form>
   );
 }
@@ -528,8 +634,13 @@ export function SpendGrantsView() {
         await request(method, params);
         toast.success(ok);
         await refresh();
+        return true;
       } catch (err) {
-        toast.error("Action failed", { description: describeError(err) });
+        // Creation already reports an uncertain outcome beside the retained terms.
+        // A second, floating error can cover the next screen's primary action.
+        if (method !== "spendGrant.set")
+          toast.error("Action failed", { description: describeError(err) });
+        return false;
       } finally {
         setBusy(false);
       }
@@ -538,15 +649,20 @@ export function SpendGrantsView() {
   );
 
   const handleAdd = useCallback(
-    (params: Record<string, unknown>) => void act("spendGrant.set", params, "Grant created"),
+    (params: Record<string, unknown>) => act("spendGrant.set", params, "Grant created"),
     [act],
   );
 
   const doApprove = useCallback(
-    (approvalId: string, confirmation?: StepUpMethod) =>
+    (approval: SpendApproval, confirmation?: StepUpMethod) =>
       void act(
         "spendGrant.approve",
-        { approvalId, ...(confirmation ? { confirmation } : {}) },
+        {
+          approvalId: approval.approvalId,
+          expectedPayee: approval.payee,
+          expectedAmountUsd: approval.amountUsd,
+          ...(confirmation ? { confirmation } : {}),
+        },
         "Approved — the agent can proceed",
       ),
     [act],
@@ -556,7 +672,7 @@ export function SpendGrantsView() {
   const requestApprove = useCallback(
     (approval: SpendApproval) => {
       if (needsStepUp(approval.amountUsd)) setStepUp(approval);
-      else doApprove(approval.approvalId);
+      else doApprove(approval);
     },
     [needsStepUp, doApprove],
   );
@@ -706,9 +822,8 @@ export function SpendGrantsView() {
             <StepUpModal
               approval={stepUp}
               onConfirm={(method) => {
-                const id = stepUp.approvalId;
                 setStepUp(null);
-                doApprove(id, method);
+                doApprove(stepUp, method);
               }}
               onCancel={() => setStepUp(null)}
             />

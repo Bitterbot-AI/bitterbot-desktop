@@ -129,6 +129,7 @@ function createMinimalRun(params?: {
     summaryLine: "hello",
     enqueuedAt: Date.now(),
     run: {
+      draftOnly: opts?.draftOnly,
       sessionId: "session",
       sessionKey,
       messageProvider: "whatsapp",
@@ -350,6 +351,15 @@ describe("runReplyAgent typing (heartbeat)", () => {
     if (fixtureRoot) {
       await fs.rm(fixtureRoot, { recursive: true, force: true });
     }
+  });
+
+  it("keeps draft authority on the model call and skips correction capture", async () => {
+    state.runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "draft" }], meta: {} });
+    await createMinimalRun({ opts: { draftOnly: true } }).run();
+    expect(state.runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ draftOnly: true, disableTools: true }),
+    );
+    expect(state.correctionLineMock).not.toHaveBeenCalled();
   });
 
   it("signals typing for normal runs", async () => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { scriptDraftRequested } from "../../../../../src/agents/draft-policy";
 import { useGatewayEvent } from "../../hooks/useGatewayEvent";
 import { describeError } from "../../lib/describe-error";
 import { formatDate, formatRelativeTime, formatDateTime } from "../../lib/format";
@@ -184,40 +185,75 @@ function CronJobCard({
   );
 }
 
-function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => void }) {
+export function AddCronForm({
+  onAdd,
+}: {
+  onAdd: (params: Record<string, unknown>) => Promise<void>;
+}) {
+  const version = useRef(0);
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [schedule, setSchedule] = useState("0 9 * * *");
   const [text, setText] = useState("");
   const [deliverTo, setDeliverTo] = useState<"last" | "chat" | "none">("last");
   const [channel, setChannel] = useState("");
   const [recipient, setRecipient] = useState("");
+  const requiresPrivate = scriptDraftRequested(text) && deliverTo !== "none";
   const chatIncomplete = deliverTo === "chat" && (!channel.trim() || !recipient.trim());
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || chatIncomplete) return;
-    onAdd({
-      label: label.trim() || undefined,
-      schedule,
-      text: text.trim(),
-      // "last" sends no delivery block: the gateway uses the most recent chat.
-      ...(deliverTo === "chat"
-        ? { delivery: { mode: "announce", channel: channel.trim(), to: recipient.trim() } }
-        : deliverTo === "none"
-          ? { delivery: { mode: "none" } }
-          : {}),
-    });
-    setLabel("");
-    setText("");
+    if (requiresPrivate || submitting.current || !text.trim() || !schedule.trim() || chatIncomplete)
+      return;
+    const snapshot = version.current;
+    submitting.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await onAdd({
+        label: label.trim() || undefined,
+        schedule,
+        text: text.trim(),
+        // "last" sends no delivery block: the gateway uses the most recent chat.
+        ...(deliverTo === "chat"
+          ? { delivery: { mode: "announce", channel: channel.trim(), to: recipient.trim() } }
+          : deliverTo === "none"
+            ? { delivery: { mode: "none" } }
+            : {}),
+      });
+      if (version.current === snapshot) {
+        setLabel("");
+        setText("");
+      }
+    } catch (err) {
+      setError(
+        version.current === snapshot
+          ? describeError(err)
+          : "The previous job could not be saved. Your changes are still here.",
+      );
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-xl border border-line bg-card p-4 space-y-3">
+    <form
+      onChange={() => {
+        version.current++;
+        setError(null);
+      }}
+      onSubmit={handleSubmit}
+      className="rounded-xl border border-line bg-card p-4 space-y-3"
+    >
       <h3 className="text-sm font-medium text-foreground">Add a scheduled job</h3>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3">
         <input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
+          aria-label="Job label"
           placeholder="Label (optional)"
           className={cn(
             "h-8 px-3 text-sm rounded-lg border bg-transparent",
@@ -227,6 +263,8 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
         <input
           value={schedule}
           onChange={(e) => setSchedule(e.target.value)}
+          aria-label="Cron schedule"
+          aria-describedby={error ? "cron-error" : undefined}
           placeholder="Cron schedule"
           className={cn(
             "h-8 px-3 text-sm font-mono rounded-lg border bg-transparent",
@@ -234,7 +272,13 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
           )}
         />
       </div>
+      {error && (
+        <p className="text-sm text-destructive" role="alert" id="cron-error">
+          {error}
+        </p>
+      )}
       <textarea
+        aria-label="Message"
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Message text…"
@@ -277,9 +321,14 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
           </>
         )}
       </div>
+      {requiresPrivate && (
+        <p role="alert" className="text-sm text-ink-secondary">
+          Script drafts stay private. Choose “nowhere” to keep the result in the session.
+        </p>
+      )}
       <button
         type="submit"
-        disabled={!text.trim() || chatIncomplete}
+        disabled={requiresPrivate || saving || !text.trim() || !schedule.trim() || chatIncomplete}
         className={cn(
           "px-4 py-1.5 text-xs rounded-lg font-medium",
           "bg-brand text-brand-foreground hover:bg-brand/90",
@@ -287,7 +336,7 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
           "transition-colors",
         )}
       >
-        Add Job
+        {saving ? "Saving…" : "Add Job"}
       </button>
     </form>
   );
@@ -419,14 +468,8 @@ export function CronView() {
 
   const handleAdd = useCallback(
     async (params: Record<string, unknown>) => {
-      try {
-        const res = (await request("cron.add", params)) as CronJob;
-        addJob(res);
-      } catch (err) {
-        toast.error("Add failed", {
-          description: describeError(err),
-        });
-      }
+      const res = (await request("cron.add", params)) as CronJob;
+      addJob(res);
     },
     [request, addJob],
   );

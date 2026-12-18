@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { listAgentIds } from "../../agents/agent-scope.js";
+import { scriptDraftRequested } from "../../agents/draft-policy.js";
 import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
 import { agentCommand } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
@@ -592,10 +593,18 @@ export const agentHandlers: GatewayRequestHandlers = {
     // PLAN-22 P0.1: fail-closed pre-turn decision seam. Runs after the ack,
     // before dispatch; a no-op unless a decider is registered (Phase 3). Any
     // throw/timeout/malformed result degrades to the unmodified payload.
-    const preTurn = await applyPreTurnDecision(
-      { message: message ?? "", extraSystemPrompt: request.extraSystemPrompt },
-      { sessionKey: resolvedSessionKey ?? null, agentId, runId, channel: resolvedChannel ?? "" },
-    );
+    const draftOnly = scriptDraftRequested(message ?? "");
+    const preTurn = draftOnly
+      ? { message: message ?? "", extraSystemPrompt: undefined }
+      : await applyPreTurnDecision(
+          { message: message ?? "", extraSystemPrompt: request.extraSystemPrompt },
+          {
+            sessionKey: resolvedSessionKey ?? null,
+            agentId,
+            runId,
+            channel: resolvedChannel ?? "",
+          },
+        );
 
     // PLAN-44 Phase 2 (adversarial H1): a workspace override is honoured
     // only for a validation session AND only for a scratch dir this
@@ -621,6 +630,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     void agentCommand(
       {
         message: preTurn.message,
+        ...(draftOnly ? { draftOnly: true } : {}),
         images,
         to: resolvedTo,
         sessionId: resolvedSessionId,

@@ -13,7 +13,7 @@ import {
   formatToolOutput,
 } from "../../lib/message-utils";
 import { cn } from "../../lib/utils";
-import { useArtifactStore, type ArtifactType } from "../../stores/artifact-store";
+import { readArtifact, useArtifactStore, type ArtifactType } from "../../stores/artifact-store";
 import { useAttachmentStore } from "../../stores/attachment-store";
 import { recordChatActivity } from "../../stores/chat-activity";
 import { isInjectedRunId, useChatStore, nextMsgId } from "../../stores/chat-store";
@@ -117,7 +117,11 @@ export function ChatView() {
           const state = useChatStore.getState();
           if (state.activeRun?.runId === evt.runId) {
             for (const call of state.toolCalls) {
-              if (call.name !== "memory_search" || call.status !== "completed" || !call.result)
+              if (
+                (call.name !== "memory_search" && !ARTIFACT_TOOL_NAMES.has(call.name)) ||
+                call.status !== "completed" ||
+                !call.result
+              )
                 continue;
               const match = toolCalls.find((t) => t.id === call.id && t.name === call.name);
               if (match) Object.assign(match, { result: call.result, isSuccess: true });
@@ -202,39 +206,8 @@ export function ChatView() {
           updateToolCallResult(toolCallId, result, isError ? "error" : "completed");
           // Detect create_artifact tool results and update artifact store
           if (!isError && ARTIFACT_TOOL_NAMES.has(name)) {
-            // Try to get artifact info from the result JSON or from stored tool call args
-            let artifactId = "";
-            let artifactType: ArtifactType = "html";
-            let artifactTitle = "Artifact";
-
-            // Try parsing the result JSON (the tool returns { artifactId, type, title })
-            try {
-              const parsed = JSON.parse(result);
-              if (typeof parsed?.artifactId === "string") artifactId = parsed.artifactId;
-              if (typeof parsed?.type === "string") artifactType = parsed.type as ArtifactType;
-              if (typeof parsed?.title === "string") artifactTitle = parsed.title;
-            } catch {
-              // Fall back to tool call args
-              const stored = useChatStore.getState().toolCalls.find((tc) => tc.id === toolCallId);
-              const args = (stored?.args ?? data.args) as Record<string, unknown> | undefined;
-              if (args) {
-                const identifier = typeof args.identifier === "string" ? args.identifier : "";
-                artifactId = identifier.replace(/[^a-zA-Z0-9_-]/g, "_");
-                if (typeof args.type === "string") artifactType = args.type as ArtifactType;
-                if (typeof args.title === "string") artifactTitle = args.title;
-              }
-            }
-
-            if (artifactId) {
-              upsertArtifact({
-                id: artifactId,
-                type: artifactType,
-                title: artifactTitle,
-                version: 1,
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-              });
-            }
+            const saved = readArtifact(result);
+            if (saved) upsertArtifact(saved);
           }
           break;
         }
@@ -255,10 +228,14 @@ export function ChatView() {
       const title = typeof data.title === "string" ? data.title : "Artifact";
       const version = typeof data.version === "number" ? data.version : 1;
 
-      if (!artifactId) return;
+      if (!/^[\w-]+$/.test(artifactId) || !Number.isSafeInteger(version) || version < 1) return;
 
       upsertArtifact({
         id: artifactId,
+        revision:
+          typeof data.revision === "string" && /^[a-f0-9]{64}$/.test(data.revision)
+            ? data.revision
+            : undefined,
         type,
         title,
         version,

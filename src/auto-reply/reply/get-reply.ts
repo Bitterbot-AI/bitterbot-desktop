@@ -4,6 +4,7 @@ import {
   resolveSessionAgentId,
   resolveAgentSkillsFilter,
 } from "../../agents/agent-scope.js";
+import { scriptDraftRequested } from "../../agents/draft-policy.js";
 import { resolveModelRefFromString } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
@@ -60,6 +61,7 @@ export async function getReplyFromConfig(
   opts?: GetReplyOptions,
   configOverride?: BitterbotConfig,
 ): Promise<ReplyPayload | ReplyPayload[] | undefined> {
+  if (scriptDraftRequested(ctx.RawBody ?? ctx.Body ?? "")) opts = { ...opts, draftOnly: true };
   const isFastTestEnv = process.env.BITTERBOT_TEST_FAST === "1";
   const cfg = configOverride ?? loadConfig();
   const targetSessionKey =
@@ -134,7 +136,7 @@ export async function getReplyFromConfig(
 
   const finalized = finalizeInboundContext(ctx);
 
-  if (!opts?.projectId && !isFastTestEnv) {
+  if (!opts?.projectId && !opts?.draftOnly && !isFastTestEnv) {
     await applyMediaUnderstanding({
       ctx: finalized,
       cfg,
@@ -147,7 +149,7 @@ export async function getReplyFromConfig(
     });
   }
 
-  const commandAuthorized = !opts?.projectId && finalized.CommandAuthorized;
+  const commandAuthorized = !opts?.projectId && !opts?.draftOnly && finalized.CommandAuthorized;
   resolveCommandAuthorization({
     ctx: finalized,
     cfg,
@@ -263,57 +265,60 @@ export async function getReplyFromConfig(
     resolvedThinkLevel = HEARTBEAT_LIGHT_THINK_LEVEL;
   }
 
-  const inlineActionResult = await handleInlineActions({
-    ctx,
-    sessionCtx,
-    cfg,
-    agentId,
-    agentDir,
-    sessionEntry,
-    previousSessionEntry,
-    sessionStore,
-    sessionKey,
-    storePath,
-    sessionScope,
-    workspaceDir,
-    isGroup,
-    opts: resolvedOpts,
-    typing,
-    allowTextCommands,
-    inlineStatusRequested,
-    command,
-    skillCommands,
-    directives,
-    cleanedBody,
-    elevatedEnabled,
-    elevatedAllowed,
-    elevatedFailures,
-    defaultActivation: () => defaultActivation,
-    resolvedThinkLevel,
-    resolvedVerboseLevel,
-    resolvedReasoningLevel,
-    resolvedElevatedLevel,
-    resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,
-    provider,
-    model,
-    contextTokens,
-    directiveAck,
-    abortedLastRun,
-    skillFilter: mergedSkillFilter,
-  });
+  const inlineActionResult = opts?.draftOnly
+    ? { kind: "continue" as const, directives, abortedLastRun }
+    : await handleInlineActions({
+        ctx,
+        sessionCtx,
+        cfg,
+        agentId,
+        agentDir,
+        sessionEntry,
+        previousSessionEntry,
+        sessionStore,
+        sessionKey,
+        storePath,
+        sessionScope,
+        workspaceDir,
+        isGroup,
+        opts: resolvedOpts,
+        typing,
+        allowTextCommands,
+        inlineStatusRequested,
+        command,
+        skillCommands,
+        directives,
+        cleanedBody,
+        elevatedEnabled,
+        elevatedAllowed,
+        elevatedFailures,
+        defaultActivation: () => defaultActivation,
+        resolvedThinkLevel,
+        resolvedVerboseLevel,
+        resolvedReasoningLevel,
+        resolvedElevatedLevel,
+        resolveDefaultThinkingLevel: modelState.resolveDefaultThinkingLevel,
+        provider,
+        model,
+        contextTokens,
+        directiveAck,
+        abortedLastRun,
+        skillFilter: mergedSkillFilter,
+      });
   if (inlineActionResult.kind === "reply") {
     return inlineActionResult.reply;
   }
   directives = inlineActionResult.directives;
   abortedLastRun = inlineActionResult.abortedLastRun ?? abortedLastRun;
 
-  await stageSandboxMedia({
-    ctx,
-    sessionCtx,
-    cfg,
-    sessionKey,
-    workspaceDir,
-  });
+  if (!opts?.draftOnly)
+    await stageSandboxMedia({
+      ctx,
+      sessionCtx,
+      cfg,
+      sessionKey,
+      workspaceDir,
+    });
 
   return runPreparedReply({
     ctx,

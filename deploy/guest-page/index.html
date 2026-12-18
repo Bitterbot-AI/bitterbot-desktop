@@ -114,6 +114,12 @@
       }
       .actions {
         margin-top: 22px;
+      }
+      #join-actions:empty {
+        display: none;
+      }
+      #join-actions,
+      .actions {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -274,15 +280,17 @@
       }
 
       function fmtExpiry(ts) {
-        if (!ts || typeof ts !== "number") return "no expiry";
+        if (ts == null || typeof ts !== "number") return "no expiry";
         const d = new Date(ts);
-        const days = Math.round((ts - Date.now()) / 86_400_000);
+        const remaining = ts - Date.now();
+        const days = Math.floor(remaining / 86_400_000);
         const when = d.toLocaleDateString(undefined, {
           month: "short",
           day: "numeric",
           year: "numeric",
         });
-        if (days < 0) return `expired (${when})`;
+        if (remaining <= 0) return `expired (${when})`;
+        if (!days) return `until ${d.toLocaleString()}`;
         return `${when} (${days} day${days === 1 ? "" : "s"} left)`;
       }
 
@@ -290,10 +298,14 @@
         document.getElementById("content").innerHTML = `
           <h1>This invite couldn't be read</h1>
           <p class="sub">${esc(msg)}</p>
-          <p class="note">Ask your friend to mint a fresh invite from Bitterbot's People tab.</p>`;
+          <p class="note">Ask your friend to mint a fresh invite from Circles in Bitterbot.</p>`;
       }
 
+      let generation = 0;
+      let expiryTimer;
       function render() {
+        clearTimeout(expiryTimer);
+        const current = ++generation;
         const raw = location.hash.replace(/^#/, "").trim();
         if (!raw) return renderError("The invite link is missing its code.");
         if (!raw.startsWith("bbc1."))
@@ -314,7 +326,17 @@
 
         const inviter = body.inviter_name || "A Bitterbot user";
         const circle = body.circle_name || "a circle";
-        const expired = typeof body.expires_at === "number" && body.expires_at < Date.now();
+        const expiry = body.expires_at;
+        if (expiry != null && !Number.isSafeInteger(expiry)) return renderError("Invalid expiry.");
+        const expired = () => expiry != null && expiry <= Date.now();
+        const stale = () => current !== generation || raw !== location.hash.slice(1).trim();
+        function checkExpiry() {
+          if (stale()) return;
+          if (expired()) return render();
+          if (expiry != null)
+            expiryTimer = setTimeout(checkExpiry, Math.min(expiry - Date.now(), 2147483647));
+        }
+        if (!expired()) checkExpiry();
         const deepLink = `bitterbot://join#${encodeURIComponent(raw)}`;
 
         document.getElementById("content").innerHTML = `
@@ -325,13 +347,11 @@
           <div class="row"><span class="k">From</span><span class="v">${esc(inviter)}</span></div>
           <div class="row"><span class="k">Their key</span><span class="v fp">${esc(fingerprint(env.author_pubkey))}</span></div>
           <div class="row"><span class="k">Signature</span><span class="v" id="sigstate">Checking…</span></div>
-          <div class="row"><span class="k">Invite valid</span><span class="v">${esc(fmtExpiry(body.expires_at))}</span></div>
+          <div class="row"><span class="k">Expiry</span><span class="v">${esc(fmtExpiry(body.expires_at))}</span></div>
 
           <div class="actions">
-            <button class="btn primary" id="copy" type="button">Copy invite code</button>
-            <div id="copied">Copied — paste it into Bitterbot's People tab to join.</div>
-            <p class="note" style="margin:6px 0 0">Once you have Bitterbot open:</p>
-            ${expired ? "" : `<a class="btn" href="${esc(deepLink)}">Open in Bitterbot</a>`}
+            <div id="join-actions"></div>
+            ${expired() ? '<p class="note">This invite expired. Ask for a new invite from Circles.</p>' : ""}
             <a class="btn" href="https://bitterbot.ai" target="_blank" rel="noopener">Get Bitterbot</a>
           </div>
 
@@ -340,36 +360,53 @@
             you this invite again and verifies its signature — nothing happens until you confirm.
           </div>`;
 
-        const copyBtn = document.getElementById("copy");
-        if (copyBtn) {
-          copyBtn.addEventListener("click", () => {
-            navigator.clipboard.writeText(raw).then(() => {
-              const c = document.getElementById("copied");
-              c.classList.add("show");
-              setTimeout(() => c.classList.remove("show"), 2500);
-            });
+        function enableActions() {
+          if (stale() || expired()) return;
+          const actions = document.getElementById("join-actions");
+          actions.innerHTML = `
+            <button class="btn primary" id="copy" type="button">Copy invite code</button>
+            <div id="copied" role="status">Copied — paste it into Circles in Bitterbot to join.</div>
+            <a class="btn" href="${esc(deepLink)}">Open in Bitterbot</a>`;
+          actions.querySelector("a").addEventListener("click", (event) => {
+            if (stale() || expired()) {
+              event.preventDefault();
+              render();
+            }
+          });
+          actions.querySelector("button").addEventListener("click", async () => {
+            if (stale() || expired()) return render();
+            const status = actions.querySelector("#copied");
+            try {
+              await navigator.clipboard.writeText(raw);
+              status.textContent = "Copied — paste it into Circles in Bitterbot to join.";
+            } catch {
+              status.textContent = "Clipboard unavailable. Open in Bitterbot to continue.";
+            }
+            status.classList.add("show");
+            setTimeout(() => status.classList.remove("show"), 2500);
           });
         }
 
         // Verify the envelope signature. A failure is a HARD stop — an
         // altered/forged invite must not offer copy or deep-link actions.
-        // No Ed25519 WebCrypto (older browsers) degrades to an honest
-        // "couldn't check here" row; the app re-verifies regardless.
+        // Neither pending nor unsupported verification enables joining.
         verifyInviteSignature(env, crypto.subtle || {}).then((state) => {
+          if (stale()) return;
           const el = document.getElementById("sigstate");
           if (state === "valid") {
+            enableActions();
             if (el) {
               el.textContent = "✓ Verified — signed by the key above";
               el.style.color = "var(--accent)";
             }
           } else if (state === "invalid") {
+            clearTimeout(expiryTimer);
             renderError(
               "The invite's signature is invalid — the link was altered in transit or forged. " +
                 "Ask your friend to send a fresh invite link.",
             );
           } else if (el) {
-            el.textContent =
-              "Couldn't check in this browser — Bitterbot verifies before connecting";
+            el.textContent = "Couldn't check in this browser. Try a browser with Ed25519 support.";
           }
         });
       }

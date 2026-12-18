@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -95,6 +96,34 @@ describe("canvas host", () => {
       expect(html).toContain("Interactive test page");
       expect(html).toContain("bitterbotSendUserAction");
       expect(html).toContain(CANVAS_WS_PATH);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("serves immutable artifact bytes without live reload and reports a changed or missing revision", async () => {
+    const dir = await createCaseDir();
+    const saved = "<html><body>original</body></html>";
+    const digest = createHash("sha256").update(saved).digest("hex");
+    const relative = "artifacts/revisions/card/1/" + digest + ".html";
+    await fs.mkdir(path.dirname(path.join(dir, relative)), { recursive: true });
+    await fs.writeFile(path.join(dir, relative), saved, "utf8");
+    const server = await startCanvasHost({
+      runtime: quietRuntime,
+      rootDir: dir,
+      port: 0,
+      listenHost: "127.0.0.1",
+      allowInTests: true,
+      liveReload: true,
+    });
+    try {
+      const url = `http://127.0.0.1:${server.port}${CANVAS_HOST_PATH}/${relative}`;
+      const original = await fetch(url);
+      expect(original.status).toBe(200);
+      expect(await original.text()).toBe(saved);
+      await fs.writeFile(path.join(dir, relative), "changed", "utf8");
+      expect((await fetch(url)).status).toBe(409);
+      expect((await fetch(url.replace("/card/1/", "/card/2/"))).status).toBe(404);
     } finally {
       await server.close();
     }

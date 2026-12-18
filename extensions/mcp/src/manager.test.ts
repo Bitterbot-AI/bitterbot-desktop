@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { McpManager, type McpClientFactory } from "./manager.js";
+import { connectorReviewId, McpManager, type McpClientFactory } from "./manager.js";
 import { parseServerSpec } from "./store.js";
 import { agentToolName, buildAgentTools, listConnectorTools, toToolResult } from "./tools.js";
 import type { McpServerSpec } from "./types.js";
@@ -177,4 +177,17 @@ describe("servers that need a sign-in", () => {
       signedIn: false,
     });
   });
+});
+it("binds write review to the connector configuration and current tool permissions", () => {
+  const server = spec("calendar", {
+    transport: "http",
+    url: "https://calendar.invalid",
+    headers: { Authorization: "fake-secret" },
+  });
+  const tools = [{ name: "book", readOnly: false }];
+  const id = connectorReviewId(server, tools);
+  expect(id).not.toContain("fake-secret");
+  expect(connectorReviewId({ ...server, url: "https://new.invalid" }, tools)).not.toBe(id);
+  expect(connectorReviewId(server, [{ name: "book", readOnly: true }])).not.toBe(id);
+  expect(connectorReviewId(server, tools)).toBe(id);
 });

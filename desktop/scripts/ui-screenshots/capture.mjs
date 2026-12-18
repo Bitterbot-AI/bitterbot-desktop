@@ -355,6 +355,8 @@ async function main() {
     if (args.check) {
       const { checkWorkflows } = await import("./check-workflows.mjs");
       await checkWorkflows(browser, gateway, args.outDir, solidPng);
+      const { checkProtectedFlows } = await import("./check-protected-flows.mjs");
+      await checkProtectedFlows(browser, gateway);
       return;
     }
     for (const theme of args.themes) {

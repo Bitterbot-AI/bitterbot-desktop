@@ -46,6 +46,7 @@ export const ChatSendParamsSchema = Type.Object(
     // context; without it here, additionalProperties:false rejected every send
     // from a client with an active project.
     projectId: Type.Optional(NonEmptyString),
+    draftOnly: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false },
 );

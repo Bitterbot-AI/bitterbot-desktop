@@ -1,5 +1,7 @@
+import { scriptDraftRequested } from "../../../../src/agents/draft-policy";
 import type { ComposerAttachment } from "../stores/attachment-store";
 import { nextMsgId, useChatStore } from "../stores/chat-store";
+import { useDraftStore } from "../stores/draft-store";
 import { useGatewayStore } from "../stores/gateway-store";
 import { useProjectsStore } from "../stores/projects-store";
 import { beginRun, bindKey, forgetRun } from "../stores/session-runs";
@@ -15,6 +17,7 @@ export async function sendChatMessage(
   text: string,
   attachments: ComposerAttachment[] = [],
   key?: string,
+  draftOnly?: boolean,
 ): Promise<string | null> {
   if (attachments.some((a) => a.status !== "ready" || (!a.image && !a.document)))
     throw new Error("Remove failed attachments before sending.");
@@ -26,6 +29,16 @@ export async function sendChatMessage(
   const images = attachments.flatMap((a) => (a.image ? [{ name: a.name, ...a.image }] : []));
   if ((!trimmed && images.length === 0) || gateway.status !== "connected") return null;
   const chat = useChatStore.getState();
+  const restricted =
+    draftOnly ||
+    scriptDraftRequested(text) ||
+    useDraftStore.getState().draftOnly[chat.sessionKey] === true;
+  if (restricted && !gateway.hello?.features?.methods?.includes("chat.draft")) {
+    throw new Error("This gateway cannot enforce Draft only. Reconnect to a supported gateway.");
+  }
+  // A follow-up like "revise it" may no longer name the script. Keep this
+  // conversation restricted until the operator explicitly leaves draft mode.
+  if (scriptDraftRequested(text)) useDraftStore.getState().setDraftOnly(chat.sessionKey, true);
   const messageId = nextMsgId();
   chat.addMessage({
     id: messageId,
@@ -47,22 +60,25 @@ export async function sendChatMessage(
   beginRun(chat.sessionKey, idempotencyKey);
   const projectId = useProjectsStore.getState().activeProjectId;
   try {
-    const ack = await gateway.request<{ status?: string; canonicalKey?: string }>("chat.send", {
-      sessionKey: chat.sessionKey,
-      message: trimmed,
-      idempotencyKey,
-      ...(images.length > 0
-        ? {
-            attachments: images.map((i) => ({
-              type: "image",
-              mimeType: i.mimeType,
-              fileName: i.name,
-              content: i.data,
-            })),
-          }
-        : {}),
-      ...(projectId ? { projectId } : {}),
-    });
+    const ack = await gateway.request<{ status?: string; canonicalKey?: string }>(
+      restricted ? "chat.draft" : "chat.send",
+      {
+        sessionKey: chat.sessionKey,
+        message: trimmed,
+        idempotencyKey,
+        ...(images.length > 0
+          ? {
+              attachments: images.map((i) => ({
+                type: "image",
+                mimeType: i.mimeType,
+                fileName: i.name,
+                content: i.data,
+              })),
+            }
+          : {}),
+        ...(projectId ? { projectId } : {}),
+      },
+    );
     if (gateway.client !== useGatewayStore.getState().client) return null;
     bindKey(chat.sessionKey, ack?.canonicalKey);
     if (ack?.status === "ok" || ack?.status === "error") forgetRun(chat.sessionKey, idempotencyKey);

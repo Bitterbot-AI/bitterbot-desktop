@@ -1,7 +1,8 @@
 import { Code, Copy, Download, ExternalLink, X } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { cn } from "../../lib/utils";
-import { useArtifactStore } from "../../stores/artifact-store";
+import { artifactUrl as getUrl, readArtifact, useArtifactStore } from "../../stores/artifact-store";
+import { useChatStore } from "../../stores/chat-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { ArtifactRenderer } from "./ArtifactRenderer";
 
@@ -17,7 +18,19 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
   const artifacts = useArtifactStore((s) => s.artifacts);
   const hello = useGatewayStore((s) => s.hello);
 
-  const artifact = activeArtifactId ? artifacts.get(activeArtifactId) : undefined;
+  const pinned = useArtifactStore((s) => s.pinned);
+  const latest = activeArtifactId ? artifacts.get(activeArtifactId) : undefined;
+  const artifact = pinned ?? latest;
+  const lastMessage = useChatStore((s) => s.messages.at(-1));
+  const unconfirmed =
+    artifact &&
+    lastMessage?.role === "assistant" &&
+    !lastMessage.toolCalls?.some((call) => {
+      if (call.isSuccess === false || !["create_artifact", "create-artifact"].includes(call.name))
+        return false;
+      const proof = readArtifact(call.result);
+      return proof?.id === artifact.id;
+    });
 
   // Derive canvas host URL from gateway connection
   const canvasBaseUrl = useMemo(() => {
@@ -50,9 +63,7 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
     return "http://127.0.0.1:19001";
   }, [hello?.ts]);
 
-  const artifactUrl = activeArtifactId
-    ? `${canvasBaseUrl}/__bitterbot__/canvas/artifacts/${encodeURIComponent(activeArtifactId)}.html`
-    : null;
+  const artifactUrl = artifact ? getUrl(canvasBaseUrl, artifact) : null;
 
   const handleCopyLink = useCallback(() => {
     if (artifactUrl) {
@@ -62,7 +73,7 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
 
   const handleOpenExternal = useCallback(() => {
     if (artifactUrl) {
-      window.open(artifactUrl, "_blank");
+      window.open(artifactUrl, "_blank", "noopener,noreferrer");
     }
   }, [artifactUrl]);
 
@@ -70,10 +81,10 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
     if (artifactUrl) {
       const a = document.createElement("a");
       a.href = artifactUrl;
-      a.download = `${activeArtifactId ?? "artifact"}.html`;
+      a.download = `${activeArtifactId ?? "artifact"}-v${artifact?.version}.html`;
       a.click();
     }
-  }, [artifactUrl, activeArtifactId]);
+  }, [artifactUrl, activeArtifactId, artifact?.version]);
 
   if (!activeArtifactId || !artifact) {
     return (
@@ -100,14 +111,34 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
         <span className="text-badge text-muted-foreground/60 uppercase tracking-wider">
           {artifact.type}
         </span>
-        {artifact.version > 1 && (
-          <span className="text-badge text-muted-foreground/50">v{artifact.version}</span>
+        <span className="text-xs text-ink-secondary">
+          {artifact.revision ? `v${artifact.version} · Saved` : "Live preview · version unverified"}
+        </span>
+        {pinned && latest && latest.version > pinned.version && (
+          <button
+            className="text-xs"
+            onClick={() => useArtifactStore.getState().openArtifact(latest.id)}
+          >
+            Open latest v{latest.version}
+          </button>
         )}
       </div>
 
+      {unconfirmed && (
+        <p role="status" className="text-xs text-ink-secondary px-3 py-2">
+          No new save for this artifact was confirmed in the last reply.
+        </p>
+      )}
       {/* Artifact iframe */}
       <div className="flex-1 overflow-hidden">
-        <ArtifactRenderer artifactId={activeArtifactId} canvasBaseUrl={canvasBaseUrl} />
+        {artifactUrl && (
+          <ArtifactRenderer
+            key={artifactUrl}
+            artifactId={activeArtifactId}
+            src={artifactUrl}
+            verified={!!artifact.revision}
+          />
+        )}
       </div>
 
       {/* Action bar */}

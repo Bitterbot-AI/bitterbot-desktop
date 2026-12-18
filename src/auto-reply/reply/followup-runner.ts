@@ -140,6 +140,8 @@ export function createFollowupRunner(params: {
               provider === queued.run.provider ? queued.run.authProfileId : undefined;
             return runEmbeddedPiAgent({
               projectId: queued.run.projectId,
+              draftOnly: queued.run.draftOnly,
+              disableTools: queued.run.draftOnly,
               sessionId: queued.run.sessionId,
               sessionKey: queued.run.sessionKey,
               agentId: queued.run.agentId,

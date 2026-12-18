@@ -208,6 +208,7 @@ const BASE_METHODS = [
   "chat.delivery",
   "chat.abort",
   "chat.send",
+  "chat.draft",
   // Projects
   "projects.list",
   "projects.get",

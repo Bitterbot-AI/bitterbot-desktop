@@ -16,6 +16,7 @@ import { splitDocuments } from "../../lib/documents";
 import { formatCost, formatTokens } from "../../lib/format";
 import { memorySources } from "../../lib/memory-sources";
 import { cn } from "../../lib/utils";
+import { readArtifact } from "../../stores/artifact-store";
 import type { ChatMessage, ToolCallItem } from "../../stores/chat-store";
 import { useUIStore } from "../../stores/ui-store";
 import { Dialog, DialogTitle, DialogDescription, DialogContent } from "../ui/dialog";
@@ -254,7 +255,8 @@ export const MessageBubble = memo(function MessageBubble({
             const isArtifactTool = tc.name === "create_artifact" || tc.name === "create-artifact";
             if (isArtifactTool) {
               const args = tc.args as Record<string, unknown> | undefined;
-              const identifier = typeof args?.identifier === "string" ? args.identifier : "";
+              const saved = tc.isSuccess !== false && readArtifact(tc.result);
+              if (saved) return <ArtifactChip key={tc.id ?? i} saved={saved} />;
               // A mutable live URL can point at a newer version. Show the
               // recorded source as inert text for historical turns.
               if (
@@ -270,9 +272,11 @@ export const MessageBubble = memo(function MessageBubble({
                   />
                 );
               }
-              if (identifier && !message.id.startsWith("hist-")) {
-                return <ArtifactChip key={tc.id ?? i} artifactId={identifier} />;
-              }
+              return (
+                <span key={tc.id ?? i} className="text-xs text-ink-secondary">
+                  No saved revision confirmed
+                </span>
+              );
             }
 
             const Icon = getToolChipIcon(tc.name);

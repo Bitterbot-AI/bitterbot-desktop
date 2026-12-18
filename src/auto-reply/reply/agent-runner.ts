@@ -178,6 +178,10 @@ export async function runReplyAgent(params: {
     }
   };
 
+  if (followupRun.run.draftOnly && (isActive || isStreaming)) {
+    typing.cleanup();
+    throw new Error("Drafts cannot join another run.");
+  }
   if (shouldSteer && isStreaming) {
     const steered = queueEmbeddedPiMessage(followupRun.run.sessionId, followupRun.prompt, {
       senderIsOwner: followupRun.run.senderIsOwner === true,
@@ -204,20 +208,21 @@ export async function runReplyAgent(params: {
 
   await typingSignals.signalRunStart();
 
-  activeSessionEntry = await runMemoryFlushIfNeeded({
-    cfg,
-    followupRun,
-    sessionCtx,
-    opts,
-    defaultModel,
-    agentCfgContextTokens,
-    resolvedVerboseLevel,
-    sessionEntry: activeSessionEntry,
-    sessionStore: activeSessionStore,
-    sessionKey,
-    storePath,
-    isHeartbeat,
-  });
+  if (!followupRun.run.draftOnly)
+    activeSessionEntry = await runMemoryFlushIfNeeded({
+      cfg,
+      followupRun,
+      sessionCtx,
+      opts,
+      defaultModel,
+      agentCfgContextTokens,
+      resolvedVerboseLevel,
+      sessionEntry: activeSessionEntry,
+      sessionStore: activeSessionStore,
+      sessionKey,
+      storePath,
+      isHeartbeat,
+    });
 
   const runFollowupTurn = createFollowupRunner({
     opts,
@@ -409,19 +414,21 @@ export async function runReplyAgent(params: {
     // no payload), so the line goes out on its own when there is nothing to
     // append it to. Skipped inside for heartbeats, guests, non-owner and
     // non-first-party sessions.
-    const generatedLine = await runCorrectionCaptureAfterTurn({
-      cfg,
-      followupRun,
-      sessionKey,
-      commandBody,
-      replyText: payloadArray
-        .map((p) => p.text ?? "")
-        .filter(Boolean)
-        .join("\n"),
-      isHeartbeat,
-      chatType: sessionCtx.ChatType,
-      runStartedAt,
-    });
+    const generatedLine = followupRun.run.draftOnly
+      ? null
+      : await runCorrectionCaptureAfterTurn({
+          cfg,
+          followupRun,
+          sessionKey,
+          commandBody,
+          replyText: payloadArray
+            .map((p) => p.text ?? "")
+            .filter(Boolean)
+            .join("\n"),
+          isHeartbeat,
+          chatType: sessionCtx.ChatType,
+          runStartedAt,
+        });
     // A surface that shows the reply from the agent event stream (the desktop
     // and webchat `chat.send` path) discards the final payload text, so it
     // takes the line as a message of its own, here, after the answer. Every

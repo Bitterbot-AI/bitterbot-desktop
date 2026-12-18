@@ -11,6 +11,7 @@ import { clearSessionAuthProfileOverride } from "../agents/auth-profiles/session
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId } from "../agents/cli-session.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { scriptDraftRequested } from "../agents/draft-policy.js";
 import { runEmbeddedPiAgent } from "../agents/embedded.js";
 import { AGENT_LANE_SUBAGENT } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
@@ -140,7 +141,10 @@ function runAgentAttempt(params: {
     body: params.body,
     isFallbackRetry: params.isFallbackRetry,
   });
+  const draftOnly = params.opts.draftOnly || scriptDraftRequested(params.body);
   if (isCliProvider(params.providerOverride, params.cfg)) {
+    if (draftOnly)
+      throw new Error("Script drafting requires an embedded model with tools disabled.");
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
     // PLAN-44 Phase 0 (adversarial M3): CLI providers bypass the embedded
     // runner, so the task is journaled here (once per run; the helper
@@ -180,6 +184,7 @@ function runAgentAttempt(params: {
       ? params.sessionEntry?.authProfileOverride
       : undefined;
   return runEmbeddedPiAgent({
+    ...(draftOnly ? { draftOnly: true, disableTools: true } : {}),
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
     agentId: params.sessionAgentId,
@@ -227,6 +232,8 @@ export async function agentCommand(
   deps: CliDeps = createDefaultDeps(),
 ) {
   const body = (opts.message ?? "").trim();
+  if (opts.deliver && (opts.draftOnly || scriptDraftRequested(body)))
+    throw new Error("Draft this script privately before delivery.");
   if (!body) {
     throw new Error("Message (--message) is required");
   }

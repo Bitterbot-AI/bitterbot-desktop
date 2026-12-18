@@ -10,6 +10,8 @@ interface DraftState {
   anchors: Record<string, ReadingAnchor>;
   selection: Record<string, [number, number]>;
   rememberSelection: (key: string, start: number, end: number) => void;
+  draftOnly: Record<string, boolean>;
+  setDraftOnly: (key: string, value: boolean) => void;
   drafts: Record<string, string>;
   /** Distance from the top of the transcript, in pixels, per conversation. */
   scroll: Record<string, number>;
@@ -33,6 +35,8 @@ export const useDraftStore = create<DraftState>((set) => ({
   selection: {},
   rememberSelection: (key, start, end) =>
     set((s) => ({ selection: bounded<[number, number]>({ ...s.selection, [key]: [start, end] }) })),
+  draftOnly: {},
+  setDraftOnly: (key, value) => set((s) => ({ draftOnly: { ...s.draftOnly, [key]: value } })),
   drafts: {},
   scroll: {},
   anchors: {},
@@ -58,6 +62,7 @@ export const useDraftStore = create<DraftState>((set) => ({
       const { [sessionKey]: _scroll, ...scroll } = s.scroll;
       const { [sessionKey]: _old, ...selection } = s.selection;
       const { [sessionKey]: _anchor, ...anchors } = s.anchors;
-      return { drafts, scroll, selection, anchors };
+      const { [sessionKey]: _mode, ...draftOnly } = s.draftOnly;
+      return { draftOnly, drafts, scroll, selection, anchors };
     }),
 }));

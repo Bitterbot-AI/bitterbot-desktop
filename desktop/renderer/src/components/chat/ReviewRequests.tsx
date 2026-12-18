@@ -222,15 +222,22 @@ function HandoffCard({ action }: { action: ReviewAction }) {
 
 /**
  * A shell command the agent wants to run. The exec tool is waiting on the
- * answer: once runs this one, always also adds it to the allowlist.
+ * answer. Only offer temporary authorization when the future rule is unknown.
  */
 function CommandCard({ action }: { action: ReviewAction }) {
   const resolve = useReviewStore((s) => s.resolve);
   const busy = useReviewStore((s) => s.busy.has(action.id));
-  const params = action.params as { command?: unknown; cwd?: unknown; host?: unknown } | null;
+  const params = action.params as {
+    command?: unknown;
+    cwd?: unknown;
+    host?: unknown;
+    resolvedPath?: unknown;
+    security?: unknown;
+    ask?: unknown;
+  } | null;
   const command = typeof params?.command === "string" ? params.command : action.preview;
   const where = [
-    typeof params?.host === "string" ? params.host : null,
+    typeof params?.host === "string" ? `Host · ${params.host}` : "Host unconfirmed",
     typeof params?.cwd === "string" ? params.cwd : null,
   ].filter(Boolean);
 
@@ -249,6 +256,23 @@ function CommandCard({ action }: { action: ReviewAction }) {
           {where.length > 0 && (
             <p className="mt-1 font-mono text-xs text-ink-muted">{where.join(" · ")}</p>
           )}
+          <div className="mt-2 text-xs text-ink-secondary break-all">
+            {typeof params?.resolvedPath === "string" && <p>Executable · {params.resolvedPath}</p>}
+            <p>
+              {params?.host === "gateway"
+                ? "Runs directly on the gateway."
+                : params?.host === "sandbox"
+                  ? "Runs in the sandbox."
+                  : "Sandbox status unconfirmed."}{" "}
+              This can change original files.
+            </p>
+            {typeof params?.security === "string" && (
+              <p>
+                Policy · {params.security}
+                {typeof params.ask === "string" && ` · Ask ${params.ask}`}
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <button
               onClick={() => void resolve(action.id, "approve")}
@@ -256,13 +280,6 @@ function CommandCard({ action }: { action: ReviewAction }) {
               className="h-8 rounded-md border border-control px-3 text-sm font-medium text-ink transition-colors hover:bg-hover disabled:opacity-50"
             >
               Allow once
-            </button>
-            <button
-              onClick={() => void resolve(action.id, "approve", { always: true })}
-              disabled={busy}
-              className="h-8 rounded-md border border-control px-3 text-sm font-medium text-ink transition-colors hover:bg-hover disabled:opacity-50"
-            >
-              Always allow
             </button>
             <button
               onClick={() => void resolve(action.id, "deny")}

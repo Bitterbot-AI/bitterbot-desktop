@@ -219,8 +219,9 @@ export function screenData(full) {
     "mcp.list": {
       servers: list({
         name: "Reports",
-        kind: "http",
-        url: "https://reports.example.invalid",
+        transport: "http",
+        target: "https://reports.example.invalid",
+        reviewId: "fixture-reports",
         state: "connected",
         enabled: true,
         trustWrites: false,

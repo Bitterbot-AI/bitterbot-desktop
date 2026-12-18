@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { scriptDraftRequested } from "../../../../src/agents/draft-policy";
 import { sendChatMessage } from "../lib/chat-send";
 import { useAttachmentStore, type ComposerAttachment } from "./attachment-store";
 import { useChatStore } from "./chat-store";
@@ -14,6 +15,7 @@ export interface Attempt {
   text: string;
   attachments: ComposerAttachment[];
   model: string;
+  draftOnly?: boolean;
   project: string | null;
   status: "sending" | "failed" | "unknown" | "checking";
   error?: string;
@@ -55,6 +57,7 @@ export function submitDraft(session: string) {
     text,
     attachments,
     model: currentModel(session),
+    draftOnly: drafts.draftOnly[session] === true || scriptDraftRequested(text),
     project: useProjectsStore.getState().activeProjectId,
     status: "sending",
   };
@@ -67,7 +70,12 @@ export async function deliver(attempt: Attempt) {
   if (!sameContext(attempt) || !useOutbox.getState().attempts.includes(attempt)) return;
   update(attempt, { status: "sending" });
   try {
-    const id = await sendChatMessage(attempt.text, attempt.attachments, attempt.id);
+    const id = await sendChatMessage(
+      attempt.text,
+      attempt.attachments,
+      attempt.id,
+      attempt.draftOnly,
+    );
     if (!id) throw new Error("Connect to the gateway before sending.");
     discardAttempt(attempt.id);
   } catch (error) {
@@ -140,6 +148,7 @@ export function editAttempt(attempt: Attempt) {
   const key = attempt.session;
   if (useDraftStore.getState().drafts[key] || useAttachmentStore.getState().items[key]?.length)
     return;
+  if (attempt.draftOnly) useDraftStore.getState().setDraftOnly(key, true);
   useDraftStore.getState().setDraft(key, attempt.text);
   useAttachmentStore.getState().restore(key, attempt.attachments);
   discardAttempt(attempt.id);

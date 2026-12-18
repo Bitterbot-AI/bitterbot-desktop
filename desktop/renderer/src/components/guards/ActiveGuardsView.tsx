@@ -190,13 +190,11 @@ export function ActiveGuardsView() {
               .map((r) => (
                 <div
                   key={r.id}
-                  className="rounded-xl border border-border/20 bg-card/40 p-3 space-y-1 opacity-70"
+                  className="rounded-xl border border-border/20 bg-card/40 p-3 space-y-1"
                 >
                   <div className="font-medium">{r.skill}</div>
-                  <div className="text-badge text-muted-foreground font-mono">{r.id}</div>
-                  <div className="text-badge text-muted-foreground">
-                    registered · no activations yet
-                  </div>
+                  <div className="text-xs text-ink-secondary font-mono">{r.id}</div>
+                  <div className="text-xs text-ink-secondary">registered · no activations yet</div>
                 </div>
               ))}
         </div>
@@ -281,7 +279,7 @@ export function ActiveGuardsView() {
                   )}
                 </div>
                 {s.lastFailureReason && (
-                  <div className="text-muted-foreground/80 font-mono text-badge">
+                  <div className="text-ink-secondary font-mono text-badge">
                     {s.lastFailureReason}
                   </div>
                 )}

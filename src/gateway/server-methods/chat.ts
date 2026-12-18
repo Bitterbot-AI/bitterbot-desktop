@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { scriptDraftRequested } from "../../agents/draft-policy.js";
 import { GENERATED_NOTE_FIELD } from "../../agents/generated-note.js";
 import { resolveThinkingDefault } from "../../agents/model-selection.js";
 import { getProject } from "../../agents/projects.js";
@@ -578,6 +579,11 @@ export const chatHandlers: GatewayRequestHandlers = {
       runIds: res.aborted ? [runId] : [],
     });
   },
+  "chat.draft": (args) =>
+    chatHandlers["chat.send"]!({
+      ...args,
+      params: { ...args.params, draftOnly: true },
+    }),
   "chat.send": async ({ params, respond, context, client }) => {
     if (!validateChatSendParams(params)) {
       respond(
@@ -604,6 +610,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       timeoutMs?: number;
       idempotencyKey: string;
       resumeOnly?: boolean;
+      draftOnly?: true;
       projectId?: string;
     };
     // A status probe must never record another user turn or dispatch work.
@@ -628,7 +635,19 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const inboundMessage = sanitizedMessageResult.message;
 
-    const stopCommand = isChatStopCommandText(inboundMessage);
+    const draftOnly = p.draftOnly === true || scriptDraftRequested(inboundMessage);
+    if (draftOnly && (p.deliver || /^\s*[!/]/.test(inboundMessage))) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Draft only accepts conversation text. Commands and external delivery are disabled.",
+        ),
+      );
+      return;
+    }
+    const stopCommand = !draftOnly && isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
     if (p.attachments && p.attachments.length !== normalizedAttachments.length) {
       respond(
@@ -760,7 +779,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // client sending "main" wrote turns under "main" while records landed
     // under "agent:main:main", so no record was ever matched and outcome_tag
     // stayed NULL for every intervention.
-    if (!projectId) {
+    if (!projectId && !draftOnly) {
       const interceptorSessionKey = sessionKey.toLowerCase();
       void import("../../agents/skills/session-context-tracker.js")
         .then((m) => m.recordTurn(interceptorSessionKey, "user", inboundMessage))
@@ -796,7 +815,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       const injectThinking = Boolean(
         p.thinking && trimmedMessage && !trimmedMessage.startsWith("/"),
       );
-      const commandBody = injectThinking ? `/think ${p.thinking} ${parsedMessage}` : parsedMessage;
+      const commandBody =
+        !draftOnly && injectThinking ? `/think ${p.thinking} ${parsedMessage}` : parsedMessage;
       const clientInfo = client?.connect?.client;
       // Inject timestamp so agents know the current date/time.
       // Only BodyForAgent gets the timestamp — Body stays raw for UI display.
@@ -814,7 +834,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         Surface: INTERNAL_MESSAGE_CHANNEL,
         OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
         ChatType: "direct",
-        CommandAuthorized: !projectId,
+        CommandAuthorized: !projectId && !draftOnly,
         MessageSid: clientRunId,
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,
@@ -860,6 +880,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           images: parsedImages.length > 0 ? parsedImages : undefined,
           disableBlockStreaming: true,
           projectId,
+          ...(draftOnly ? { draftOnly: true } : {}),
           // The reply of an agent run reaches this surface through the agent
           // event stream, and the final payload text is discarded below. The
           // turn's generated one-line note ("Memory updated", a practice

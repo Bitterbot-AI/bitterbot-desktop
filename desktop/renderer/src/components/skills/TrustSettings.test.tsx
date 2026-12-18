@@ -47,6 +47,17 @@ describe("TrustSettings", () => {
     });
   });
 
+  it("cannot overwrite unavailable settings with defaults", async () => {
+    requestMock.mockRejectedValueOnce(new Error("disconnected")).mockResolvedValue({ config: {} });
+    render(<TrustSettings onClose={vi.fn()} />);
+    const user = userEvent.setup();
+    await screen.findByRole("alert");
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(save.disabled).toBe(false));
+    expect(requestMock.mock.calls.every(([name]) => name === "config.get")).toBe(true);
+  });
   it("save calls skills.updateTrustSettings with current values", async () => {
     requestMock.mockImplementation((method: string) => {
       if (method === "config.get") {

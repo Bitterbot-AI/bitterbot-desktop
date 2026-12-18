@@ -7,6 +7,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import { scriptDraftRequested } from "../../../../../src/agents/draft-policy";
 import { cn } from "../../lib/utils";
 import { selectAttachments, useAttachmentStore } from "../../stores/attachment-store";
 import { useChatStore } from "../../stores/chat-store";
@@ -42,6 +43,12 @@ export function ChatInput() {
 
   const attachments = useAttachmentStore(selectAttachments(sessionKey));
   const addAttachments = useAttachmentStore((s) => s.add);
+  const supported = useGatewayStore(
+    (s) => s.hello?.features?.methods?.includes("chat.draft") === true,
+  );
+  const scriptDraft = scriptDraftRequested(text);
+  const preferDraft = useDraftStore((s) => s.draftOnly[sessionKey] === true);
+  const draftOnly = preferDraft || scriptDraft;
   const readyCount = attachments.filter((a) => a.status === "ready").length;
   const preparing = attachments.some((a) => a.status === "preparing");
   // Known only once the catalog has loaded; until then, say nothing.
@@ -58,6 +65,7 @@ export function ChatInput() {
   const hasContent = text.trim().length > 0 || readyCount > 0;
   const canSend =
     hasContent &&
+    (!draftOnly || supported) &&
     isConnected &&
     !sending &&
     !preparing &&
@@ -187,6 +195,24 @@ export function ChatInput() {
           className="block max-h-36 w-full resize-none bg-transparent px-4 pt-4 text-base text-ink placeholder:text-ink-muted focus:outline-none"
         />
 
+        <label className="flex items-start gap-2 px-4 pt-2 text-xs text-ink-secondary">
+          <input
+            type="checkbox"
+            checked={draftOnly}
+            disabled={scriptDraft || (!supported && !draftOnly) || sending || isStreaming}
+            onChange={(e) => useDraftStore.getState().setDraftOnly(sessionKey, e.target.checked)}
+          />
+          <span>
+            Draft only
+            {!supported
+              ? " · Requires a gateway with draft support"
+              : scriptDraft
+                ? " · Script request. Tools stay off for follow-ups until you clear this setting."
+                : draftOnly
+                  ? " · Reply in chat. No tools, commands or delegation. Model usage still applies."
+                  : " · Off. Existing permissions apply."}
+          </span>
+        </label>
         <div className="flex items-center gap-1 px-2 pb-2 pt-2">
           <AttachMenu onFiles={handleFiles} />
           <p className="min-w-0 flex-1 truncate px-1 text-sm text-ink-secondary" aria-live="polite">
@@ -195,7 +221,7 @@ export function ChatInput() {
               : null}
           </p>
           <ModelPicker />
-          <VoiceButton disabled={!isConnected} />
+          <VoiceButton disabled={!isConnected || (draftOnly && !supported)} />
           {isStreaming ? (
             <button
               type="button"

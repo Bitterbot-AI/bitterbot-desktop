@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Type } from "@sinclair/typebox";
@@ -196,6 +197,56 @@ function resolveArtifactsDir(): string {
   return path.join(resolveStateDir(), "canvas", "artifacts");
 }
 
+// Serialize publication of the legacy latest file. Exclusive revision directories
+// also disambiguate concurrent writers from a second gateway process.
+const publishing = new Map<string, Promise<void>>();
+
+export async function saveArtifact(dir: string, id: string, source: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error("Invalid artifact identifier");
+  const html = source.replace(
+    /<head>/i,
+    `<head><script>
+    window.addEventListener("load", () => parent.postMessage({type:"artifact-ready"}, "*"));
+  </script>`,
+  );
+  const revision = createHash("sha256").update(html).digest("hex");
+  const root = path.join(dir, "revisions", id);
+  const previous = publishing.get(root);
+  let version = 0;
+  const pending = (async () => {
+    await previous?.catch(() => {});
+    await fs.mkdir(root, { recursive: true });
+    for (const entry of await fs.readdir(root)) {
+      if (/^\d{1,10}$/.test(entry)) version = Math.max(version, Number(entry));
+    }
+    for (;;) {
+      version++;
+      try {
+        await fs.mkdir(path.join(root, String(version)));
+        break;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+    }
+    const file = path.join(root, String(version), revision + ".html");
+    const temp = path.join(dir, randomUUID() + ".tmp");
+    await fs.writeFile(file, html, { flag: "wx" });
+    try {
+      await fs.writeFile(temp, html, { flag: "wx" });
+      await fs.rename(temp, path.join(dir, id + ".html"));
+    } finally {
+      await fs.unlink(temp).catch(() => {});
+    }
+  })();
+  publishing.set(root, pending);
+  try {
+    await pending;
+    return { version, revision };
+  } finally {
+    if (publishing.get(root) === pending) publishing.delete(root);
+  }
+}
+
 export function createArtifactTool(): AnyAgentTool {
   return {
     label: "Artifact",
@@ -214,17 +265,17 @@ export function createArtifactTool(): AnyAgentTool {
       const artifactsDir = resolveArtifactsDir();
       await ensureDir(artifactsDir);
 
-      const filePath = path.join(artifactsDir, `${safeId}.html`);
       const html = wrapArtifactContent(type, title, content);
 
-      await fs.writeFile(filePath, html, "utf8");
+      const saved = await saveArtifact(artifactsDir, safeId, html);
 
       return jsonResult({
         ok: true,
         artifactId: safeId,
+        ...saved,
         type,
         title,
-        message: `Artifact "${title}" created successfully. It is now visible in the Artifact panel.`,
+        message: `Artifact "${title}" saved as version ${saved.version}.`,
       });
     },
   };

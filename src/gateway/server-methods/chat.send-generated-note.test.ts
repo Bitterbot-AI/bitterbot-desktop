@@ -108,6 +108,51 @@ async function send(context: ReturnType<typeof createContext>, runId: string) {
   return respond;
 }
 
+it.each([
+  ["chat.draft", "Show me what you would do next"],
+  ["chat.send", "Write a cleanup script for the synthetic sandbox"],
+  ["chat.send", "Revise the PowerShell script"],
+  ["chat.send", "Explain this script"],
+])("restricts %s for %s before dispatch", async (method, message) => {
+  const context = createContext();
+  const dispatch = vi.fn<Dispatch>().mockResolvedValue(undefined);
+  state.dispatch = dispatch;
+  const respond = vi.fn();
+  try {
+    await chatHandlers[method]({
+      params: { sessionKey: "main", message, idempotencyKey: "draft-1" },
+      respond,
+      context,
+      client: null,
+    } as never);
+    await vi.waitFor(() => expect(context.dedupe.has("chat:draft-1")).toBe(true));
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ctx: expect.objectContaining({ CommandAuthorized: false }),
+        replyOptions: expect.objectContaining({ draftOnly: true }),
+      }),
+    );
+  } finally {
+    state.dispatch = null;
+  }
+});
+
+it.each([{ message: "/reset" }, { message: "publish this", deliver: true }])(
+  "rejects commands and delivery in draft mode",
+  async (params) => {
+    const context = createContext();
+    const respond = vi.fn();
+    await chatHandlers["chat.draft"]({
+      params: { sessionKey: "main", idempotencyKey: "draft-2", ...params },
+      respond,
+      context,
+      client: null,
+    } as never);
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(context.chatAbortControllers.size).toBe(0);
+  },
+);
+
 it("checks a lost acknowledgment without ever dispatching a message", async () => {
   const context = createContext();
   context.dedupe.set("chat:sent", { sessionKey: "main", ok: true });

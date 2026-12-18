@@ -144,6 +144,8 @@ describe("SetupWizard (the /setup page)", () => {
     );
 
     await screen.findByText("Step 1 of 7: Model provider key");
+    expect(screen.getByText(/With a remote gateway/).textContent).toMatch(/local and cloud models/);
+    expect(screen.getByText(/Control Center → Models & Keys/)).toBeTruthy();
     expect(created[0]).toMatchObject({ setupToken: "tok123", scopes: ["operator.setup"] });
     expect(created[0]?.token).toBeUndefined();
 
@@ -173,7 +175,7 @@ describe("SetupWizard (the /setup page)", () => {
     await screen.findByRole("button", { name: "Finish" });
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     await screen.findByTestId("setup-done");
-    expect(screen.getByText(/connect a chat app/)).toBeTruthy();
+    expect(screen.getByText(/Control Center → Channels to connect a chat app/)).toBeTruthy();
     expect(screen.getByTestId("setup-service").textContent).toContain(
       "runs in the background as a systemd user service",
     );

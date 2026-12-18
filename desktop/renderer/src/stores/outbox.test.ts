@@ -97,3 +97,42 @@ it("only checks delivery on a lost acknowledgement and clears state on deletion"
   forgetLocalChat("a");
   expect(useOutbox.getState().attempts).toEqual([]);
 });
+it("preserves draft authority across retries and refuses an older gateway", async () => {
+  useDraftStore.getState().setDraftOnly("a", true);
+  try {
+    useGatewayStore.setState({
+      hello: { type: "hello-ok", protocol: 3, features: { methods: ["chat.draft"] } },
+    });
+    request.mockRejectedValueOnce(new Error("denied"));
+    submitDraft("a");
+    await vi.waitFor(() => expect(useOutbox.getState().attempts[0]?.status).toBe("failed"));
+    expect(request.mock.calls[0][0]).toBe("chat.draft");
+    useDraftStore.getState().setDraftOnly("a", false);
+    useGatewayStore.setState({ hello: null });
+    await deliver(useOutbox.getState().attempts[0]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(useOutbox.getState().attempts[0].error).toMatch(/cannot enforce/i);
+  } finally {
+    useDraftStore.getState().setDraftOnly("a", false);
+  }
+});
+it("keeps ambiguous follow-ups private after a script draft", async () => {
+  useGatewayStore.setState({
+    hello: { type: "hello-ok", protocol: 3, features: { methods: ["chat.draft"] } },
+  });
+  request.mockResolvedValue({ status: "ok" });
+  try {
+    for (const text of ["Write a script to clean up files", "Revise it", "Explain that change"]) {
+      useDraftStore.getState().setDraft("a", text);
+      submitDraft("a");
+      await vi.waitFor(() => expect(useOutbox.getState().attempts).toHaveLength(0));
+    }
+    expect(request.mock.calls.map(([name]) => name)).toEqual([
+      "chat.draft",
+      "chat.draft",
+      "chat.draft",
+    ]);
+  } finally {
+    useDraftStore.getState().setDraftOnly("a", false);
+  }
+});

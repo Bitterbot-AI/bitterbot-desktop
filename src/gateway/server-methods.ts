@@ -224,6 +224,7 @@ const WRITE_METHODS = new Set([
   "voicewake.set",
   "node.invoke",
   "chat.send",
+  "chat.draft",
   "chat.abort",
   "browser.request",
   // The live view shows whatever the agent's browser shows, logged-in pages

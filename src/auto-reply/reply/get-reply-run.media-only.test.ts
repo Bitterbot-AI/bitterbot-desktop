@@ -158,6 +158,11 @@ describe("runPreparedReply media-only handling", () => {
     vi.clearAllMocks();
   });
 
+  it("retains draft restrictions when building the followup", async () => {
+    await runPreparedReply(baseParams({ opts: { draftOnly: true } }));
+    expect(vi.mocked(runReplyAgent).mock.calls[0]?.[0].followupRun.run.draftOnly).toBe(true);
+  });
+
   it("allows media-only prompts and preserves thread context in queued followups", async () => {
     const result = await runPreparedReply(baseParams());
     expect(result).toEqual({ text: "ok" });

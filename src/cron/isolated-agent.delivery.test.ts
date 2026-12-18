@@ -81,6 +81,14 @@ beforeEach(() => {
 });
 
 describe("isolated cron run delivery", () => {
+  it("refuses a scheduled script draft with implicit delivery before invoking a model", async () => {
+    await expect(
+      runIsolatedJob(job({ payload: { kind: "agentTurn", message: "Write a cleanup script" } })),
+    ).rejects.toThrow(/private delivery/);
+    expect(mocks.callGateway).not.toHaveBeenCalled();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.enqueueSystemEvent).not.toHaveBeenCalled();
+  });
   it("fails before the turn when announce was asked for and there is no target", async () => {
     await expect(runIsolatedJob(job({ delivery: { mode: "announce" } }))).rejects.toThrow(
       /announce delivery has no usable target/,

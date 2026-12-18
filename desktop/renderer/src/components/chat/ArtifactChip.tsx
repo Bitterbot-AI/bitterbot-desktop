@@ -4,7 +4,7 @@ import { useArtifactStore, type Artifact } from "../../stores/artifact-store";
 import { useUIStore } from "../../stores/ui-store";
 
 interface ArtifactChipProps {
-  artifactId: string;
+  saved: Artifact;
 }
 
 function getArtifactIcon(type: string) {
@@ -26,15 +26,14 @@ function getArtifactIcon(type: string) {
  * Inline chip displayed in chat messages when an artifact is created or updated.
  * Clicking it opens the artifact in the right panel.
  */
-export function ArtifactChip({ artifactId }: ArtifactChipProps) {
-  const artifact = useArtifactStore((s) => s.artifacts.get(artifactId));
+export function ArtifactChip({ saved: artifact }: ArtifactChipProps) {
   const openArtifact = useArtifactStore((s) => s.openArtifact);
   const setToolPanelOpen = useUIStore((s) => s.setToolPanelOpen);
 
   const handleClick = useCallback(() => {
-    openArtifact(artifactId);
+    openArtifact(artifact.id, artifact);
     setToolPanelOpen(true);
-  }, [artifactId, openArtifact, setToolPanelOpen]);
+  }, [artifact, openArtifact, setToolPanelOpen]);
 
   if (!artifact) return null;
 
@@ -48,7 +47,7 @@ export function ArtifactChip({ artifactId }: ArtifactChipProps) {
     >
       <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
       <span className="max-w-[200px] truncate font-medium">{artifact.title}</span>
-      <span className="text-ink-muted">{artifact.type}</span>
+      <span className="text-ink-muted">v{artifact.version} · Saved</span>
     </button>
   );
 }

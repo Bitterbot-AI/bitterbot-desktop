@@ -1,0 +1,191 @@
+// Real local browser, disposable keys, synthetic account and refused writes.
+// Run through capture.mjs --no-build --check. No provider or wallet connection.
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { tsImport } from "tsx/esm/api";
+import { HELLO } from "./fixtures.mjs";
+import { screenData } from "./screen-data.mjs";
+
+function signedLink(expires_at) {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  // The keys are in canonical order, including those in the body.
+  const env = {
+    author_pubkey:
+      "ed25519:" + publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+    body: { circle_name: "Fixture circle", expires_at, inviter_name: "Robin" },
+    type: "invite",
+  };
+  const material = Buffer.from("circle/v1\n" + JSON.stringify(env));
+  const signature = sign(null, material, privateKey).toString("hex");
+  return (
+    "/join#bbc1." +
+    Buffer.from(JSON.stringify({ env: { ...env, signature } })).toString("base64url")
+  );
+}
+
+export async function checkProtectedFlows(browser, gateway) {
+  const { renderMobileUiPage } = await tsImport(
+    "../../../src/gateway/mobile-ui-page.ts",
+    import.meta.url,
+  );
+  const { renderWalletFundingPage } = await tsImport(
+    "../../../src/gateway/wallet-funding-page.ts",
+    import.meta.url,
+  );
+  const data = screenData(true);
+  const ws = gateway.origin.replace("http:", "ws:");
+  const calls = [];
+  const errors = [];
+  let refuse;
+  const refused = new Promise((resolve) => {
+    refuse = resolve;
+  });
+  gateway.scenario.dashboards = {
+    "/join": await readFile(
+      new URL("../../../deploy/guest-page/index.html", import.meta.url),
+      "utf8",
+    ),
+    "/m": renderMobileUiPage(ws, "/auth/session-token"),
+    "/fund": renderWalletFundingPage(ws, "fixture"),
+  };
+  const reject = (socket, id) =>
+    socket.send(
+      JSON.stringify({
+        id,
+        type: "res",
+        ok: false,
+        error: { code: "UNAVAILABLE", message: "Fixture refusal" },
+      }),
+    );
+  gateway.scenario.intercept = (socket, { id, method, params }) => {
+    calls.push({ method, params });
+    if (method === "chat.send") {
+      refuse(() => reject(socket, id));
+      return true;
+    }
+    if (["cron.add", "spendGrant.set", "mcp.update"].includes(method)) {
+      reject(socket, id);
+      return true;
+    }
+    if (!Object.hasOwn(data, method) && method !== "connect") return false;
+    const payload =
+      method === "connect"
+        ? { ...HELLO, features: { methods: [...Object.keys(data), "chat.draft"], events: [] } }
+        : typeof data[method] === "function"
+          ? data[method](params)
+          : data[method];
+    socket.send(JSON.stringify({ id, type: "res", ok: true, payload }));
+    return true;
+  };
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === gateway.origin ? route.continue() : route.abort(),
+  );
+  const button = (name) => page.getByRole("button", { name, exact: true }).first();
+  const go = (path) => page.goto(gateway.origin + path);
+  try {
+    await go(signedLink(Date.now() - 600000));
+    await page.getByText(/Verified — signed/).waitFor();
+    assert.equal(await page.locator("#copy,a[href^='bitterbot:']").count(), 0);
+    await go(signedLink(Date.now() + 60000));
+    await page.locator("#copy").waitFor();
+    await page.evaluate(() => {
+      const now = Date.now() + 61000;
+      Date.now = () => now;
+      document.querySelector("#copy").click();
+    });
+    await page.getByText(/This invite expired/).waitFor();
+    assert.equal(await page.locator("#copy,a[href^='bitterbot:']").count(), 0);
+
+    data["wallet.fund"] = { network: "base-sepolia", fundingUrl: "https://example.invalid" };
+    await go("/fund");
+    await page.locator("#faucet-link").waitFor();
+    assert.ok(await page.locator("#fund-btn").isDisabled());
+    assert.ok(!calls.some((c) => c.method === "wallet.stripeOnramp"));
+    data["chat.history"] = { messages: [] };
+    await go("/m");
+    const text = page.locator("#input");
+    await text.fill("first");
+    await page.locator("#send").click();
+    await text.fill("second");
+    const pending = await Promise.race([refused, page.waitForTimeout(5000).then(() => undefined)]);
+    assert.ok(pending);
+    pending();
+    await button("Edit").click();
+    assert.equal(await text.inputValue(), "second");
+    await text.fill("");
+    await button("Edit").click();
+    assert.equal(await text.inputValue(), "first");
+
+    delete data["chat.history"];
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await go("/");
+    await page.getByText("Clone and download numbers, week 47").first().click();
+    await page.getByText("Downloads rose and clones fell").waitFor();
+    await page.getByRole("textbox", { name: "Message Bitterbot" }).fill("Write a cleanup script");
+    assert.ok(await page.getByRole("checkbox", { name: /Draft only/ }).isChecked());
+    await button("Automations").click();
+    const job = page.getByPlaceholder("Message text…");
+    await job.fill("Draft report");
+    await button("Add Job").click();
+    await page.locator("#cron-error").waitFor();
+    assert.equal(await job.inputValue(), "Draft report");
+    await page
+      .getByRole("button", { name: /^Control Center/ })
+      .first()
+      .click();
+    const nav = (name) =>
+      page
+        .getByRole("navigation", { name: "Control Center" })
+        .getByRole("button", { name, exact: true })
+        .click();
+    await nav("Spend Grants");
+    const allowance = page.getByLabel(/Allowance \(USD/);
+    await allowance.fill("4");
+    assert.ok(await button("Review grant").isDisabled());
+    await page.getByLabel("Allow any payee").check();
+    await button("Review grant").click();
+    await button("Create Grant").click();
+    await page.getByText(/Grant could not be confirmed/).waitFor();
+    assert.equal(await allowance.inputValue(), "4");
+    assert.deepEqual(
+      calls.filter((c) => c.method === "spendGrant.set").map((c) => c.params),
+      [{ payees: ["*"], allowanceUsd: 4, periodSeconds: 86400, ttlMs: 2592000000 }],
+    );
+    await nav("Connectors");
+    await page
+      .getByLabel(/Let this connector/)
+      .first()
+      .click();
+    await page.getByRole("dialog", { name: /Allow future changes by Reports/ }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(!calls.some((c) => c.method === "mcp.update"));
+    await nav("Skills");
+    await button("Trust settings").click();
+    const modal = page.getByRole("dialog", { name: "Skill trust settings" });
+    await modal.getByRole("combobox", { name: /Ingest policy/ }).waitFor();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await modal.evaluate((node) => node.contains(document.activeElement)));
+    }
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "hidden" });
+    await page.waitForFunction(
+      () => document.activeElement?.textContent?.trim() === "Trust settings",
+    );
+    assert.deepEqual(errors, []);
+    console.log(
+      "PASS invite expiry, test funds, mobile recovery, script scope, cron, grants, connector consent and keyboard focus",
+    );
+  } finally {
+    delete gateway.scenario.intercept;
+    delete gateway.scenario.dashboards;
+    await page.close();
+  }
+}
