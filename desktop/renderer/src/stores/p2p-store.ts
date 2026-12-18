@@ -82,7 +82,7 @@ export type P2pContributions = {
   skills_received?: number;
   /** Raw skill messages received, re-broadcasts included. */
   skill_messages_received?: number;
-  skills_verified: number;
+  skills_verified?: number;
   uptime_hours: number;
   score: number;
 };
@@ -159,11 +159,14 @@ export const useP2pStore = create<P2pState>((set) => ({
     try {
       const base = httpAddr ?? DEFAULT_HTTP_ADDR;
       const res = await fetch(`${base}/api/contributions`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        set({ contributions: null });
+        return;
+      }
       const contributions = (await res.json()) as P2pContributions;
       set({ contributions });
     } catch {
-      /* connectivity errors surface via fetchStats */
+      set({ contributions: null });
     }
   },
 

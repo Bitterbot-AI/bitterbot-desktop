@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, Plus } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { ComputeMeshSnapshot } from "../../../../../src/compute/mesh-types";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
+import { JobStatus } from "./JobStatus";
+import { PeerAccess } from "./PeerAccess";
 
 type Snapshot = ComputeMeshSnapshot;
-const field = "rounded-md border border-border bg-background px-3 py-2 text-sm";
-const button = "rounded-md border border-border px-3 py-2 text-sm disabled:opacity-40";
+function peerCount(shards: Snapshot["batches"][number]["shards"]) {
+  const count = new Set(shards.map((s) => s.peerId)).size;
+  return count === 1 ? "1 peer" : count + " peers";
+}
+const field =
+  "mt-1 block w-full min-w-0 rounded-lg border border-control bg-background px-3 py-2 text-sm";
+const button =
+  "rounded-lg border border-control px-3 py-2 text-sm font-medium hover:bg-hover disabled:opacity-40";
 const stampFormat = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
@@ -27,7 +37,14 @@ export function formatDuration(ms: number): string {
 function Stamp({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{formatStamp(at)}</time>;
 }
-export function MeshPanel() {
+export function MeshPanel({
+  children,
+  refreshKey = 0,
+}: {
+  children: ReactNode;
+  refreshKey?: number;
+}) {
+  const [tab, setTab] = useState("overview");
   const request = useGatewayStore((s) => s.request);
   const connected = useGatewayStore((s) => s.status) === "connected";
   const [data, setData] = useState<Snapshot>();
@@ -36,15 +53,17 @@ export function MeshPanel() {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [mode, setMode] = useState<"private" | "collective">("private");
-  const [scope, setScope] = useState("circle");
+  const [scope, setScope] = useState("");
   const [kind, setKind] = useState<"sha256" | "embeddings">("sha256");
   const [model, setModel] = useState("");
   const [inputs, setInputs] = useState("");
-  const [grantScope, setGrantScope] = useState("");
-  const [result, setResult] = useState<string>();
+  const [result, setResult] = useState<{ id: string; text: string }>();
   const intent = useRef<{ body: string; id: string }>();
+  const revision = useRef(0);
   const refresh = useCallback(async () => {
+    const current = ++revision.current;
     const next = await request<Snapshot>("soapbox.mesh.status");
+    if (current !== revision.current) return;
     setData({
       ...next,
       peers: next.peers ?? [],
@@ -58,30 +77,41 @@ export function MeshPanel() {
   useEffect(() => {
     if (!connected) return;
     let live = true;
+    let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
         await refresh();
         if (live) setPollError("");
       } catch {
         if (live) setPollError("Compute mesh needs an updated, connected gateway.");
+      } finally {
+        if (live) timer = setTimeout(() => void poll(), 5000);
       }
     };
     void poll();
-    const timer = setInterval(() => void poll(), 5000);
     return () => {
       live = false;
-      clearInterval(timer);
+      revision.current++;
+      clearTimeout(timer);
     };
-  }, [connected, refresh]);
-  const run = async (action: () => Promise<unknown>) => {
+  }, [connected, refresh, refreshKey]);
+  const run = async (action: () => Promise<unknown>, submission = false) => {
+    if (!connected || busy) return;
     setBusy(true);
     setError("");
     try {
       await action();
-      await refresh();
+      try {
+        await refresh();
+        setPollError("");
+      } catch {
+        setPollError("Action completed. Waiting for an updated status.");
+      }
     } catch {
       setError(
-        "Action failed. Check peer approval, matching runtime versions and connectivity. Retrying this submission uses the same job identifier.",
+        submission
+          ? "Batch submission failed. Check peer access and connectivity. Retrying unchanged inputs uses the same identifier."
+          : "Action failed. Check peer access and the gateway connection.",
       );
     } finally {
       setBusy(false);
@@ -96,202 +126,209 @@ export function MeshPanel() {
   );
   const chosen = models.find((m) => `${m.model}@${m.digest}` === model);
   const completed = (data?.batches ?? []).filter((b) => b.status === "succeeded");
+  const available = peers.filter((p) => p.accepting);
+  const lines = inputs.split("\n").filter((line) => line.trim().length > 0);
+  const limit = kind === "embeddings" ? 32 : 512;
+  const oversized = new TextEncoder().encode(JSON.stringify(lines)).byteLength > 32 * 1024;
+  const unavailable = selected.filter((id) => !available.some((peer) => peer.peerId === id));
+  const discovery = connected && data?.ready && !pollError;
+  const disabled = busy || !connected;
+  const canSubmit =
+    discovery &&
+    !busy &&
+    selected.length > 0 &&
+    selected.length <= 16 &&
+    !unavailable.length &&
+    /^[a-zA-Z0-9_-]{1,64}$/.test(scope) &&
+    lines.length > 0 &&
+    lines.length <= limit &&
+    !oversized &&
+    (kind !== "embeddings" || chosen);
+  const counts =
+    data && discovery
+      ? [
+          available.length,
+          peers.reduce((sum, p) => sum + p.gpuSlots, 0),
+          completed.reduce((sum, b) => sum + b.items, 0),
+        ]
+      : undefined;
+  const tabs = [
+    { id: "overview", label: "Overview" },
+    { id: "peers", label: "Peer access", count: discovery ? peers.length : undefined },
+    { id: "batches", label: "Batches", count: data?.batches.length },
+  ];
   return (
-    <section
-      aria-label="P2P compute mesh"
-      className="rounded-xl border border-border p-5 space-y-4"
-    >
-      <div className="flex flex-wrap justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">Compute across your P2P network</h2>
-          <p className="text-sm text-muted-foreground">
-            Split independent tasks across approved nodes. Inputs travel over encrypted peer
-            connections.
-          </p>
-        </div>
-        <span className="text-sm">{data?.ready ? "Discovery active" : "Connecting to mesh"}</span>
-      </div>
-      <div className="grid grid-cols-3 gap-3 text-sm">
-        <div>
-          <strong className="text-xl">{peers.filter((p) => p.accepting).length}</strong>
-          <br />
-          available peers
-        </div>
-        <div>
-          <strong className="text-xl">{peers.reduce((n, p) => n + p.gpuSlots, 0)}</strong>
-          <br />
-          advertised GPU slots
-        </div>
-        <div>
-          <strong className="text-xl">{completed.reduce((n, b) => n + b.items, 0)}</strong>
-          <br />
-          items in completed batches
-        </div>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Capacity is self-reported and expires after two minutes. Completed items reflect your local
-        batch history.
-      </p>
-      {data?.error && (
-        <p role="status" className="text-sm">
-          {data.error}
-        </p>
-      )}
-      {pollError && (
-        <p role="alert" className="text-sm text-danger">
-          {pollError}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
-      {data?.peerId && (
-        <p className="text-xs break-all">
-          Your peer ID: <code>{data.peerId}</code>
-        </p>
-      )}
-      <details>
-        <summary className="cursor-pointer font-medium">Peers and operator access</summary>
-        <div className="space-y-3 mt-3">
-          <p className="text-sm">
-            The operator grants a buyer’s peer ID access to a specific pool or project. Granting
-            access lets that peer submit free work using those resources.
-          </p>
-          {data?.hosting ? (
-            <label className="block text-sm">
-              Scope to share{" "}
-              <select
-                aria-label="Scope to share"
-                className={field}
-                value={grantScope}
-                onChange={(e) => setGrantScope(e.target.value)}
+    <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
+      <TabsList
+        aria-label="Compute sections"
+        className="h-11 w-full justify-start gap-2 rounded-none border-b border-line bg-transparent p-0 @lg:gap-5"
+      >
+        {tabs.map(({ id, label, count }) => (
+          <TabsTrigger
+            value={id}
+            key={id}
+            aria-label={label}
+            className="h-full min-w-0 flex-none gap-1 rounded-none border-0 border-b-2 border-transparent px-1 text-ink-secondary hover:text-ink data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:text-brand data-[state=active]:shadow-none dark:data-[state=active]:border-brand dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-brand"
+          >
+            {label}
+            {count !== undefined && (
+              <span className="hidden rounded-full bg-muted px-1.5 text-xs tabular-nums @[340px]:block">
+                {count}
+              </span>
+            )}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent
+        value="overview"
+        forceMount
+        hidden={tab !== "overview"}
+        className="min-w-0 space-y-4"
+      >
+        {children}
+      </TabsContent>
+      {tab !== "overview" && (
+        <section aria-label="P2P compute mesh" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">
+              {tab === "peers" ? "Peers and operator access" : "Distributed batches"}
+            </h2>
+            <span
+              className={
+                discovery
+                  ? "inline-flex items-center gap-1.5 text-sm text-success"
+                  : "text-sm text-ink-secondary"
+              }
+            >
+              {discovery && <span className="size-2 rounded-full bg-current" />}
+              {!connected
+                ? "Gateway disconnected"
+                : pollError
+                  ? "Status unavailable"
+                  : discovery
+                    ? "Discovery active"
+                    : data?.enabled === false
+                      ? "Discovery off"
+                      : "Connecting to mesh"}
+            </span>
+          </div>
+          <dl className="grid grid-cols-3 divide-x divide-line rounded-xl border border-line bg-card py-4">
+            {["Accepting work", "GPU slots", "Items completed"].map((label, i) => (
+              <div
+                key={label}
+                className="flex min-w-0 flex-col-reverse justify-end gap-1 px-3 @lg:px-5"
               >
-                <option value="">Choose a scope</option>
-                {data.pools.map((p) => (
-                  <option key={`private:${p}`} value={`private:${p}`}>
-                    Private: {p}
-                  </option>
-                ))}
-                {data.projects.map((p) => (
-                  <option key={`collective:${p}`} value={`collective:${p}`}>
-                    Collective: {p}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              This gateway can submit to approved peers. Hosting requires a local coordinator with
-              the mesh runtime update.
-            </p>
-          )}
-          {!peers.length && (
-            <p className="text-sm">
-              No Compute peers discovered yet. Both nodes need the updated P2P orchestrator.
-            </p>
-          )}
-          {(data?.permissions ?? [])
-            .filter((g) => !peers.some((p) => p.peerId === g.peerId))
-            .map((g) => (
-              <div key={g.peerId} className="rounded-lg bg-muted/30 p-3 text-xs space-y-2">
-                <code className="break-all">{g.peerId}</code>
-                <p>
-                  Offline · {g.enabled ? "Access granted" : "Access disabled"} ·{" "}
-                  {[...g.pools, ...g.projects].join(", ")}
-                </p>
-                <button
-                  className={button}
-                  disabled={busy}
-                  onClick={() =>
-                    void run(() => request("soapbox.mesh.revoke", { peerId: g.peerId }))
-                  }
-                >
-                  Revoke offline peer
-                </button>
+                <dt className="text-xs text-ink-secondary @lg:text-sm">{label}</dt>
+                <dd className="text-2xl font-semibold tabular-nums">{counts?.[i] ?? "—"}</dd>
               </div>
             ))}
-          {peers.map((p) => (
-            <div key={p.peerId} className="rounded-lg bg-muted/30 p-3 space-y-2">
-              <code className="block text-xs break-all">{p.peerId}</code>
-              <p className="text-sm">
-                {p.accepting ? "Available" : "Discovery only"} · {p.cpuSlots} CPU / {p.gpuSlots} GPU
-                slots · {p.memoryMib} MiB allowance
-              </p>
-              <p className="text-xs">
-                {p.admitted ? "You granted this peer access" : "No local access granted"}
-              </p>
-              {data?.hosting && (
-                <div className="flex gap-2">
-                  <button
-                    className={button}
-                    disabled={busy || !grantScope}
-                    onClick={() =>
-                      void run(() =>
-                        request("soapbox.mesh.grant", {
-                          peerId: p.peerId,
-                          pools: grantScope.startsWith("private:") ? [grantScope.slice(8)] : [],
-                          projects: grantScope.startsWith("collective:")
-                            ? [grantScope.slice(11)]
-                            : [],
-                        }),
-                      )
-                    }
-                  >
-                    Grant selected scope
-                  </button>
-                  {(p.admitted || data?.permissions?.some((g) => g.peerId === p.peerId)) && (
-                    <button
-                      className={button}
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() => request("soapbox.mesh.revoke", { peerId: p.peerId }))
-                      }
-                    >
-                      Revoke access
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </details>
-      <details>
-        <summary className="cursor-pointer font-medium">Run a distributed batch</summary>
-        <form
-          className="space-y-3 mt-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const body = {
-              mode,
-              scope,
-              kind,
-              inputs: inputs.split("\n").filter(Boolean),
-              peers: selected,
-              ...(chosen && kind === "embeddings"
-                ? { model: chosen.model, digest: chosen.digest }
-                : {}),
-            };
-            const serialized = JSON.stringify(body);
-            if (intent.current?.body !== serialized)
-              intent.current = { body: serialized, id: crypto.randomUUID() };
-            void run(() => request("soapbox.mesh.submit", { ...body, intent: intent.current!.id }));
-          }}
-        >
-          <p className="text-sm">
-            Select operators you trust with these inputs. Each must have granted your peer ID the
-            scope below.
+          </dl>
+          <p className="text-xs text-ink-secondary">
+            Peers report capacity for two minutes at a time. Completed items come from your local
+            batch history.
           </p>
-          <fieldset disabled={busy} className="space-y-2">
-            <legend className="text-sm">Execution peers</legend>
-            {peers
-              .filter((p) => p.accepting)
-              .map((p) => (
-                <label key={p.peerId} className="flex gap-2 text-xs break-all">
+          {data?.error && (
+            <p role="status" className="text-sm">
+              {data.error}
+            </p>
+          )}
+          {pollError && (
+            <p role="alert" className="text-sm text-danger">
+              {pollError}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          )}
+        </section>
+      )}
+      <TabsContent value="peers" className="min-w-0 space-y-4">
+        {data && (
+          <PeerAccess
+            data={data}
+            disabled={disabled}
+            discovery={Boolean(discovery)}
+            grant={(payload) => void run(() => request("soapbox.mesh.grant", payload))}
+            revoke={(peerId) => void run(() => request("soapbox.mesh.revoke", { peerId }))}
+          />
+        )}
+        {!!data?.activity.length && (
+          <details className="rounded-xl border border-line p-4">
+            <summary className="cursor-pointer font-medium">Recent mesh activity</summary>
+            <ul className="text-xs space-y-2 mt-2">
+              {data.activity.slice(0, 12).map((a, i) => (
+                <li
+                  key={`${a.at}-${i}`}
+                  className="break-words border-t border-line pt-2 [overflow-wrap:anywhere]"
+                >
+                  <Stamp at={a.at} /> · {a.kind.replaceAll("_", " ")}
+                  {a.items ? ` · ${a.items} items` : ""}
+                  {a.peer ? ` · ${a.peer}` : ""}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </TabsContent>
+      <TabsContent value="batches" className="min-w-0 space-y-4">
+        <details className="group rounded-xl border border-line bg-card">
+          <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-brand">
+            <Plus size={17} aria-hidden="true" />
+            Run a distributed batch
+            <ChevronDown className="ml-auto size-4 group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <form
+            className="space-y-4 border-t border-line p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!canSubmit) return;
+              const body = {
+                mode,
+                scope,
+                kind,
+                inputs: lines,
+                peers: selected,
+                ...(chosen && kind === "embeddings"
+                  ? { model: chosen.model, digest: chosen.digest }
+                  : {}),
+              };
+              const serialized = JSON.stringify(body);
+              if (intent.current?.body !== serialized)
+                intent.current = { body: serialized, id: crypto.randomUUID() };
+              void run(
+                () => request("soapbox.mesh.submit", { ...body, intent: intent.current!.id }),
+                true,
+              );
+            }}
+          >
+            <p className="text-sm">
+              Select operators you trust with these inputs. Each must have granted your peer ID the
+              scope below. Inputs are sent over encrypted peer connections.
+            </p>
+            <fieldset disabled={disabled} className="min-w-0 space-y-2">
+              <legend className="text-sm">Execution peers</legend>
+              {!available.length && (
+                <p className="text-sm text-ink-secondary">No peers are accepting work yet.</p>
+              )}
+              {unavailable.length > 0 && (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => setSelected(selected.filter((id) => !unavailable.includes(id)))}
+                >
+                  Remove unavailable peers ({unavailable.length})
+                </button>
+              )}
+              {available.map((p) => (
+                <label
+                  key={p.peerId}
+                  className="flex min-h-9 items-center gap-2 break-all rounded-lg bg-muted/50 px-3 py-2 font-mono text-xs"
+                >
                   <input
                     type="checkbox"
+                    disabled={!selected.includes(p.peerId) && selected.length >= 16}
                     checked={selected.includes(p.peerId)}
                     onChange={(e) =>
                       setSelected(
@@ -304,208 +341,213 @@ export function MeshPanel() {
                   {p.peerId}
                 </label>
               ))}
-          </fieldset>
-          <div className="flex flex-wrap gap-3">
-            <label className="text-sm">
-              Sharing mode{" "}
-              <select
-                className={field}
-                value={mode}
-                disabled={busy}
-                onChange={(e) => {
-                  setMode(e.target.value as typeof mode);
-                  setScope(e.target.value === "private" ? "circle" : "science");
-                }}
-              >
-                <option value="private">Private pool</option>
-                <option value="collective">Collective project</option>
-              </select>
-            </label>
-            <label className="text-sm">
-              Pool or project{" "}
-              <input
-                className={field}
-                required
-                pattern="[a-zA-Z0-9_-]{1,64}"
-                value={scope}
-                disabled={busy}
-                onChange={(e) => setScope(e.target.value)}
-              />
-            </label>
-            <label className="text-sm">
-              Batch workload{" "}
-              <select
-                className={field}
-                value={kind}
-                disabled={busy}
-                onChange={(e) => setKind(e.target.value as typeof kind)}
-              >
-                <option value="sha256">CPU SHA-256</option>
-                <option value="embeddings">GPU embeddings</option>
-              </select>
-            </label>
-          </div>
-          {kind === "embeddings" && (
+            </fieldset>
+            <div className="grid gap-3 @2xl:grid-cols-3">
+              <label className="text-sm">
+                Sharing mode{" "}
+                <select
+                  className={field}
+                  value={mode}
+                  disabled={disabled}
+                  onChange={(e) => {
+                    setMode(e.target.value as typeof mode);
+                    setScope("");
+                  }}
+                >
+                  <option value="private">Private pool</option>
+                  <option value="collective">Collective project</option>
+                </select>
+              </label>
+              <label className="text-sm">
+                Pool or project{" "}
+                <input
+                  className={field}
+                  required
+                  pattern="[a-zA-Z0-9_-]{1,64}"
+                  placeholder={mode === "private" ? "Approved pool ID" : "Approved project ID"}
+                  value={scope}
+                  disabled={disabled}
+                  onChange={(e) => setScope(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Batch workload{" "}
+                <select
+                  className={field}
+                  value={kind}
+                  disabled={disabled}
+                  onChange={(e) => setKind(e.target.value as typeof kind)}
+                >
+                  <option value="sha256">CPU SHA-256</option>
+                  <option value="embeddings">GPU embeddings</option>
+                </select>
+              </label>
+            </div>
+            {kind === "embeddings" && (
+              <label className="block text-sm">
+                Pinned model{" "}
+                <select
+                  className={field}
+                  required
+                  value={model}
+                  disabled={disabled}
+                  onChange={(e) => setModel(e.target.value)}
+                >
+                  <option value="">Select a common model</option>
+                  {models.map((m) => (
+                    <option key={m.digest} value={`${m.model}@${m.digest}`}>
+                      {m.model} · {m.digest}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="block text-sm">
-              Pinned model{" "}
-              <select
-                className={field}
+              Batch inputs, one per line
+              <textarea
+                className={`${field} block w-full mt-1`}
+                rows={4}
                 required
-                value={model}
-                disabled={busy}
-                onChange={(e) => setModel(e.target.value)}
-              >
-                <option value="">Select a common model</option>
-                {models.map((m) => (
-                  <option key={m.digest} value={`${m.model}@${m.digest}`}>
-                    {m.model} · {m.digest}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="block text-sm">
-            Batch inputs, one per line
-            <textarea
-              className={`${field} block w-full mt-1`}
-              rows={4}
-              required
-              value={inputs}
-              disabled={busy}
-              onChange={(e) => setInputs(e.target.value)}
-              placeholder="One independent input per line"
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Up to 512 CPU or 32 GPU inputs / 32 KiB. CPU hashes are independently recomputed. GPU
-            embeddings use shape and runtime checks; independent numerical verification is not yet
-            available. This batch flow makes no payment. Paid Compute jobs remain on Base Sepolia.
-          </p>
-          <button
-            className={button}
-            disabled={
-              busy ||
-              !data?.ready ||
-              selectedPeers.length !== selected.length ||
-              !selected.length ||
-              (kind === "embeddings" && !chosen)
-            }
-          >
-            Run distributed batch
-          </button>
-        </form>
-      </details>
-      {!!data?.batches.length && (
-        <div className="space-y-2">
-          <h3 className="font-medium">Batch activity</h3>
-          {data.batches.slice(0, 10).map((b) => (
-            <div key={b.id} className="rounded-lg bg-muted/30 p-3 text-sm space-y-2">
-              <p>
-                {b.kind} · {b.items} inputs · {b.status}
-              </p>
-              {validTime(b.createdAt) && (
-                <p className="text-xs text-muted-foreground">
-                  Submitted <Stamp at={b.createdAt} />
-                  {validTime(b.finishedAt) ? (
-                    <>
-                      {" · "}
-                      {b.status === "succeeded"
-                        ? "Completed"
-                        : b.status === "cancelled"
-                          ? "Cancelled"
-                          : "Failed"}{" "}
-                      <Stamp at={b.finishedAt} />
-                      {" · took "}
-                      {formatDuration(b.finishedAt - b.createdAt)}
-                    </>
-                  ) : b.status === "running" || b.status === "cancelling" ? (
-                    <>
-                      {" · running for "}
-                      {formatDuration(Date.now() - b.createdAt)}
-                    </>
-                  ) : null}
-                </p>
-              )}
-              <progress
-                aria-label={`Progress ${b.id}`}
-                max={b.shards.length}
-                value={b.shards.filter((s) => s.status === "succeeded").length}
-                className="w-full"
+                value={inputs}
+                disabled={disabled}
+                onChange={(e) => setInputs(e.target.value)}
+                placeholder="One independent input per line"
               />
-              <p className="text-xs">
-                {b.shards.filter((s) => s.status === "succeeded").length} / {b.shards.length} shards
-                completed across {new Set(b.shards.map((s) => s.peerId)).size} peers
+            </label>
+            <p className="text-xs text-muted-foreground">
+              {lines.length} / {limit} inputs · 32 KiB maximum · No payment.{" "}
+              {kind === "sha256"
+                ? "CPU hashes are verified independently."
+                : "GPU embeddings are checked for shape and runtime. Numerical accuracy is unverified."}
+            </p>
+            {(oversized || lines.length > limit) && (
+              <p role="alert" className="text-sm text-danger">
+                Reduce this batch to {limit} inputs and 32 KiB or less.
               </p>
-              {b.status === "cancelling" && (
-                <p className="text-xs">
-                  Cancellation requested. Waiting for the operator to confirm; no new work will be
-                  submitted. An offline operator will be contacted again automatically. Both nodes
-                  need the current Compute release.
-                </p>
-              )}
-              {b.status === "cancelled" &&
-                b.shards.some(
-                  (s) => s.status === "succeeded" || s.cancelledRemoteStatus === "succeeded",
-                ) && (
-                  <p className="text-xs">Some work completed before cancellation was confirmed.</p>
+            )}
+            <button
+              className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-foreground disabled:opacity-40"
+              disabled={!canSubmit}
+            >
+              Run distributed batch
+            </button>
+          </form>
+        </details>
+        {data && !data.batches.length && (
+          <p className="py-5 text-center text-sm text-ink-secondary">
+            Your submitted batches and their results will appear here.
+          </p>
+        )}
+        {!!data?.batches.length && (
+          <div className="divide-y divide-line rounded-xl border border-line bg-card">
+            <h3 className="px-4 py-3 font-semibold">Batch activity</h3>
+            {data.batches.slice(0, 10).map((b) => (
+              <div key={b.id} className="min-w-0 space-y-1.5 p-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">
+                    {b.kind === "sha256" ? "SHA-256" : "Embeddings"} · {b.items}{" "}
+                    {b.items === 1 ? "input" : "inputs"}
+                  </span>
+                  <JobStatus status={b.status} />
+                </div>
+                {validTime(b.createdAt) && (
+                  <p className="text-xs text-muted-foreground">
+                    Submitted <Stamp at={b.createdAt} />
+                    {validTime(b.finishedAt) ? (
+                      <>
+                        {" · "}
+                        {b.status === "succeeded"
+                          ? "Completed"
+                          : b.status === "cancelled"
+                            ? "Cancelled"
+                            : "Failed"}{" "}
+                        <Stamp at={b.finishedAt} />
+                        {" · took "}
+                        {formatDuration(b.finishedAt - b.createdAt)}
+                      </>
+                    ) : b.status === "running" || b.status === "cancelling" ? (
+                      <>
+                        {" · running for "}
+                        {formatDuration(Date.now() - b.createdAt)}
+                      </>
+                    ) : null}
+                  </p>
                 )}
-              {b.status === "running" && b.shards.some((s) => s.error) && (
+                <progress
+                  aria-label={`Progress ${b.id}`}
+                  max={b.shards.length || 1}
+                  value={b.shards.filter((s) => s.status === "succeeded").length}
+                  className={
+                    b.status === "running" || b.status === "cancelling"
+                      ? "block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted accent-brand [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-brand [&::-moz-progress-bar]:bg-brand"
+                      : "sr-only"
+                  }
+                />
                 <p className="text-xs">
-                  Waiting for a peer or its approval. Retrying the same shard safely.
+                  {b.shards.filter((s) => s.status === "succeeded").length} / {b.shards.length}{" "}
+                  {b.shards.length === 1 ? "part" : "parts"} completed · {peerCount(b.shards)}
                 </p>
-              )}
-              <div className="flex gap-2">
-                {b.status === "running" && (
-                  <button
-                    className={button}
-                    disabled={busy}
-                    onClick={() => void run(() => request("soapbox.mesh.cancel", { id: b.id }))}
-                  >
-                    Cancel batch
-                  </button>
+                {b.status === "cancelling" && (
+                  <p className="text-xs">
+                    Cancellation requested. Waiting for the operator to confirm. New work has
+                    stopped. Offline operators are contacted again automatically.
+                  </p>
                 )}
-                {b.status === "succeeded" && (
-                  <button
-                    className={button}
-                    onClick={() =>
-                      void run(async () => {
-                        const value = await request<{ result: unknown }>("soapbox.mesh.batch", {
-                          id: b.id,
-                        });
-                        setResult(JSON.stringify(value.result, null, 2));
-                      })
-                    }
-                  >
-                    View result
-                  </button>
+                {b.status === "cancelled" &&
+                  b.shards.some(
+                    (s) => s.status === "succeeded" || s.cancelledRemoteStatus === "succeeded",
+                  ) && (
+                    <p className="text-xs">
+                      Some work completed before cancellation was confirmed.
+                    </p>
+                  )}
+                {b.status === "running" && b.shards.some((s) => s.error) && (
+                  <p className="text-xs">
+                    Waiting for a peer or its approval. Retrying the same shard safely.
+                  </p>
+                )}
+                <div className="flex gap-2 empty:hidden">
+                  {b.status === "running" && (
+                    <button
+                      className={button}
+                      disabled={disabled}
+                      onClick={() => void run(() => request("soapbox.mesh.cancel", { id: b.id }))}
+                    >
+                      Cancel batch
+                    </button>
+                  )}
+                  {b.status === "succeeded" && (
+                    <button
+                      className="text-sm font-medium text-brand hover:underline disabled:opacity-50"
+                      disabled={disabled}
+                      onClick={() =>
+                        void run(async () => {
+                          const value = await request<{ result: unknown }>("soapbox.mesh.batch", {
+                            id: b.id,
+                          });
+                          setResult({ id: b.id, text: JSON.stringify(value.result, null, 2) });
+                        })
+                      }
+                    >
+                      View result
+                    </button>
+                  )}
+                </div>
+                {result?.id === b.id && (
+                  <div>
+                    <button className={button} onClick={() => setResult(undefined)}>
+                      Close result
+                    </button>
+                    <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-muted p-3 text-xs">
+                      {result.text}
+                    </pre>
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-      {!!data?.activity.length && (
-        <details>
-          <summary className="cursor-pointer font-medium">Recent mesh activity</summary>
-          <ul className="text-xs space-y-2 mt-2">
-            {data.activity.slice(0, 12).map((a, i) => (
-              <li key={`${a.at}-${i}`} className="break-all">
-                <Stamp at={a.at} /> · {a.kind.replaceAll("_", " ")}
-                {a.items ? ` · ${a.items} items` : ""}
-                {a.peer ? ` · ${a.peer}` : ""}
-              </li>
             ))}
-          </ul>
-        </details>
-      )}
-      {result && (
-        <div>
-          <button className={button} onClick={() => setResult(undefined)}>
-            Close result
-          </button>
-          <pre className="max-h-72 overflow-auto text-xs mt-2">{result}</pre>
-        </div>
-      )}
-    </section>
+          </div>
+        )}
+      </TabsContent>
+    </Tabs>
   );
 }

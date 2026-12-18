@@ -10,6 +10,14 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
+function openMesh(section = "Batches") {
+  render(
+    <MeshPanel>
+      <p>Overview content</p>
+    </MeshPanel>,
+  );
+  fireEvent.mouseDown(screen.getByRole("tab", { name: section }), { button: 0 });
+}
 const peer = "12D3KooW" + "A".repeat(44);
 const snapshot = {
   ready: true,
@@ -36,8 +44,9 @@ it("clears a failed status poll after discovery reconnects", async () => {
     .mockReset()
     .mockRejectedValueOnce(Error("gateway restarting"))
     .mockResolvedValue(snapshot);
+  openMesh();
   await act(async () => {
-    render(<MeshPanel />);
+    await vi.advanceTimersByTimeAsync(0);
   });
   expect(screen.getByRole("alert").textContent).toContain("connected gateway");
   await act(async () => {
@@ -52,10 +61,11 @@ it("keeps an action failure visible when background polling succeeds", async () 
     if (method === "soapbox.mesh.grant") throw Error("grant denied");
     return snapshot;
   });
+  openMesh();
   await act(async () => {
-    render(<MeshPanel />);
+    await vi.advanceTimersByTimeAsync(0);
   });
-  fireEvent.click(screen.getByText("Peers and operator access"));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Peer access" }), { button: 0 });
   fireEvent.change(screen.getByLabelText("Scope to share"), {
     target: { value: "private:circle" },
   });
@@ -73,11 +83,12 @@ it("keeps approvals explicit and retries the same batch without accessing a wall
     if (method === "soapbox.mesh.submit") throw Error("response lost");
     return snapshot;
   });
-  render(<MeshPanel />);
+  openMesh();
   await screen.findByText("Discovery active");
   expect(fake.request.mock.calls.every(([method]) => method === "soapbox.mesh.status")).toBe(true);
   fireEvent.click(screen.getByText("Run a distributed batch"));
   fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.change(screen.getByLabelText("Pool or project"), { target: { value: "circle" } });
   fireEvent.change(screen.getByLabelText("Batch inputs, one per line"), {
     target: { value: "one\ntwo" },
   });
@@ -110,9 +121,8 @@ it("grants only the selected operator scope and shows incoming work", async () =
     ...snapshot,
     activity: [{ at: Date.now(), peer, kind: "incoming_succeeded", items: 2 }],
   });
-  render(<MeshPanel />);
+  openMesh("Peer access");
   await screen.findByText("Discovery active");
-  fireEvent.click(screen.getByText("Peers and operator access"));
   fireEvent.change(screen.getByLabelText("Scope to share"), {
     target: { value: "collective:science" },
   });
@@ -141,7 +151,7 @@ it("shows remote cancellation pending without promising resubmission or requesti
       },
     ],
   });
-  render(<MeshPanel />);
+  openMesh();
   await screen.findByText(/Waiting for the operator to confirm/);
   expect(screen.queryByText(/Retrying the same shard safely/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Cancel batch" })).toBeNull();
@@ -168,7 +178,7 @@ it("does not display a stale retry hint on a cancelled batch and discloses compl
       },
     ],
   });
-  render(<MeshPanel />);
+  openMesh();
   await screen.findByText(/Some work completed before cancellation/);
   expect(screen.queryByText(/Retrying the same shard safely/)).toBeNull();
   expect(screen.queryByText(/Waiting for the operator to confirm/)).toBeNull();
@@ -201,7 +211,7 @@ it("shows when each batch was submitted and finished, and how long it took", asy
     ],
     activity: [{ at: createdAt, peer: "", kind: "batch_submitted", items: 2 }],
   });
-  render(<MeshPanel />);
+  openMesh();
   const done = (await screen.findByLabelText("Progress done")).parentElement!;
   expect(done.textContent).toContain(`Submitted ${formatStamp(createdAt)}`);
   expect(done.textContent).toContain(`Completed ${formatStamp(finishedAt)}`);
@@ -214,6 +224,7 @@ it("shows when each batch was submitted and finished, and how long it took", asy
   expect(live.textContent).not.toContain("took");
   const old = screen.getByLabelText("Progress old").parentElement!;
   expect(old.textContent).not.toContain("Submitted");
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Peer access" }), { button: 0 });
   fireEvent.click(screen.getByText("Recent mesh activity"));
   expect(screen.getByText(/batch submitted/).textContent).toContain(formatStamp(createdAt));
 });
@@ -222,4 +233,66 @@ it("formats durations compactly", () => {
   expect(formatDuration(59_400)).toBe("59s");
   expect(formatDuration(95_000)).toBe("1m 35s");
   expect(formatDuration(3_725_000)).toBe("1h 2m");
+});
+
+it("binds grants to one peer and warns when the scope replaces existing permissions", async () => {
+  const second = "12D3KooW" + "B".repeat(44);
+  fake.request.mockReset().mockResolvedValue({
+    ...snapshot,
+    peers: [
+      { ...snapshot.peers[0], admitted: true },
+      { ...snapshot.peers[0], peerId: second },
+    ],
+    permissions: [{ peerId: peer, enabled: true, pools: ["circle"], projects: [] }],
+  });
+  openMesh("Peer access");
+  const choices = await screen.findAllByLabelText("Scope to share");
+  fireEvent.change(choices[0]!, { target: { value: "collective:science" } });
+  expect(screen.getByText(/Replacing access removes/)).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "Grant selected scope" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Replace access" }));
+  await waitFor(() =>
+    expect(fake.request).toHaveBeenCalledWith("soapbox.mesh.grant", {
+      peerId: peer,
+      pools: [],
+      projects: ["science"],
+    }),
+  );
+  expect(
+    fake.request.mock.calls.filter(([method]) => method === "soapbox.mesh.grant"),
+  ).toHaveLength(1);
+});
+
+it("blocks oversized batches and peers that stop accepting work", async () => {
+  vi.useFakeTimers();
+  fake.request.mockReset().mockResolvedValue(snapshot);
+  openMesh();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  fireEvent.click(screen.getByText("Run a distributed batch"));
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.change(screen.getByLabelText("Pool or project"), { target: { value: "circle" } });
+  const input = screen.getByLabelText("Batch inputs, one per line");
+  const submit = screen.getByRole("button", { name: "Run distributed batch" }) as HTMLButtonElement;
+  for (const value of ["a\n".repeat(513), "é".repeat(16384)]) {
+    fireEvent.change(input, { target: { value } });
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/32 KiB/);
+  }
+  fireEvent.change(input, { target: { value: "one\ntwo" } });
+  expect(submit.disabled).toBe(false);
+  fake.request.mockResolvedValue({
+    ...snapshot,
+    peers: [{ ...snapshot.peers[0], accepting: false }],
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Remove unavailable peers/ }));
+  expect(screen.queryByText(/Remove unavailable peers/)).toBeNull();
+  expect(fake.request.mock.calls.every(([method]) => method === "soapbox.mesh.status")).toBe(true);
 });

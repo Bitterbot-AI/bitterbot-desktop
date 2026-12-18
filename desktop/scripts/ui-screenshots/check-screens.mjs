@@ -223,11 +223,23 @@ async function exercise(page, root, label) {
       await show("Studio laptop");
       break;
     case "P2P Network":
+      await show("Skill sharing");
+      await root.getByRole("button", { name: "Copy peer ID" }).waitFor();
+      await root.getByRole("button", { name: /Peer compute/ }).click();
+      await root.getByRole("tab", { name: "Overview", exact: true }).waitFor();
+      break;
     case "Compute": {
-      const summary = text("Peers and operator access");
-      await summary.click();
-      assert.ok(await summary.evaluate((n) => n.parentElement.open));
-      await summary.click();
+      const tab = (name) => root.getByRole("tab", { name, exact: true });
+      await tab("Peer access").click();
+      await show("Peers and operator access");
+      await tab("Batches").click();
+      await text("Run a distributed batch").click();
+      await root.getByLabel("Batch inputs, one per line").fill("one\ntwo");
+      await tab("Overview").click();
+      await tab("Batches").click();
+      await text("Run a distributed batch").click();
+      assert.equal(await root.getByLabel("Batch inputs, one per line").inputValue(), "one\ntwo");
+      await tab("Overview").click();
       break;
     }
     case "Wallet":
@@ -280,6 +292,116 @@ async function exercise(page, root, label) {
     }
     default:
       throw Error("Missing check for " + label);
+  }
+}
+
+// Exercise the local operator separately from the marketplace buyer. No worker,
+// access or payment mutations are sent by this walkthrough.
+async function checkOperator(page, width, data, outDir, prefix) {
+  const previous = { status: data["soapbox.status"], mesh: data["soapbox.mesh.status"] };
+  const worker = "Studio workstation";
+  const peerId = "12D3KooW" + "B".repeat(44);
+  const now = HELLO.ts;
+  try {
+    data["soapbox.status"] = {
+      enabled: true,
+      local_operator: true,
+      principal: {
+        id: "Studio",
+        roles: ["admin", "submitter"],
+        pools: ["private"],
+        projects: ["community"],
+      },
+      nodes: [
+        {
+          id: worker,
+          online: true,
+          operator_paused: false,
+          offer: {
+            modes: ["private", "collective"],
+            isolation: "docker_v1",
+            cpu_threads: 1,
+            memory_mib: 2048,
+            gpu_observed: true,
+            paused: false,
+            hardware: [
+              {
+                name: "NVIDIA GeForce RTX 4080",
+                uuid: "fixture",
+                memory_free_mib: 12288,
+                memory_total_mib: 16384,
+                temperature_c: 53,
+                utilization_pct: 24,
+              },
+            ],
+            runtime: { version: "0.20", model: "all-minilm:latest", model_digest: "c".repeat(64) },
+          },
+        },
+      ],
+      jobs: ["embeddings", "sha256"].map((kind, i) => ({
+        id: "job-18f0b033-4219-4a79-826f-48849fe3454" + i,
+        status: i ? "succeeded" : "running",
+        attempts: 1,
+        spec: { workload: { kind }, mode: { kind: i ? "private" : "collective" } },
+      })),
+    };
+    data["soapbox.mesh.status"] = {
+      ...previous.mesh,
+      enabled: true,
+      hosting: true,
+      peerId,
+      pools: ["private"],
+      projects: ["community"],
+      activity: [
+        {
+          at: now - 260000,
+          kind: "incoming_succeeded",
+          items: 5,
+          peer: previous.mesh.peers[0].peerId,
+        },
+      ],
+      batches: Array.from({ length: 6 }, (_, i) => ({
+        id: "batch-" + i,
+        kind: i % 2 ? "sha256" : "embeddings",
+        items: 12,
+        status: i ? "succeeded" : "running",
+        createdAt: now - 45000 - i * 420000,
+        finishedAt: i ? now - i * 420000 : undefined,
+        shards: [
+          { peerId, status: "succeeded" },
+          { peerId, status: i ? "succeeded" : "running" },
+        ],
+      })),
+    };
+    await navigate(page, width, "Nodes");
+    await page.getByText("Studio laptop", { exact: true }).first().waitFor();
+    await navigate(page, width, "Compute");
+    const main = page.locator("main");
+    await button(main, "Pause new work").waitFor();
+    const shot = async (name) => {
+      await page.waitForTimeout(120);
+      const result = await main.evaluate(inspect);
+      assert.ok(
+        result.overflow <= 2 && !result.clipped.length,
+        name + " layout " + JSON.stringify(result),
+      );
+      await page.screenshot({ path: path.join(outDir, prefix + "-" + name + ".png") });
+    };
+    await shot("operator");
+    await main.getByRole("tab", { name: "Peer access" }).click();
+    const grant = button(main, "Grant selected scope");
+    assert.ok(await grant.isDisabled());
+    await main.getByLabel("Scope to share").selectOption("private:private");
+    assert.ok(await grant.isEnabled());
+    await shot("peers");
+    await main.getByRole("tab", { name: "Batches" }).click();
+    await main.getByText("Batch activity").waitFor();
+    await shot("batches");
+    await main.getByText("Run a distributed batch", { exact: true }).click();
+    await shot("batch-form");
+  } finally {
+    data["soapbox.status"] = previous.status;
+    data["soapbox.mesh.status"] = previous.mesh;
   }
 }
 
@@ -362,7 +484,7 @@ export async function checkScreens(browser, gateway, args, unanswered) {
           if (u.origin === gateway.origin) return route.continue();
           if (u.origin === "http://127.0.0.1:9847") {
             const stats = {
-              peer_id: "local-demo",
+              peer_id: "12D3KooW" + "B".repeat(44),
               connected_peers: mode === "populated" ? 3 : 0,
               skills_published: 1,
               skills_received: 2,
@@ -371,7 +493,15 @@ export async function checkScreens(browser, gateway, args, unanswered) {
             return route.fulfill({
               status: mode === "failure" ? 503 : 200,
               headers: { "access-control-allow-origin": "*" },
-              json: u.pathname === "/api/stats" ? stats : null,
+              json:
+                u.pathname === "/api/stats"
+                  ? stats
+                  : u.pathname === "/api/contributions"
+                    ? {
+                        skills_verified: mode === "populated" ? 2 : 0,
+                        score: mode === "populated" ? 12.4 : 0,
+                      }
+                    : null,
             });
           }
           return route.abort();
@@ -424,6 +554,9 @@ export async function checkScreens(browser, gateway, args, unanswered) {
                 report("interaction " + e.message.slice(0, 270));
                 await page.keyboard.press("Escape");
               }
+            }
+            if (label === "Compute" && mode === "populated") {
+              await checkOperator(page, width, data, args.outDir, prefix);
             }
             if (
               mode === "failure" &&

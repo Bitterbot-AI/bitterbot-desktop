@@ -1,11 +1,12 @@
 # Soapbox Compute over the Bitterbot mesh
 
 Compute discovery is on when Bitterbot P2P is on. Sharing execution capacity requires an
-operator to grant a peer access to an existing private pool or collective project. The
-Compute screen and P2P dashboard show the same discovered capacity, batch progress and
-local activity history.
+operator to grant a peer access to an existing private pool or collective project.
+Open **P2P Network** to check connectivity and copy your peer ID. **Compute → Peer access**
+shows advertised compute capacity, permissions and recent activity. GPU slots here
+belong to remote peers. Check **Overview** for your local worker.
 
-Each batch under **Batch activity** on the Compute screen shows when it was submitted,
+Each batch under **Compute → Batches → Batch activity** shows when it was submitted,
 when it completed, failed or was cancelled, and how long it took. A running batch shows
 its elapsed time instead. Times are in the browser's local time zone. Batches that
 finished before this was recorded show only the submitted time.

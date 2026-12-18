@@ -29,8 +29,8 @@ export function ArtifactPanel() {
     }
   };
   return (
-    <section className="rounded-xl border border-border p-5 space-y-3">
-      <h2 className="font-medium">Temporary artifacts</h2>
+    <details className="space-y-3 rounded-xl border border-line bg-card p-4">
+      <summary className="cursor-pointer text-sm font-semibold">Temporary artifacts</summary>
       <p className="text-sm text-muted-foreground">
         Private to this account. Stored for one hour on the coordinator. This pilot storage is
         unreplicated and is not a backup service.
@@ -75,6 +75,6 @@ export function ArtifactPanel() {
           {JSON.stringify(result, null, 2)}
         </pre>
       )}
-    </section>
+    </details>
   );
 }

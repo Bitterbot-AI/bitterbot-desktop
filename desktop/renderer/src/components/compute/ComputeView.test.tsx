@@ -78,6 +78,7 @@ describe("Compute view", () => {
       };
     });
     render(<ComputeView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use sample inputs" }));
     fireEvent.change(await screen.findByLabelText("Participation mode"), {
       target: { value: "paid" },
     });
@@ -138,6 +139,7 @@ describe("Compute view", () => {
     );
     render(<ComputeView />);
     expect(await screen.findByText(/Paid jobs use non-redeemable test credits/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use sample inputs" }));
     fireEvent.click(screen.getByRole("button", { name: "Submit job" }));
     await waitFor(() =>
       expect(fake.request).toHaveBeenCalledWith(
@@ -189,6 +191,7 @@ describe("Compute view", () => {
     render(<ComputeView />);
     await screen.findByText(/RTX 4080/);
     fireEvent.change(screen.getByLabelText("Workload"), { target: { value: "embeddings" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use sample inputs" }));
     fireEvent.click(screen.getByRole("button", { name: "Submit job" }));
     await waitFor(() =>
       expect(fake.request).toHaveBeenCalledWith(
@@ -213,6 +216,7 @@ describe("Compute view", () => {
     });
     render(<ComputeView />);
     await screen.findByLabelText("Workload");
+    fireEvent.click(screen.getByRole("button", { name: "Use sample inputs" }));
     fireEvent.change(screen.getByLabelText("Workload"), { target: { value: "embeddings" } });
     expect((screen.getByRole("button", { name: "Submit job" }) as HTMLButtonElement).disabled).toBe(
       true,
@@ -232,9 +236,67 @@ describe("Compute view", () => {
       };
     });
     render(<ComputeView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use sample inputs" }));
     fireEvent.click(await screen.findByRole("button", { name: "Submit job" }));
     await waitFor(() => expect(screen.getByText(/completed-result/)).toBeTruthy(), {
       timeout: 4000,
     });
   });
+});
+
+it("opens an operator receipt in context and returns to the worker list on Escape", async () => {
+  const job = {
+    id: "work-1",
+    status: "succeeded",
+    spec: { mode: { kind: "private" }, workload: { kind: "sha256" } },
+    attempts: 1,
+    receipt: { proof: "checked" },
+    result: ["hash-1"],
+  };
+  fake.request.mockImplementation(async (method: string) =>
+    method === "soapbox.job"
+      ? job
+      : {
+          enabled: true,
+          local_operator: true,
+          principal: { id: "studio", roles: ["admin", "submitter"], pools: ["team"], projects: [] },
+          jobs: [job],
+          nodes: [],
+        },
+  );
+  render(<ComputeView />);
+  fireEvent.click(await screen.findByRole("button", { name: /work-1/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Job details" });
+  expect(dialog.textContent).toContain("hash-1");
+  fireEvent.click(screen.getByText("Execution receipt"));
+  expect(dialog.textContent).toContain("checked");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Submit job" })).toBeNull();
+  expect(
+    fake.request.mock.calls.every(
+      ([method]) => !method.includes("wallet") && !method.includes("payment"),
+    ),
+  ).toBe(true);
+});
+
+it("keeps demo inputs opt-in and preserves a buyer draft while reviewing peer access", async () => {
+  fake.request.mockResolvedValue({
+    enabled: true,
+    principal: { roles: ["submitter"], pools: ["studio"], projects: [] },
+    nodes: [],
+    jobs: [],
+  });
+  render(<ComputeView />);
+  const submit = (await screen.findByRole("button", { name: "Submit job" })) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  const input = screen.getByLabelText("Inputs · one per line") as HTMLTextAreaElement;
+  expect(input.value).toBe("");
+  fireEvent.change(input, { target: { value: "customer note" } });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Peer access" }), { button: 0 });
+  expect(screen.queryByRole("button", { name: "Submit job" })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Overview" }), { button: 0 });
+  expect(input.value).toBe("customer note");
+  expect(submit.disabled).toBe(false);
+  expect(fake.request.mock.calls.some(([method]) => method === "soapbox.submit")).toBe(false);
 });
