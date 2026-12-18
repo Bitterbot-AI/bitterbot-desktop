@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.18.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.17.0...v1.18.0) (2026-12-18)
+
+
+### Features
+
+* **circles:** keep chat human-led and add reviewed collaboration tools ([#444](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/444)) ([8bf0650](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/8bf065097bfee9a8eab6d23be890f1383744145e))
+* **compute:** timestamps on Soapbox batch activity ([#440](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/440)) ([32db442](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/32db442028acfeada0d288ad110d527a2d2e0a27))
+* **ui:** refine chat workflows, project context and responsive operator screens ([5fd9914](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/5fd9914e764027e320c3d86afd74e46783117620))
+
+
+### Bug Fixes
+
+* **deps:** patch tar, markdown-it, body-parser, form-data and vitest advisories ([#460](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/460)) ([76b4145](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/76b414570892a14e8939b22402416a87f059d244))
+* **memory:** stop asking the owner to confirm durable identity facts ([#443](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/443)) ([e304605](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/e304605497350887f6d1ee2ee30dc584b63ed66d))
+
 ## [1.17.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.16.0...v1.17.0) (2026-12-15)
 
 
