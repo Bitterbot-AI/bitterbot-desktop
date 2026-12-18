@@ -41,8 +41,8 @@ describe("create_artifact", () => {
     const description = createArtifactTool().description;
 
     expect(description).toContain("Create or update");
-    expect(description).toContain("same identifier replaces that preview");
-    expect(description).toContain("The preview changes only when this tool is called");
+    expect(description).toContain("Reusing an identifier replaces that preview");
+    expect(description).toContain("the preview changes only when this tool is called");
   });
 
   it("reports a first write as created", async () => {

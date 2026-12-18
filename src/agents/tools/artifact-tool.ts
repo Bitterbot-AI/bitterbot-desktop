@@ -201,7 +201,7 @@ export function createArtifactTool(): AnyAgentTool {
     label: "Artifact",
     name: "create_artifact",
     description:
-      "Create or update an interactive artifact (React component, HTML page, SVG graphic, Mermaid diagram, or JavaScript app) that will be rendered in a sandboxed preview panel. Use this when the user asks for interactive demos, visualizations, charts, games, calculators, or any visual/interactive content. Calling it again with the same identifier replaces that preview; a new identifier adds another one. The preview changes only when this tool is called: to revise what the user sees, call it again with the full new content.",
+      "Create or update an interactive artifact (React, HTML, SVG, Mermaid or JavaScript) rendered in a sandboxed preview panel. Use for demos, visualizations, charts, games, calculators or any visual/interactive content. Reusing an identifier replaces that preview; the preview changes only when this tool is called.",
     parameters: ArtifactToolSchema,
     execute: async (toolCallId, args) => {
       const params = args as Record<string, unknown>;
