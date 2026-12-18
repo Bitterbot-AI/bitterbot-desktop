@@ -7,7 +7,7 @@ title: "Soapbox Compute"
 
 # Soapbox Compute
 
-Compute is enabled by default in Bitterbot's main sidebar. This public beta
+Open **Control Center → Compute** to review jobs and manage workers. This public beta
 runs approved CPU hashing and GPU embedding workloads. Private and collective
 work uses the Bitterbot P2P mesh. Paid single jobs use a coordinator and
 **Base Sepolia test USDC only (chain 84532)**, with a separate Compute wallet.
@@ -15,6 +15,20 @@ Mainnet settlement and paid P2P batches are not available in this beta.
 
 Opening Compute does not start a worker or fund a job. Operator activation,
 peer access and each payment require deliberate actions in the UI.
+
+## Find the right screen
+
+- **P2P Network** shows this node's connections, peer ID, uptime and skill sharing.
+  A connected peer may have no spare capacity or may require separate approval.
+  Changing the P2P switch restarts the gateway.
+- **Compute → Overview** shows workers and recent jobs. Operators can pause new
+  work and check GPU usage. Buyers can enter their own inputs or choose
+  **Use sample inputs**. Select a job to review its result, receipt or payment.
+- **Compute → Peer access** shows compute peers and their advertised resources.
+  Choose a pool or project on the intended peer's row. **Replace access** removes
+  previous grants for that peer and grants only the selected scope.
+- **Compute → Batches** lets you send work to approved peers and track each
+  batch. Jobs and batches have separate histories.
 
 ## Install Compute
 
@@ -78,7 +92,7 @@ share wallet secrets or use a mainnet deposit to fund this beta.
 
 ### Save and switch buyer/operator profiles
 
-Open **Compute → Set up buyer or operator**. A configured buyer or operator
+Open **Compute → Setup**. A configured buyer or operator
 shows **Buyer and operator profiles**. Choose **Add buyer or operator profile**
 to run the wizard again. The current profile stays active while you prepare;
 activation saves both profiles and reconnects the gateway. You can then choose
@@ -125,7 +139,7 @@ act as buyers; they cannot run this beta's NVIDIA operator runtime.
    and worker. The initial allowance is one CPU thread and 2 GiB of host memory;
    GPU VRAM is a separate resource. No wallet or enrollment file is needed.
 4. Enable Bitterbot P2P and grant the intended buyer's peer ID access in
-   **P2P Compute**. The default private pool is `private`; the collective
+   **Compute → Peer access**. The default private pool is `private`. The collective
    project is `community`. Circle membership alone does not grant execution.
 5. Use **Pause new work** when you want to stop accepting allocations.
 
@@ -148,13 +162,14 @@ service must be explicitly installed; the app does not change host Docker setup.
 
 ## Submit private or collective work
 
-1. Open **Compute → P2P Compute** on the buyer and ensure P2P is connected.
+1. Open **P2P Network** on the buyer and copy your peer ID.
 2. Have the operator grant your Bitterbot peer ID the matching pool/project.
-3. Select an available operator, choose Private or Collective, and enter
+3. Open **Compute → Batches → Run a distributed batch**.
+   Select an available operator, choose Private or Collective, and enter
    `private` or `community` to match the grant.
 4. Start with CPU SHA-256 and one input. Then try GPU embeddings using a model
    advertised by every selected operator. Follow batch progress and results
-   in Compute; the P2P dashboard shows the same local activity.
+   under **Batch activity**.
 
 Buyers need no local GPU or coordinator for P2P work. Capacity announcements
 expire when an operator goes offline. Cancel finishes immediately if no submission

@@ -19,6 +19,7 @@ type PatchResponse = {
 };
 
 export function P2pEnabledSwitch() {
+  const connected = useGatewayStore((s) => s.status === "connected");
   const request = useGatewayStore((s) => s.request);
   const [state, setState] = useState<State>(null);
   const [busy, setBusy] = useState(false);
@@ -46,8 +47,10 @@ export function P2pEnabledSwitch() {
   }, [request]);
 
   useEffect(() => {
+    if (!connected) return;
+    setRestarting(null);
     void load();
-  }, [load]);
+  }, [load, connected]);
 
   const toggle = async (checked: boolean) => {
     if (!state) {
@@ -76,17 +79,17 @@ export function P2pEnabledSwitch() {
   };
 
   return (
-    <div className="flex items-center gap-2 ml-auto text-xs text-muted-foreground">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ink-secondary [overflow-wrap:anywhere]">
       {state && (
         <label className="flex items-center gap-2 cursor-pointer">
+          <span>P2P mesh</span>
           <Switch
             checked={state.enabled}
-            disabled={busy || restarting !== null}
+            disabled={!connected || busy || restarting !== null}
             onCheckedChange={(checked) => void toggle(checked)}
             aria-label="P2P Mesh Enabled"
           />
-          <span>P2P mesh</span>
-          <code className="text-2xs text-ink-secondary">p2p.enabled</code>
+          <span className="text-xs text-ink-secondary">Restarts gateway</span>
         </label>
       )}
       {restarting !== null && (

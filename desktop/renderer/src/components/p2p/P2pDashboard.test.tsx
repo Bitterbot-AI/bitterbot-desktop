@@ -105,6 +105,9 @@ describe("P2pDashboard", () => {
     // error — the banner must stay clear while stats render fine.
     expect(screen.queryByText(/HTTP 404/)).toBeNull();
     expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy peer ID" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Peer compute/ })).toBeTruthy();
+    expect(requestMock.mock.calls.some(([method]) => method.startsWith("soapbox."))).toBe(false);
 
     // Fleet-operator surfaces are hidden on edge nodes.
     expect(screen.queryByText("Network Census")).toBeNull();
@@ -171,6 +174,19 @@ describe("P2pDashboard", () => {
       await waitFor(() => expect(screen.getByText("7")).toBeTruthy());
     } finally {
       STATS.skills_received = 0;
+    }
+  });
+
+  it("distinguishes an active node without peers from an unreachable node", async () => {
+    stubFetch({ status: 404 });
+    STATS.connected_peers = 0;
+    try {
+      render(<P2pDashboard />);
+      expect(await screen.findByText("Searching for peers")).toBeTruthy();
+      expect(screen.queryByText("Disconnected")).toBeNull();
+      expect(screen.getByText("Your peer ID")).toBeTruthy();
+    } finally {
+      STATS.connected_peers = 885;
     }
   });
 

@@ -1,20 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { Info, RefreshCw, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   SoapboxJob,
   SoapboxMode,
   SoapboxStatus,
 } from "../../../../../src/infra/soapbox-client";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { Button } from "../ui/button";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { ComputeSetup } from "./ComputeSetup";
 import { ComputeWalletPanel } from "./ComputeWalletPanel";
+import { JobDetails } from "./JobDetails";
+import { JobStatus } from "./JobStatus";
 import { MeshPanel } from "./MeshPanel";
-import { PaymentPanel } from "./PaymentPanel";
 import { SoapboxLogo } from "./SoapboxLogo";
 import { WorkerPanel } from "./WorkerPanel";
 
-const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
-const button = "rounded-lg bg-brand px-4 py-2 text-sm text-brand-foreground disabled:opacity-40";
+const field =
+  "mt-1 block w-full min-w-0 rounded-lg border border-control bg-background px-3 py-2 text-sm";
+const button =
+  "rounded-lg bg-brand px-4 py-2 text-sm font-medium hover:bg-brand/90 text-brand-foreground disabled:opacity-40";
 function microUsdc(value: string): number | undefined {
   if (!/^\d{1,3}(?:\.\d{1,6})?$/.test(value)) return undefined;
   const [whole, fraction = ""] = value.split(".");
@@ -27,19 +32,22 @@ export function ComputeView() {
   const [snapshot, setSnapshot] = useState<SoapboxStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [jobError, setJobError] = useState("");
+  const [pollError, setPollError] = useState("");
   const [setupOpen, setSetupOpen] = useState(false);
   const [mode, setMode] = useState<SoapboxMode["kind"]>("private");
   const [scope, setScope] = useState("");
   const [workload, setWorkload] = useState<"sha256" | "embeddings">("sha256");
   const [model, setModel] = useState("");
   const [gpu, setGpu] = useState(true);
-  const [texts, setTexts] = useState(
-    "Hello from Bitterbot\nShared infrastructure, chosen by its owners",
-  );
-  const [budget, setBudget] = useState("0.01");
-  const budgetMicros = microUsdc(budget);
+  const [texts, setTexts] = useState("");
+  const [budget, setBudget] = useState<string>();
+
   const [operator, setOperator] = useState("");
   const usdc = snapshot?.settlement === "usdc_escrow";
+  const costLimit = budget ?? (usdc ? "0.01" : "");
+  const budgetMicros = microUsdc(costLimit);
   const operatorOnly =
     snapshot?.local_operator ||
     (snapshot?.principal?.roles.includes("worker") &&
@@ -53,15 +61,26 @@ export function ComputeView() {
         node.offer.isolation === "docker_v1" &&
         node.offer.modes.includes("paid"),
     ) ?? [];
-  const selectedOperator = operator || operators[0]?.id || "";
+  const selectedOperator = operator
+    ? operators.some((n) => n.id === operator)
+      ? operator
+      : ""
+    : operators[0]?.id || "";
   const [selected, setSelected] = useState<SoapboxJob | null>(null);
   // Keep the key after uncertain network errors; editing the request creates a new intent.
   const [intent, setIntent] = useState(() => crypto.randomUUID());
 
+  const revision = useRef(0);
   const refresh = useCallback(async () => {
-    const next = await request<SoapboxStatus>("soapbox.status");
-    setSnapshot(next);
-    setError(null);
+    const current = ++revision.current;
+    try {
+      const next = await request<SoapboxStatus>("soapbox.status");
+      if (current !== revision.current) return;
+      setSnapshot(next);
+      setPollError("");
+    } catch (e) {
+      if (current === revision.current) setPollError(e instanceof Error ? e.message : String(e));
+    }
   }, [request]);
 
   useEffect(() => {
@@ -69,28 +88,22 @@ export function ComputeView() {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      try {
-        const next = await request<SoapboxStatus>("soapbox.status");
-        if (disposed) return;
-        setSnapshot(next);
-        setError(null);
-      } catch (e) {
-        if (!disposed) setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        if (!disposed) timer = setTimeout(() => void poll(), 5000);
-      }
+      await refresh();
+      if (!disposed) timer = setTimeout(() => void poll(), 5000);
     };
     void poll();
     return () => {
       disposed = true;
+      revision.current++;
       clearTimeout(timer);
     };
-  }, [connected, request]);
+  }, [connected, refresh]);
 
   useEffect(() => {
     if (
       !connected ||
       !selected ||
+      busy ||
       ![
         "queued",
         "running",
@@ -105,11 +118,14 @@ export function ComputeView() {
     const timer = setTimeout(() => {
       void request<SoapboxJob>("soapbox.job", { id: selected.id }).then(
         (job) => {
-          if (!disposed) setSelected(job);
+          if (!disposed) {
+            setSelected(job);
+            setJobError("");
+          }
         },
         (e) => {
           if (!disposed) {
-            setError(e instanceof Error ? e.message : String(e));
+            setJobError(e instanceof Error ? e.message : String(e));
             setSelected((current) => current && { ...current });
           }
         },
@@ -119,13 +135,14 @@ export function ComputeView() {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [connected, request, selected]);
+  }, [connected, request, selected, busy]);
 
   useEffect(() => {
     setIntent(crypto.randomUUID());
   }, [mode, scope, workload, model, gpu, texts, budget, operator]);
 
   const run = async (action: () => Promise<void>) => {
+    if (busy || !connected) return;
     setBusy(true);
     setError(null);
     try {
@@ -137,7 +154,7 @@ export function ComputeView() {
     }
   };
   const scopes = mode === "private" ? snapshot?.principal?.pools : snapshot?.principal?.projects;
-  const selectedScope = scope || scopes?.[0] || "";
+  const selectedScope = scope ? (scopes?.includes(scope) ? scope : "") : scopes?.[0] || "";
   const runtimes =
     snapshot?.nodes
       ?.filter(
@@ -162,6 +179,11 @@ export function ComputeView() {
     ? models.find((runtime) => `${runtime.model}@${runtime.model_digest}` === model)
     : models[0];
   const inputs = texts.split("\n").filter((text) => text.trim().length > 0);
+  const pauseWorker = (id: string, paused: boolean) =>
+    void run(async () => {
+      await request("soapbox.worker.pause", { id, paused });
+      await refresh();
+    });
   const submit = async () => {
     const policy: SoapboxMode =
       mode === "paid"
@@ -171,7 +193,7 @@ export function ComputeView() {
               max_cost_microusdc: budgetMicros ?? 0,
               operator: selectedOperator,
             }
-          : { kind: "paid", max_cost_credits: Number(budget) }
+          : { kind: "paid", max_cost_credits: Number(costLimit) }
         : mode === "private"
           ? { kind: "private", pool_id: selectedScope }
           : { kind: "collective", project_id: selectedScope };
@@ -198,382 +220,477 @@ export function ComputeView() {
     await refresh();
   };
 
+  function validateInputs() {
+    if (!inputs.length) return "Add at least one input.";
+    if (inputs.length > 128) return "Use no more than 128 inputs.";
+    if (mode !== "paid" && !selectedScope) return "Choose a pool or project you belong to.";
+    if (mode === "paid" && usdc) {
+      if (!selectedOperator) return "Choose an available isolated operator.";
+      if (!budgetMicros || budgetMicros > 100_000)
+        return "Set a maximum between 0.000001 and 0.10 test USDC.";
+    }
+    if (
+      mode === "paid" &&
+      !usdc &&
+      (!Number.isInteger(Number(costLimit)) ||
+        Number(costLimit) < inputs.length ||
+        Number(costLimit) > 1000000)
+    )
+      return "Set a whole-credit limit that covers all inputs.";
+    if (workload === "embeddings" && !chosenModel) return "Choose a ready model to run embeddings.";
+    return "";
+  }
+  const submissionBlocked = validateInputs();
+  const locked = busy || !connected || !!pollError;
+  const subtitle = snapshot?.enabled
+    ? snapshot.local_operator
+      ? "Local operator"
+      : operatorOnly
+        ? "GPU operator"
+        : "Buyer"
+    : "Run jobs or share this device’s resources.";
   return (
-    <div className="mx-auto h-full w-full max-w-6xl overflow-auto p-4 md:p-6 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="@container mx-auto h-full w-full max-w-6xl space-y-4 overflow-y-auto p-4 md:p-6 [overflow-wrap:anywhere]">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold">
-            <SoapboxLogo />
-            <span>Compute</span>
+          <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight">
+            Compute{" "}
+            <span className="hidden @sm:inline-flex">
+              <SoapboxLogo compact />
+            </span>
           </h1>
-          <p className="text-sm text-muted-foreground mt-3">
-            Run work on resources shared by participating operators.
+          <p className="mt-1.5 text-sm text-ink-secondary">
+            {subtitle}
+            {snapshot?.enabled && snapshot.principal?.id ? " · " + snapshot.principal.id : ""}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={!connected} onClick={() => setSetupOpen(true)}>
-            Set up buyer or operator
-          </button>
-          <button
-            className={button}
-            disabled={!connected || busy}
-            onClick={() => void run(refresh)}
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            aria-label="Refresh"
+            title="Refresh status"
+            size="icon"
+            disabled={busy || !connected || setupOpen}
+            onClick={() => {
+              setRefreshKey((k) => k + 1);
+              void run(refresh);
+            }}
           >
-            Refresh
-          </button>
+            <RefreshCw aria-hidden="true" />
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || !connected || setupOpen}
+            aria-expanded={setupOpen}
+            onClick={() => setSetupOpen(true)}
+          >
+            <Settings2 aria-hidden="true" />
+            {snapshot?.enabled ? "Setup" : "Set up buyer or operator"}
+          </Button>
         </div>
-      </div>
-      {!connected && <p role="status">Connect to the gateway to use Soapbox.</p>}
-      {error && (
+      </header>
+      {!connected && (
+        <p role="status" className="text-sm text-ink-secondary">
+          Connect to the gateway to use Compute.
+        </p>
+      )}
+      {pollError && (
+        <p role="alert" className="rounded-lg bg-danger/10 p-3 text-sm text-danger">
+          {snapshot ? "Showing last known status. " : ""}
+          {pollError}
+        </p>
+      )}
+      {error && !selected && (
         <p role="alert" className="rounded-lg bg-danger/10 p-3 text-sm text-danger">
           {error}
         </p>
       )}
-      {setupOpen && <ComputeSetup onClose={() => setSetupOpen(false)} />}
-      <MeshPanel />
-      {snapshot?.enabled === false && !setupOpen && (
-        <div className="rounded-xl border border-border p-5 space-y-2">
-          <h2 className="font-medium">Get started with Compute</h2>
-          <p className="text-sm text-muted-foreground">
-            Choose Buyer to submit work or GPU operator to contribute this device’s resources. Use
-            “Set up buyer or operator” above to import your enrollment and prepare this device.
-          </p>
-        </div>
+      {setupOpen && (
+        <ComputeSetup
+          onClose={() => {
+            setSetupOpen(false);
+            setRefreshKey((k) => k + 1);
+            if (connected) void run(refresh);
+          }}
+        />
       )}
-      {snapshot?.enabled && (
-        <>
-          <p className="text-sm text-muted-foreground">
-            Participant: {snapshot.principal?.id} · {operatorOnly ? "Operator" : "Buyer"}
-          </p>
-          {usdc && !operatorOnly && <ComputeWalletPanel />}
-          {operatorOnly && (
-            <section
-              className="rounded-xl border border-border p-4 space-y-2"
-              aria-label="Operator account"
-            >
-              <h2 className="font-medium">Operator · {snapshot.principal?.id}</h2>
-              {snapshot.local_operator ? (
-                <p className="text-sm">
-                  Local P2P pool · private and collective workloads. Grant peers access below; no
-                  wallet or payment is required.
-                </p>
-              ) : (
-                <>
-                  <p className="text-sm">Payout network: Base Sepolia</p>
-                  <p className="font-mono text-xs break-all">{snapshot.payment_account?.address}</p>
-                  <p className="text-sm">
-                    Confirmed earnings in recent jobs:{" "}
-                    {(
-                      (snapshot.jobs ?? [])
-                        .filter((j) => j.status === "succeeded" && j.payment)
-                        .reduce((sum, j) => sum + (j.payment?.amount_microusdc ?? 0), 0) / 1e6
-                    ).toFixed(6)}{" "}
-                    test USDC
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Only jobs assigned to this operator appear below. Payouts go directly to this
-                    address. No buyer wallet is needed.
-                  </p>
-                </>
-              )}
+      <div hidden={setupOpen}>
+        <MeshPanel refreshKey={refreshKey}>
+          {connected && !snapshot && !pollError && !error && (
+            <p role="status" className="py-4 text-sm text-ink-secondary">
+              Checking compute availability…
+            </p>
+          )}
+          {snapshot?.enabled === false && (
+            <section className="space-y-4 rounded-2xl border border-line p-5">
+              <h2 className="text-lg font-semibold">Get started with Compute</h2>
+              <p className="text-sm text-ink-secondary">
+                Set up a buyer profile to submit jobs or an operator profile to share this device.
+                You can also run a free batch from Batches if a peer has approved you.
+              </p>
+              <button className={button} disabled={locked} onClick={() => setSetupOpen(true)}>
+                Set up this device
+              </button>
             </section>
           )}
-          <div className="rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm">
-            {snapshot.local_operator
-              ? "P2P pilot · Private and collective jobs use your approved resource limits."
-              : usdc
-                ? "Pilot network · Paid jobs use Base Sepolia test USDC escrow. Review and fund each quote before execution."
-                : "Pilot network · Paid jobs use non-redeemable test credits."}{" "}
-            Storage is temporary. Only approved workloads run.
-          </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            {(snapshot.local_operator
-              ? [
-                  ["Participation", "Private and collective"],
-                  ["Access", "Approved peers"],
-                  ["Workers online", snapshot.nodes?.filter((n) => n.online).length ?? 0],
-                ]
-              : usdc
-                ? [
-                    ["Settlement", "Base Sepolia"],
-                    ["Funding", "Per-job escrow"],
-                    ["Workers online", snapshot.nodes?.filter((n) => n.online).length ?? 0],
-                  ]
-                : [
-                    ["Available credits", snapshot.account?.available_credits ?? 0],
-                    ["Reserved credits", snapshot.account?.reserved_credits ?? 0],
-                    ["Workers online", snapshot.nodes?.filter((n) => n.online).length ?? 0],
-                  ]
-            ).map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-border p-4">
-                <p className="text-sm text-muted-foreground">{label}</p>
-                <p className="text-2xl font-semibold mt-1">{value}</p>
-              </div>
-            ))}
-          </div>
-          <div className="grid gap-6 lg:grid-cols-2">
-            {!operatorOnly && (
-              <form
-                className="rounded-xl border border-border p-5 space-y-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(submit);
-                }}
+          {snapshot?.enabled && (
+            <>
+              <section
+                aria-label={operatorOnly ? "Operator account" : "Buyer account"}
+                className="space-y-3"
               >
-                <h2 className="font-medium">Submit a workload</h2>
-                <label className="block text-sm">
-                  Participation mode
-                  <select
-                    className={field}
-                    value={mode}
-                    onChange={(e) => {
-                      setMode(e.target.value as SoapboxMode["kind"]);
-                      setScope("");
+                {operatorOnly && (
+                  <WorkerPanel snapshot={snapshot} busy={locked} pause={pauseWorker} />
+                )}
+                {operatorOnly && !snapshot.local_operator && (
+                  <div className="space-y-1 rounded-xl border border-line p-4 text-sm">
+                    <h2 className="font-semibold">Operator payouts</h2>
+                    <p>
+                      Confirmed earnings in recent jobs:{" "}
+                      {(
+                        (snapshot.jobs ?? [])
+                          .filter((j) => j.status === "succeeded" && j.payment)
+                          .reduce((sum, j) => sum + (j.payment?.amount_microusdc ?? 0), 0) / 1e6
+                      ).toFixed(6)}{" "}
+                      test USDC
+                    </p>
+                    <p className="text-ink-secondary">
+                      Base Sepolia ·{" "}
+                      <code className="break-all text-xs">{snapshot.payment_account?.address}</code>
+                    </p>
+                    <p className="text-xs text-ink-secondary">
+                      Only assigned jobs appear here. Payments go directly to this address.
+                    </p>
+                  </div>
+                )}
+                <div className="flex items-start gap-2 rounded-xl bg-muted/50 px-4 py-3 text-sm text-ink-secondary">
+                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    {snapshot.local_operator
+                      ? "Choose who can run jobs in Peer access. Your resource limits apply. No wallet is needed."
+                      : usdc
+                        ? "Paid jobs use Base Sepolia test USDC escrow. Each quote needs separate funding."
+                        : "Paid jobs use non-redeemable test credits."}{" "}
+                    Storage is temporary. Only approved workloads run.
+                  </p>
+                </div>
+              </section>
+              <div
+                className={
+                  operatorOnly
+                    ? "space-y-4"
+                    : "grid min-w-0 items-start gap-4 @3xl:grid-cols-[1.1fr_1fr]"
+                }
+              >
+                {!operatorOnly && (
+                  <form
+                    className="min-w-0 space-y-4 rounded-xl border border-line bg-card p-4 @lg:p-5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!submissionBlocked && !locked) void run(submit);
                     }}
                   >
-                    <option value="private">Private pool</option>
-                    <option value="collective">Collective project</option>
-                    <option value="paid">Paid · {usdc ? "test USDC" : "test credits"}</option>
-                  </select>
-                </label>
-                {mode === "paid" ? (
-                  <label className="block text-sm">
-                    {usdc ? "Maximum test USDC" : "Maximum test credits"}
-                    <input
-                      className={field}
-                      type="number"
-                      min={usdc ? 0 : 1}
-                      step={usdc ? "any" : 1}
-                      max={usdc ? 0.1 : 1000000}
-                      value={budget}
-                      onChange={(e) => setBudget(e.target.value)}
-                    />
-                    <span className="text-xs text-muted-foreground">
-                      {usdc
-                        ? "Use up to 6 decimal places. Submit for an exact quote; funding is a separate step."
-                        : `Current quote: ${inputs.length} credits, charged only on acceptance.`}
-                    </span>
-                  </label>
-                ) : (
-                  <label className="block text-sm">
-                    {mode === "private" ? "Pool" : "Project"}
-                    <select
-                      className={field}
-                      value={selectedScope}
-                      onChange={(e) => setScope(e.target.value)}
-                    >
-                      {!scopes?.length && <option value="">No memberships configured</option>}
-                      {scopes?.map((id) => (
-                        <option key={id} value={id}>
-                          {id}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {mode === "paid" && usdc && (
-                  <label className="block text-sm">
-                    Operator
-                    <select
-                      className={field}
-                      value={selectedOperator}
-                      onChange={(event) => setOperator(event.target.value)}
-                    >
-                      {!operators.length && <option value="">No isolated operators ready</option>}
-                      {operators.map((node) => (
-                        <option key={node.id} value={node.id}>
-                          {node.id}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label className="block text-sm">
-                  Workload
-                  <select
-                    className={field}
-                    value={workload}
-                    onChange={(e) => setWorkload(e.target.value as "sha256" | "embeddings")}
-                  >
-                    <option value="sha256">CPU · SHA-256 batch</option>
-                    <option value="embeddings">GPU · batch embeddings</option>
-                  </select>
-                </label>
-                {workload === "embeddings" && (
-                  <>
+                    <h2 className="font-semibold">Submit a workload</h2>
                     <label className="block text-sm">
-                      Ready model
+                      Participation mode
                       <select
                         className={field}
-                        value={
-                          chosenModel ? `${chosenModel.model}@${chosenModel.model_digest}` : ""
-                        }
-                        onChange={(e) => setModel(e.target.value)}
-                        required
+                        value={mode}
+                        onChange={(e) => {
+                          setMode(e.target.value as SoapboxMode["kind"]);
+                          setScope("");
+                          setModel("");
+                        }}
                       >
-                        {!models.length && (
-                          <option value="">No GPU models ready for this mode</option>
-                        )}
-                        {models.map((runtime) => (
-                          <option
-                            key={`${runtime.model}@${runtime.model_digest}`}
-                            value={`${runtime.model}@${runtime.model_digest}`}
-                          >
-                            {runtime.model} · {runtime.model_digest.slice(0, 12)}
-                          </option>
-                        ))}
+                        <option value="private">Private pool</option>
+                        <option value="collective">Collective project</option>
+                        <option value="paid">Paid · {usdc ? "test USDC" : "test credits"}</option>
                       </select>
                     </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={gpu}
-                        onChange={(e) => setGpu(e.target.checked)}
-                      />
-                      Require full GPU residency
-                    </label>
-                    <p className="text-xs text-muted-foreground">
-                      Embedding results are checked for shape; model quality and GPU residency are
-                      not independently attested.
-                    </p>
-                  </>
-                )}
-                <label className="block text-sm">
-                  Inputs · one per line
-                  <textarea
-                    className={`${field} min-h-28`}
-                    value={texts}
-                    onChange={(e) => setTexts(e.target.value)}
-                    required
-                  />
-                </label>
-                <button
-                  className={button}
-                  disabled={
-                    busy ||
-                    !connected ||
-                    !inputs.length ||
-                    inputs.length > 128 ||
-                    (mode !== "paid" && !selectedScope) ||
-                    (workload === "embeddings" && !chosenModel) ||
-                    (mode === "paid" &&
-                      (usdc
-                        ? !selectedOperator || !budgetMicros || budgetMicros > 100_000
-                        : Number(budget) < inputs.length))
-                  }
-                >
-                  Submit job
-                </button>
-              </form>
-            )}
-            <WorkerPanel
-              snapshot={snapshot}
-              busy={busy}
-              pause={(id, paused) =>
-                void run(async () => {
-                  await request("soapbox.worker.pause", { id, paused });
-                  await refresh();
-                })
-              }
-            />
-          </div>
-          <div className="rounded-xl border border-border p-5 space-y-3">
-            <h2 className="font-medium">Recent jobs</h2>
-            {!snapshot.jobs?.length && (
-              <p className="text-sm text-muted-foreground">
-                {operatorOnly
-                  ? "Waiting for assigned work."
-                  : "Submit a job to see its progress and receipt here."}
-              </p>
-            )}
-            {snapshot.jobs?.map((job) => (
-              <div
-                key={job.id}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-border/30 py-2"
-              >
-                <button
-                  className="text-left text-sm"
-                  onClick={() =>
-                    void run(async () =>
-                      setSelected(await request<SoapboxJob>("soapbox.job", { id: job.id })),
-                    )
-                  }
-                >
-                  <span className="font-medium">
-                    {job.spec.workload.kind} · {job.spec.mode.kind}
-                  </span>
-                  <span className="block font-mono text-xs text-muted-foreground">{job.id}</span>
-                </button>
-                <div className="flex items-center gap-3 text-sm">
-                  <span>
-                    {job.status} · attempt {job.attempts}
-                  </span>
-                  {!operatorOnly &&
-                    ["queued", "running", "awaiting_payment"].includes(job.status) && (
-                      <button
-                        className="text-danger"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            await request("soapbox.cancel", { id: job.id });
-                            await refresh();
-                          })
-                        }
-                      >
-                        Cancel
-                      </button>
+                    {mode === "paid" ? (
+                      <label className="block text-sm">
+                        {usdc ? "Maximum test USDC" : "Maximum test credits"}
+                        <input
+                          className={field}
+                          type="number"
+                          min={usdc ? 0 : 1}
+                          step={usdc ? "any" : 1}
+                          max={usdc ? 0.1 : 1000000}
+                          value={costLimit}
+                          onChange={(e) => setBudget(e.target.value)}
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {usdc
+                            ? "Use up to 6 decimal places. Review the exact quote before funding."
+                            : `Current quote: ${inputs.length} credits, charged only on acceptance.`}
+                        </span>
+                      </label>
+                    ) : (
+                      <label className="block text-sm">
+                        {mode === "private" ? "Pool" : "Project"}
+                        <select
+                          className={field}
+                          value={selectedScope}
+                          onChange={(e) => {
+                            setScope(e.target.value);
+                            setModel("");
+                          }}
+                        >
+                          {scope && !selectedScope && !!scopes?.length && (
+                            <option value="">Choose a current membership</option>
+                          )}
+                          {!scopes?.length && <option value="">No memberships configured</option>}
+                          {scopes?.map((id) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     )}
+                    {mode === "paid" && usdc && (
+                      <label className="block text-sm">
+                        Operator
+                        <select
+                          className={field}
+                          value={selectedOperator}
+                          onChange={(event) => {
+                            setOperator(event.target.value);
+                            setModel("");
+                          }}
+                        >
+                          {!!operators.length && !selectedOperator && (
+                            <option value="">Choose an available operator</option>
+                          )}
+                          {!operators.length && (
+                            <option value="">No isolated operators ready</option>
+                          )}
+                          {operators.map((node) => (
+                            <option key={node.id} value={node.id}>
+                              {node.id}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className="block text-sm">
+                      Workload
+                      <select
+                        className={field}
+                        value={workload}
+                        onChange={(e) => setWorkload(e.target.value as "sha256" | "embeddings")}
+                      >
+                        <option value="sha256">CPU · SHA-256 batch</option>
+                        <option value="embeddings">GPU · batch embeddings</option>
+                      </select>
+                    </label>
+                    {workload === "embeddings" && (
+                      <>
+                        <label className="block text-sm">
+                          Ready model
+                          <select
+                            className={field}
+                            value={
+                              chosenModel ? `${chosenModel.model}@${chosenModel.model_digest}` : ""
+                            }
+                            onChange={(e) => setModel(e.target.value)}
+                            required
+                          >
+                            {!!models.length && !chosenModel && (
+                              <option value="">Choose an available model</option>
+                            )}
+                            {!models.length && (
+                              <option value="">No GPU models ready for this mode</option>
+                            )}
+                            {models.map((runtime) => (
+                              <option
+                                key={`${runtime.model}@${runtime.model_digest}`}
+                                value={`${runtime.model}@${runtime.model_digest}`}
+                              >
+                                {runtime.model} · {runtime.model_digest.slice(0, 12)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={gpu}
+                            onChange={(e) => setGpu(e.target.checked)}
+                          />
+                          Require full GPU residency
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          Embedding results are checked for shape. Model quality and GPU residency
+                          are not independently attested.
+                        </p>
+                      </>
+                    )}
+                    <label className="block text-sm">
+                      Inputs · one per line
+                      <textarea
+                        className={`${field} min-h-24`}
+                        placeholder="Enter one input per line"
+                        value={texts}
+                        onChange={(e) => setTexts(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary">
+                      <span>{inputs.length} / 128 inputs</span>
+                      {!texts && (
+                        <button
+                          type="button"
+                          className="rounded-md px-2 py-1.5 font-medium text-brand hover:bg-hover"
+                          onClick={() =>
+                            setTexts(
+                              "Hello from Bitterbot\nShared infrastructure, chosen by its owners",
+                            )
+                          }
+                        >
+                          Use sample inputs
+                        </button>
+                      )}
+                    </div>
+                    {submissionBlocked && inputs.length > 0 && (
+                      <p className="text-sm text-ink-secondary" role="status">
+                        {submissionBlocked}
+                      </p>
+                    )}
+                    <button className={button} disabled={locked || !!submissionBlocked}>
+                      Submit job
+                    </button>
+                  </form>
+                )}
+                <div className="min-w-0 space-y-4">
+                  {!operatorOnly && !usdc && (
+                    <dl
+                      aria-label="Test credits"
+                      className="grid grid-cols-2 divide-x divide-line rounded-xl border border-line py-4"
+                    >
+                      {[
+                        ["Available credits", snapshot.account?.available_credits],
+                        ["Reserved credits", snapshot.account?.reserved_credits],
+                      ].map(([label, value]) => (
+                        <div key={label} className="px-4">
+                          <dt className="text-sm text-ink-secondary">{label}</dt>
+                          <dd className="mt-1 text-2xl font-semibold tabular-nums">
+                            {value ?? "—"}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {usdc && !operatorOnly && <ComputeWalletPanel />}
+                  {!operatorOnly && (
+                    <WorkerPanel snapshot={snapshot} busy={locked} pause={pauseWorker} />
+                  )}
+                  <section className="min-w-0 rounded-xl border border-line bg-card">
+                    <h2 className="px-4 pt-4 font-semibold">Recent jobs</h2>
+                    {!snapshot.jobs?.length && (
+                      <p className="px-4 pb-4 pt-2 text-sm text-ink-secondary">
+                        {operatorOnly
+                          ? "Waiting for assigned work."
+                          : "Submit a job to track its progress and receipt here."}
+                      </p>
+                    )}
+                    <ul className="mt-2 divide-y divide-line">
+                      {snapshot.jobs?.map((job) => (
+                        <li
+                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                          key={job.id}
+                        >
+                          <button
+                            type="button"
+                            disabled={locked}
+                            className="min-w-0 flex-1 basis-36 rounded-lg text-left text-sm hover:text-brand"
+                            aria-haspopup="dialog"
+                            onClick={() =>
+                              void run(async () =>
+                                setSelected(
+                                  await request<SoapboxJob>("soapbox.job", { id: job.id }),
+                                ),
+                              )
+                            }
+                          >
+                            <span className="block font-medium">
+                              {job.spec.workload.kind === "sha256" ? "SHA-256" : "Embeddings"} ·{" "}
+                              {job.spec.mode.kind === "private"
+                                ? "Private pool"
+                                : job.spec.mode.kind === "collective"
+                                  ? "Collective project"
+                                  : "Paid"}
+                            </span>
+                            <span
+                              title={job.id}
+                              className="block truncate font-mono text-xs text-ink-secondary"
+                            >
+                              {job.id}
+                            </span>
+                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <JobStatus status={job.status} />
+                            {!operatorOnly &&
+                              ["queued", "running", "awaiting_payment"].includes(job.status) && (
+                                <button
+                                  className="rounded-md px-1.5 py-2 text-xs text-danger hover:bg-danger/10"
+                                  disabled={locked}
+                                  onClick={() =>
+                                    void run(async () => {
+                                      await request("soapbox.cancel", { id: job.id });
+                                      if (selected?.id === job.id) setSelected(null);
+                                      await refresh();
+                                    })
+                                  }
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                  {selected && (
+                    <JobDetails
+                      job={selected}
+                      connected={connected}
+                      busy={busy}
+                      error={error || jobError}
+                      canFund={!operatorOnly}
+                      close={() => {
+                        setSelected(null);
+                        setError(null);
+                        setJobError("");
+                      }}
+                      replaceQuote={() =>
+                        void run(async () => {
+                          setSelected(
+                            await request<SoapboxJob>("soapbox.requote", { id: selected.id }),
+                          );
+                          await refresh();
+                        })
+                      }
+                      fund={() =>
+                        void run(async () => {
+                          const response = await request<{ job: SoapboxJob }>(
+                            "soapbox.payment.fund",
+                            { id: selected.id, approval: selected.payment },
+                            { timeoutMs: 180000 },
+                          );
+                          setSelected(response.job);
+                          await refresh();
+                        })
+                      }
+                    />
+                  )}
                 </div>
               </div>
-            ))}
-            {selected && (
-              <PaymentPanel
-                job={selected}
-                busy={busy}
-                canFund={!operatorOnly}
-                replaceQuote={() =>
-                  void run(async () => {
-                    setSelected(await request<SoapboxJob>("soapbox.requote", { id: selected.id }));
-                    await refresh();
-                  })
-                }
-                fund={() =>
-                  void run(async () => {
-                    const response = await request<{ job: SoapboxJob }>(
-                      "soapbox.payment.fund",
-                      { id: selected.id, approval: selected.payment },
-                      { timeoutMs: 180000 },
-                    );
-                    setSelected(response.job);
-                    await refresh();
-                  })
-                }
-              />
-            )}
-            {selected && (
-              <details open>
-                <summary className="cursor-pointer text-sm">
-                  Selected job result and receipt
-                </summary>
-                <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-muted/40 p-3 text-xs whitespace-pre-wrap">
-                  {JSON.stringify(
-                    {
-                      id: selected.id,
-                      status: selected.status,
-                      result: selected.result,
-                      receipt: selected.receipt,
-                      error: selected.error,
-                    },
-                    null,
-                    2,
-                  )}
-                </pre>
-              </details>
-            )}
-          </div>
-          {!operatorOnly && <ArtifactPanel />}
-        </>
-      )}
+              {!operatorOnly && <ArtifactPanel />}
+            </>
+          )}
+        </MeshPanel>
+      </div>
     </div>
   );
 }

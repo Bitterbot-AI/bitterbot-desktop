@@ -31,10 +31,7 @@ export function CensusBreakdown({
       <div className="rounded-xl border border-line bg-card p-4 text-sm text-muted-foreground">
         <h3 className="text-sm font-medium text-foreground mb-1">Network Census</h3>
         <p className="text-xs text-muted-foreground/80">
-          No bootnode census received yet. Subscribe a bootnode running with
-          <code className="mx-1 px-1 rounded bg-muted/50 text-2xs">--bootnode-mode</code>
-          and snapshots will arrive over{" "}
-          <span className="font-mono text-2xs">bitterbot/census/v1</span>.
+          Waiting for the first network snapshot from a bootstrap node.
         </p>
       </div>
     );

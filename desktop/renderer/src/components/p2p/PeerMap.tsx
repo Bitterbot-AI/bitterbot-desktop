@@ -1,91 +1,50 @@
-import { useMemo } from "react";
+import { Network } from "lucide-react";
 
-type PeerMapProps = {
-  connectedPeers: number;
-};
-
-export function PeerMap({ connectedPeers }: PeerMapProps) {
-  // Generate peer positions in a radial layout around the center node
-  const peers = useMemo(() => {
-    const items: Array<{ x: number; y: number; id: number }> = [];
-    const count = Math.min(connectedPeers, 24); // Cap visual at 24
-    const cx = 150;
-    const cy = 100;
-    const radius = 70;
-    for (let i = 0; i < count; i++) {
-      const angle = (2 * Math.PI * i) / count - Math.PI / 2;
-      items.push({
-        x: cx + radius * Math.cos(angle),
-        y: cy + radius * Math.sin(angle),
-        id: i,
-      });
-    }
-    return items;
-  }, [connectedPeers]);
-
+// One spoke per live connection, up to the number that fits at mobile size.
+// Only direct connections are known. Never infer links between remote peers.
+export function PeerMap({ connectedPeers }: { connectedPeers: number }) {
+  const count = Math.min(connectedPeers, 16);
   return (
-    <div className="rounded-lg border bg-card p-4">
-      <h3 className="text-sm font-medium text-muted-foreground mb-2">Peer Network</h3>
-      <svg viewBox="0 0 300 200" className="w-full h-auto">
-        {/* Connection lines */}
-        {peers.map((peer) => (
-          <line
-            key={`line-${peer.id}`}
-            x1={150}
-            y1={100}
-            x2={peer.x}
-            y2={peer.y}
-            stroke="currentColor"
-            className="text-muted/30"
-            strokeWidth="1"
-          />
-        ))}
-
-        {/* Peer nodes */}
-        {peers.map((peer) => (
-          <g key={`peer-${peer.id}`}>
-            <circle cx={peer.x} cy={peer.y} r="6" fill="currentColor" className="text-primary/60" />
-            <circle
-              cx={peer.x}
-              cy={peer.y}
-              r="6"
-              fill="none"
-              stroke="currentColor"
-              className="text-primary/30"
-              strokeWidth="1"
-              style={{ animationDelay: `${peer.id * 200}ms`, animationDuration: "3s" }}
-            />
-          </g>
-        ))}
-
-        {/* Center node (self) */}
-        <circle cx={150} cy={100} r="10" fill="currentColor" className="text-primary" />
-        <circle
-          cx={150}
-          cy={100}
-          r="10"
-          fill="none"
-          stroke="currentColor"
-          className="text-primary/40"
-          strokeWidth="2"
-          style={{ animationDuration: "2s" }}
-        />
-        <text x={150} y={130} textAnchor="middle" className="fill-muted-foreground text-badge">
-          You
-        </text>
-
-        {connectedPeers === 0 && (
-          <text x={150} y={105} textAnchor="middle" className="fill-muted-foreground text-2xs">
-            No peers connected
-          </text>
-        )}
-
-        {connectedPeers > 24 && (
-          <text x={150} y={190} textAnchor="middle" className="fill-muted-foreground text-badge">
-            +{connectedPeers - 24} more peers
-          </text>
-        )}
+    <div
+      className="relative grid size-32 shrink-0 place-items-center text-brand"
+      aria-hidden="true"
+    >
+      <svg
+        viewBox="-64 -64 128 128"
+        className="absolute inset-0 size-full"
+        fill="none"
+        stroke="currentColor"
+      >
+        <circle r="58" strokeOpacity="0.2" strokeDasharray="1 4" />
+        <circle r="44" strokeOpacity="0.15" />
+        {Array.from({ length: count }, (_, index) => {
+          const angle = (index / count) * 2 * Math.PI - Math.PI / 4;
+          const x = Math.cos(angle) * 44;
+          const y = Math.sin(angle) * 44;
+          return (
+            <g key={index}>
+              <line x2={x} y2={y} strokeWidth="1.5" strokeOpacity="0.5" />
+              <circle cx={x} cy={y} r="7" fill="currentColor" fillOpacity="0.12" stroke="none" />
+              <circle
+                cx={x}
+                cy={y}
+                r="4"
+                fill="currentColor"
+                className="stroke-card"
+                strokeWidth="1.5"
+              />
+            </g>
+          );
+        })}
       </svg>
+      <span className="relative grid size-9 place-items-center rounded-full bg-brand text-brand-foreground ring-4 ring-brand/15">
+        <Network size={18} />
+      </span>
+      {connectedPeers > count && (
+        <span className="absolute bottom-0 rounded-full bg-card px-2 text-xs">
+          +{connectedPeers - count}
+        </span>
+      )}
     </div>
   );
 }

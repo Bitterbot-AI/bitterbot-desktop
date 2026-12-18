@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SoapboxSetupStatus } from "../../../../../src/infra/soapbox-setup-types";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { ComputeProfiles } from "./ComputeProfiles";
-import { SoapboxLogo } from "./SoapboxLogo";
 
 const button = "rounded-lg bg-brand px-4 py-2 text-sm text-brand-foreground disabled:opacity-40";
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
@@ -116,7 +115,6 @@ export function ComputeSetup({ onClose }: { onClose: () => void }) {
     <section aria-label="Compute setup" className="rounded-xl border border-border p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <SoapboxLogo compact />
           <h2 className="font-semibold">Set up this device</h2>
         </div>
         <button className="text-sm underline" disabled={busy} onClick={onClose}>
@@ -124,8 +122,8 @@ export function ComputeSetup({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <p className="text-sm text-muted-foreground">
-        Base Sepolia test network. Compute uses a separate wallet and spending history. Your main
-        wallet stays on its current network.
+        Paid jobs use a separate test wallet on Base Sepolia. Your main wallet stays on its current
+        network.
       </p>
       {(error || connectionError) && (
         <p role="alert" className="text-sm text-danger">
@@ -218,8 +216,8 @@ export function ComputeSetup({ onClose }: { onClose: () => void }) {
                 </p>
                 <p className="text-sm">
                   Your pools are <strong>private</strong> and <strong>community</strong>. After
-                  setup, grant selected Bitterbot peers access in P2P Compute. No enrollment file or
-                  wallet is needed for these private and collective jobs.
+                  setup, open Peer access to grant selected Bitterbot peers access. No enrollment
+                  file or wallet is needed for these private and collective jobs.
                 </p>
                 <p className="text-sm text-muted-foreground">
                   The first setup downloads the runtime model and may take several minutes. You can
