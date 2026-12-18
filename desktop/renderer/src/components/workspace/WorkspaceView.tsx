@@ -17,6 +17,7 @@ import { DocumentCard } from "../chat/DocumentCard";
 import { LoadError } from "../ui/load-error";
 import { ContentSearchPanel } from "./ContentSearchPanel";
 import { FileBreadcrumb } from "./FileBreadcrumb";
+import { FileChanges } from "./FileChanges";
 import { FileEditor } from "./FileEditor";
 import { FileTabBar } from "./FileTabBar";
 import { QuickOpenDialog } from "./QuickOpenDialog";
@@ -163,6 +164,15 @@ function FileContent() {
         </span>
 
         <div className="ml-auto flex items-center gap-1">
+          {tab.dirty && (
+            <button
+              disabled={!!tab.pendingSave || !tab.revision}
+              className="px-2 py-1 rounded bg-button text-on-button text-sm disabled:opacity-60"
+              onClick={handleSave}
+            >
+              Save
+            </button>
+          )}
           <button
             onClick={handleToggleEdit}
             className={cn(
@@ -185,6 +195,7 @@ function FileContent() {
         </div>
       </div>
 
+      <FileChanges key={tab.path} tab={tab} />
       {!tab.editing && /\.csv$/i.test(tab.path) && (
         <div className="px-3 py-2">
           <DocumentCard

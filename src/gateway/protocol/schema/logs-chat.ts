@@ -47,6 +47,7 @@ export const ChatSendParamsSchema = Type.Object(
     // from a client with an active project.
     projectId: Type.Optional(NonEmptyString),
     draftOnly: Type.Optional(Type.Literal(true)),
+    proposalOnly: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false },
 );

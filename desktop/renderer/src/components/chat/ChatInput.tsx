@@ -49,6 +49,10 @@ export function ChatInput() {
   const scriptDraft = scriptDraftRequested(text);
   const preferDraft = useDraftStore((s) => s.draftOnly[sessionKey] === true);
   const draftOnly = preferDraft || scriptDraft;
+  const review = useDraftStore((s) => s.reviewOnly[sessionKey] === true);
+  const canReview = useGatewayStore(
+    (s) => s.hello?.features?.methods?.includes("chat.review") === true,
+  );
   const readyCount = attachments.filter((a) => a.status === "ready").length;
   const preparing = attachments.some((a) => a.status === "preparing");
   // Known only once the catalog has loaded; until then, say nothing.
@@ -66,6 +70,7 @@ export function ChatInput() {
   const canSend =
     hasContent &&
     (!draftOnly || supported) &&
+    (!review || canReview) &&
     isConnected &&
     !sending &&
     !preparing &&
@@ -112,13 +117,16 @@ export function ChatInput() {
 
   const handleAbort = useCallback(async () => {
     if (!activeRun) return;
+    const runId = activeRun.runId;
+    const update = useChatStore.getState().updateTask;
+    update(runId, { status: "Stop requested" });
     try {
-      await request("chat.abort", {
-        sessionKey,
-        runId: activeRun.runId,
-      });
-    } catch (err) {
-      console.error("[chat] abort failed:", err);
+      const result = await request<{ aborted?: boolean }>("chat.abort", { sessionKey, runId });
+      if (!result?.aborted && useChatStore.getState().activeRun?.runId === runId)
+        update(runId, { status: "Stop unconfirmed" });
+    } catch {
+      if (useChatStore.getState().activeRun?.runId === runId)
+        update(runId, { status: "Stop unconfirmed" });
     }
   }, [activeRun, sessionKey, request]);
 
@@ -210,9 +218,22 @@ export function ChatInput() {
                 ? " · Script request. Tools stay off for follow-ups until you clear this setting."
                 : draftOnly
                   ? " · Reply in chat. No tools, commands or delegation. Model usage still applies."
-                  : " · Off. Existing permissions apply."}
+                  : " · Off. Standing permissions may allow changes without asking."}
           </span>
         </label>
+        {draftOnly && (
+          <label className="flex items-start gap-2 px-4 pt-1 text-xs text-ink-secondary">
+            <input
+              type="checkbox"
+              disabled={(!canReview && !review) || sending || isStreaming}
+              checked={review}
+              onChange={(e) => useDraftStore.getState().setReviewOnly(sessionKey, e.target.checked)}
+            />
+            {canReview
+              ? "Review file changes · Propose replacement text. You choose the file and save."
+              : "File proposals require gateway support."}
+          </label>
+        )}
         <div className="flex items-center gap-1 px-2 pb-2 pt-2">
           <AttachMenu onFiles={handleFiles} />
           <p className="min-w-0 flex-1 truncate px-1 text-sm text-ink-secondary" aria-live="polite">

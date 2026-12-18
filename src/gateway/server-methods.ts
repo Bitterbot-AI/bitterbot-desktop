@@ -225,6 +225,7 @@ const WRITE_METHODS = new Set([
   "node.invoke",
   "chat.send",
   "chat.draft",
+  "chat.review",
   "chat.abort",
   "browser.request",
   // The live view shows whatever the agent's browser shows, logged-in pages
@@ -238,6 +239,7 @@ const WRITE_METHODS = new Set([
   "browser.replay.frame",
   "browser.replay.delete",
   "workspace.write",
+  "workspace.save",
   "dream.trigger",
   "dream.utility.rate",
   "marketplace.listForSale",

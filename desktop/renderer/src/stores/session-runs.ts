@@ -34,7 +34,10 @@ function complete(key: string, id: string, status: Run["status"]) {
   if (open && status === "Finished") forgetRun(key, id);
   else useSessionRuns.setState((s) => ({ byChat: { ...s.byChat, [key]: { id, status } } }));
   // The visible chat owns its own final message. Hidden chats reload from history.
-  if (!open && chat.activeRun?.runId === id) chat.finalizeRun(id);
+  if (!open && chat.activeRun?.runId === id) {
+    chat.finalizeRun(id);
+    chat.updateTask(id, { status: status === "Finished" ? "Check history" : status });
+  }
 }
 export function observeRun(payload: unknown) {
   const event = parseChatEvent(payload);
@@ -82,6 +85,7 @@ export async function reconcileRuns() {
       const chat = useChatStore.getState();
       if (chat.activeRun?.runId === run.id) {
         chat.finalizeRun(run.id);
+        chat.updateTask(run.id, { status: status === "error" ? "Failed" : "Check history" });
         chat.refreshHistory();
       }
     } catch {

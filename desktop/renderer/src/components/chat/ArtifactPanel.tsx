@@ -1,9 +1,10 @@
 import { Code, Copy, Download, ExternalLink, X } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { artifactUrl as getUrl, readArtifact, useArtifactStore } from "../../stores/artifact-store";
 import { useChatStore } from "../../stores/chat-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { CompareText } from "../workspace/FileChanges";
 import { ArtifactRenderer } from "./ArtifactRenderer";
 
 interface ArtifactPanelProps {
@@ -21,6 +22,9 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
   const pinned = useArtifactStore((s) => s.pinned);
   const latest = activeArtifactId ? artifacts.get(activeArtifactId) : undefined;
   const artifact = pinned ?? latest;
+  const prior = useArtifactStore((s) =>
+    activeArtifactId ? s.previous?.get(activeArtifactId) : undefined,
+  );
   const lastMessage = useChatStore((s) => s.messages.at(-1));
   const unconfirmed =
     artifact &&
@@ -129,6 +133,14 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
           No new save for this artifact was confirmed in the last reply.
         </p>
       )}
+      {prior?.revision && artifact.revision && prior.version < artifact.version && (
+        <CompareArtifact
+          key={artifactUrl}
+          from={getUrl(canvasBaseUrl, prior)}
+          to={artifactUrl!}
+          label={"Compare v" + prior.version + " and v" + artifact.version}
+        />
+      )}
       {/* Artifact iframe */}
       <div className="flex-1 overflow-hidden">
         {artifactUrl && (
@@ -172,5 +184,50 @@ function ActionButton({
       <Icon className="w-3 h-3" />
       <span>{label}</span>
     </button>
+  );
+}
+
+function CompareArtifact({ from, to, label }: { from: string; to: string; label: string }) {
+  const [load, setLoad] = useState(false);
+  const [pair, setPair] = useState<string[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!load) return;
+    const controller = new AbortController();
+    void Promise.all(
+      [from, to].map(async (url) => {
+        const response = await fetch(url, { redirect: "error", signal: controller.signal });
+        if (!response.ok) throw Error("Preview unavailable");
+        return response.text();
+      }),
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setPair(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setFailed(true);
+          setLoad(false);
+        }
+      });
+    return () => controller.abort();
+  }, [from, to, load]);
+  return (
+    <div className="px-3 text-sm max-h-[45%] overflow-auto">
+      {pair ? (
+        <CompareText before={pair[0]} after={pair[1]} label="View saved HTML differences" />
+      ) : (
+        <button
+          className="underline py-2"
+          disabled={load}
+          onClick={() => {
+            setFailed(false);
+            setLoad(true);
+          }}
+        >
+          {load ? "Loading saved versions…" : failed ? "Couldn’t load both versions. Retry" : label}
+        </button>
+      )}
+    </div>
   );
 }

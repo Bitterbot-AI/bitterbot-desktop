@@ -51,6 +51,24 @@ const read = new Set([
 function client(scopes: string[], role = "operator") {
   return { connect: { role, scopes } } as GatewayRequestOptions["client"];
 }
+it("reserves history and conversation-wide cancellation for admins and only allows writers to request proposals and conditional saves", () => {
+  for (const method of [
+    "chat.receipts",
+    "chat.receipt.mark",
+    "workspace.restore",
+    "workspace.forget",
+    "workspace.history",
+    "workspace.retain",
+    "chat.stopTree",
+  ]) {
+    expect(authorizeGatewayMethod(method, client(["operator.write"]))).not.toBeNull();
+    expect(authorizeGatewayMethod(method, client(["operator.admin"]))).toBeNull();
+  }
+  for (const method of ["workspace.save", "chat.review", "chat.draft"]) {
+    expect(authorizeGatewayMethod(method, client(["operator.read"]))).not.toBeNull();
+    expect(authorizeGatewayMethod(method, client(["operator.write"]))).toBeNull();
+  }
+});
 describe("Soapbox RPC scopes", () => {
   it("requires admin for worker control and write for submission", () => {
     for (const method of Object.keys(soapboxHandlers)) {

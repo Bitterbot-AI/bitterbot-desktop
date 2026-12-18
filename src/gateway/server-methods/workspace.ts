@@ -4,6 +4,7 @@ import { resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { makeYieldEvery } from "../../memory/event-loop.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
+import { conflict, fileHistory, revisionOf, saveLocalFile } from "./file-revisions.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /** Resolve workspace root and validate that a requested path stays inside it. */
@@ -180,6 +181,7 @@ const workspaceRead: GatewayRequestHandler = async ({ params, respond }) => {
     respond(true, {
       path: filePath,
       content,
+      revision: revisionOf(content),
       size: stat.size,
       modifiedAt: stat.mtimeMs,
     });
@@ -211,9 +213,8 @@ const workspaceWrite: GatewayRequestHandler = async ({ params, respond }) => {
   }
 
   try {
-    await fs.mkdir(path.dirname(absPath), { recursive: true });
-    await fs.writeFile(absPath, content, "utf-8");
-    respond(true, { path: filePath, written: true });
+    const receipt = await saveLocalFile({ root, target: absPath, content });
+    respond(true, { path: filePath, written: true, receipt });
   } catch (err) {
     respond(false, undefined, { code: "WRITE_ERROR", message: String(err) });
   }
@@ -344,7 +345,62 @@ const workspaceStat: GatewayRequestHandler = async ({ params, respond }) => {
   }
 };
 
+function versioned(
+  action: "save" | "retain" | "history" | "forget" | "restore",
+): GatewayRequestHandler {
+  return async ({ params, respond }) => {
+    const root = getWorkspaceRoot(params);
+    const target =
+      typeof params.path === "string" && params.path && resolveAndGuard(root, params.path);
+    if (!target || target === root)
+      return respond(false, undefined, {
+        code: "INVALID_REQUEST",
+        message: "Choose a workspace file.",
+      });
+    try {
+      if (action === "history" || action === "forget") {
+        if (action === "forget" && typeof params.id !== "string") throw Error("Version required.");
+        const version = await fileHistory(
+          root,
+          target,
+          action === "forget" ? String(params.id) : undefined,
+        );
+        respond(true, { version });
+        return;
+      }
+      if (typeof params.expectedRevision !== "string" || !params.expectedRevision)
+        throw Error("A base revision is required.");
+      if (action === "restore" ? typeof params.id !== "string" : typeof params.content !== "string")
+        throw Error("Missing version or file content.");
+      const receipt = await saveLocalFile({
+        root,
+        target,
+        expected: params.expectedRevision,
+        ...(action === "restore"
+          ? { restoreId: String(params.id) }
+          : { content: String(params.content) }),
+        keep: action !== "save",
+      });
+      respond(true, { path: params.path, written: receipt.action !== "unchanged", receipt });
+    } catch (err) {
+      const message =
+        err instanceof Error && !("code" in err)
+          ? err.message
+          : "File unavailable. Check access and retry.";
+      respond(false, undefined, {
+        code: message === conflict ? "CONFLICT" : "WRITE_ERROR",
+        message,
+      });
+    }
+  };
+}
+
 export const workspaceHandlers: GatewayRequestHandlers = {
+  "workspace.save": versioned("save"),
+  "workspace.retain": versioned("retain"),
+  "workspace.history": versioned("history"),
+  "workspace.restore": versioned("restore"),
+  "workspace.forget": versioned("forget"),
   "workspace.tree": workspaceTree,
   "workspace.read": workspaceRead,
   "workspace.write": workspaceWrite,

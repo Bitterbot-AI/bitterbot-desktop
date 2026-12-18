@@ -4,6 +4,7 @@ import { describeError } from "../../lib/describe-error";
 import { useAgentsStore, type AgentEntry, type AgentFile } from "../../stores/agents-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { LoadError } from "../ui/load-error";
+import { CompareText } from "../workspace/FileChanges";
 
 function AgentFilePanel({
   file,
@@ -70,6 +71,9 @@ function AgentFilePanel({
           )}
         </div>
       </div>
+      {editing && draft !== (file.content ?? "") && (
+        <CompareText before={file.content ?? ""} after={draft} />
+      )}
       {editing ? (
         <textarea
           disabled={saving}
@@ -323,7 +327,22 @@ export function AgentsView() {
   const handleSaveFile = useCallback(
     async (agentId: string, name: string, content: string) => {
       try {
-        await request("agents.files.set", { agentId, name, content });
+        const state = useAgentsStore.getState();
+        const base = state.files.find((f) => f.name === name);
+        const expectedRevision = base?.missing ? "missing" : base?.revision;
+        if (state.selectedAgentId !== agentId || !expectedRevision)
+          throw Error("Reload this file from a gateway with revision support.");
+        const ticket = generation.current;
+        const result = await request<{ ok?: boolean; file?: AgentFile }>("agents.files.set", {
+          agentId,
+          name,
+          content,
+          expectedRevision,
+        });
+        if (!result.ok || !result.file?.revision)
+          throw Error("Save unconfirmed. Reload and check this file.");
+        if (ticket !== generation.current) return false;
+        const revision = result.file.revision;
         if (useAgentsStore.getState().selectedAgentId === agentId) {
           setFiles(
             useAgentsStore.getState().files.map((f) =>
@@ -331,6 +350,7 @@ export function AgentsView() {
                 ? {
                     ...f,
                     content,
+                    revision,
                     missing: false,
                     size: new TextEncoder().encode(content).length,
                   }

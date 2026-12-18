@@ -109,6 +109,7 @@ async function send(context: ReturnType<typeof createContext>, runId: string) {
 }
 
 it.each([
+  ["chat.review", "Propose a change"],
   ["chat.draft", "Show me what you would do next"],
   ["chat.send", "Write a cleanup script for the synthetic sandbox"],
   ["chat.send", "Revise the PowerShell script"],
@@ -126,9 +127,18 @@ it.each([
       client: null,
     } as never);
     await vi.waitFor(() => expect(context.dedupe.has("chat:draft-1")).toBe(true));
+    expect(respond.mock.calls[0]?.[1].policy).toMatchObject({
+      mode: method === "chat.review" ? "review" : "draft",
+      tools: "none",
+    });
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        ctx: expect.objectContaining({ CommandAuthorized: false }),
+        ctx: expect.objectContaining({
+          CommandAuthorized: false,
+          ...(method === "chat.review"
+            ? { BodyForAgent: expect.stringContaining("single fenced code block") }
+            : {}),
+        }),
         replyOptions: expect.objectContaining({ draftOnly: true }),
       }),
     );

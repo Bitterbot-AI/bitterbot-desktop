@@ -16,6 +16,7 @@ export interface Attempt {
   attachments: ComposerAttachment[];
   model: string;
   draftOnly?: boolean;
+  reviewOnly?: boolean;
   project: string | null;
   status: "sending" | "failed" | "unknown" | "checking";
   error?: string;
@@ -57,6 +58,7 @@ export function submitDraft(session: string) {
     text,
     attachments,
     model: currentModel(session),
+    reviewOnly: drafts.reviewOnly[session] === true,
     draftOnly: drafts.draftOnly[session] === true || scriptDraftRequested(text),
     project: useProjectsStore.getState().activeProjectId,
     status: "sending",
@@ -75,6 +77,7 @@ export async function deliver(attempt: Attempt) {
       attempt.attachments,
       attempt.id,
       attempt.draftOnly,
+      attempt.reviewOnly,
     );
     if (!id) throw new Error("Connect to the gateway before sending.");
     discardAttempt(attempt.id);
@@ -148,6 +151,7 @@ export function editAttempt(attempt: Attempt) {
   const key = attempt.session;
   if (useDraftStore.getState().drafts[key] || useAttachmentStore.getState().items[key]?.length)
     return;
+  if (attempt.reviewOnly) useDraftStore.getState().setReviewOnly(key, true);
   if (attempt.draftOnly) useDraftStore.getState().setDraftOnly(key, true);
   useDraftStore.getState().setDraft(key, attempt.text);
   useAttachmentStore.getState().restore(key, attempt.attachments);

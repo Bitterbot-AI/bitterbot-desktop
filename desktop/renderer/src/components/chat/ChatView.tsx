@@ -26,6 +26,7 @@ import { ConnectionBanner } from "./ConnectionBanner";
 import { FindInChat } from "./FindInChat";
 import { MessageList } from "./MessageList";
 import { ReviewRequests } from "./ReviewRequests";
+import { TaskSummary } from "./TaskSummary";
 
 const ARTIFACT_TOOL_NAMES = new Set(["create_artifact", "create-artifact"]);
 export function ChatView() {
@@ -153,12 +154,14 @@ export function ChatView() {
           finalizeRun(evt.runId, {
             id: nextMsgId(),
             role: "assistant",
+            stopReason: "error",
             content: evt.errorMessage ?? "An error occurred.",
             timestamp: Date.now(),
           });
           break;
         }
         case "aborted": {
+          useChatStore.getState().updateTask(evt.runId, { status: "Stopped" });
           abortRun(evt.runId);
           break;
         }
@@ -185,6 +188,7 @@ export function ChatView() {
       switch (phase) {
         case "start": {
           addToolCall({
+            runId: evt.runId,
             id: toolCallId,
             name,
             args: data.args ?? {},
@@ -271,6 +275,7 @@ export function ChatView() {
   const hasMessages = useChatStore((s) => s.messages.length > 0);
   const operations = useChatStore((s) => s.toolCalls);
   const last = operations.at(-1);
+  const task = useChatStore((s) => s.task);
 
   // The composer keeps its place in this list whether the chat is empty or
   // not, so the first send moves it to the bottom without losing focus.
@@ -315,7 +320,8 @@ export function ChatView() {
           <MessageList key={"list:" + sessionKey + ":" + (passage?.through ?? "latest")} />
         )}
         <ConnectionBanner />
-        {last && (
+        {task && !passage && <TaskSummary key={task.runId} task={task} />}
+        {!task && last && (
           <div className="mx-auto w-full max-w-[840px] px-5 pb-2">
             <button
               type="button"

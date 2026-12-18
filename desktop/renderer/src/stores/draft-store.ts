@@ -10,6 +10,8 @@ interface DraftState {
   anchors: Record<string, ReadingAnchor>;
   selection: Record<string, [number, number]>;
   rememberSelection: (key: string, start: number, end: number) => void;
+  reviewOnly: Record<string, boolean>;
+  setReviewOnly: (key: string, value: boolean) => void;
   draftOnly: Record<string, boolean>;
   setDraftOnly: (key: string, value: boolean) => void;
   drafts: Record<string, string>;
@@ -35,8 +37,18 @@ export const useDraftStore = create<DraftState>((set) => ({
   selection: {},
   rememberSelection: (key, start, end) =>
     set((s) => ({ selection: bounded<[number, number]>({ ...s.selection, [key]: [start, end] }) })),
+  reviewOnly: {},
+  setReviewOnly: (key, value) =>
+    set((s) => ({
+      draftOnly: { ...s.draftOnly, [key]: true },
+      reviewOnly: { ...s.reviewOnly, [key]: value },
+    })),
   draftOnly: {},
-  setDraftOnly: (key, value) => set((s) => ({ draftOnly: { ...s.draftOnly, [key]: value } })),
+  setDraftOnly: (key, value) =>
+    set((s) => ({
+      draftOnly: { ...s.draftOnly, [key]: value },
+      reviewOnly: value ? s.reviewOnly : { ...s.reviewOnly, [key]: false },
+    })),
   drafts: {},
   scroll: {},
   anchors: {},
@@ -63,6 +75,7 @@ export const useDraftStore = create<DraftState>((set) => ({
       const { [sessionKey]: _old, ...selection } = s.selection;
       const { [sessionKey]: _anchor, ...anchors } = s.anchors;
       const { [sessionKey]: _mode, ...draftOnly } = s.draftOnly;
-      return { draftOnly, drafts, scroll, selection, anchors };
+      const { [sessionKey]: _review, ...reviewOnly } = s.reviewOnly;
+      return { draftOnly, reviewOnly, drafts, scroll, selection, anchors };
     }),
 }));

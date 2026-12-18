@@ -557,6 +557,7 @@ export function publicView(action: ReviewAction) {
     preview: action.preview,
     params: action.params,
     sessionKey: action.sessionKey,
+    runId: action.runId,
     agentId: action.agentId,
     createdAt: action.createdAt,
     expiresAt: action.expiresAt,

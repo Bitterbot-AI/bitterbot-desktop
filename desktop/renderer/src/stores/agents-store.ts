@@ -16,6 +16,7 @@ export type AgentFile = {
   size?: number;
   updatedAtMs?: number;
   content?: string;
+  revision?: string;
 };
 
 type AgentsState = {

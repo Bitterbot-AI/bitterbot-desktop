@@ -20,6 +20,7 @@ export interface ReviewAction {
   preview: string;
   params: unknown;
   sessionKey: string | null;
+  runId?: string | null;
   agentId: string | null;
   createdAt: number;
   expiresAt: number;

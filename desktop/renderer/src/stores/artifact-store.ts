@@ -55,6 +55,7 @@ export type RightPanelMode = "tools" | "browser" | "artifact" | "tasks" | "files
 interface ArtifactState {
   /** All known artifacts keyed by id */
   artifacts: Map<string, Artifact>;
+  previous: Map<string, Artifact>;
   /** Currently displayed artifact id */
   activeArtifactId: string | null;
   pinned?: Artifact;
@@ -73,6 +74,7 @@ interface ArtifactState {
 
 export const useArtifactStore = create<ArtifactState>((set) => ({
   artifacts: new Map(),
+  previous: new Map(),
   activeArtifactId: null,
   panelMode: "tools",
 
@@ -96,7 +98,10 @@ export const useArtifactStore = create<ArtifactState>((set) => ({
       } else {
         next.set(artifact.id, { ...artifact, createdAt: Date.now(), updatedAt: Date.now() });
       }
-      return { artifacts: next };
+      const previous = new Map(s.previous);
+      if (existing?.revision && artifact.revision && existing.version < artifact.version)
+        previous.set(artifact.id, existing);
+      return { artifacts: next, previous };
     }),
 
   openArtifact: (id, pinned) => set({ activeArtifactId: id, pinned, panelMode: "artifact" }),
@@ -104,5 +109,11 @@ export const useArtifactStore = create<ArtifactState>((set) => ({
   setPanelMode: (mode) => set({ panelMode: mode }),
 
   clearArtifacts: () =>
-    set({ pinned: undefined, artifacts: new Map(), activeArtifactId: null, panelMode: "tools" }),
+    set({
+      pinned: undefined,
+      previous: new Map(),
+      artifacts: new Map(),
+      activeArtifactId: null,
+      panelMode: "tools",
+    }),
 }));

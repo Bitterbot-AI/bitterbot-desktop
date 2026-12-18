@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { FileReceipt, FileVersion } from "../../../../src/gateway/protocol/file-receipt";
 import { useGatewayStore } from "./gateway-store";
 
 export type FileTreeNode = {
@@ -10,6 +11,14 @@ export type FileTreeNode = {
 };
 
 export type TabEntry = {
+  revision?: string;
+  agentId?: string;
+  lastSave?: FileReceipt;
+  pendingSave?: string;
+  keep?: boolean;
+  reviewError?: string;
+  prior?: FileVersion | null;
+  latest?: { revision: string; content: string };
   path: string;
   content: string;
   editContent: string;
@@ -65,8 +74,17 @@ interface WorkspaceState {
   expandDir: (dirPath: string) => void;
   /** Open a file - adds to tabs if not present, sets active */
   openFile: (filePath: string, agentId?: string) => Promise<void>;
+  checkVersion: (
+    path: string,
+    action: "history" | "latest" | "adopt" | "forget" | "restore" | "keep",
+  ) => Promise<void>;
   /** Save file content */
-  saveFile: (filePath: string, content: string, agentId?: string) => Promise<void>;
+  saveFile: (
+    filePath: string,
+    content: string,
+    agentId?: string,
+    restoreId?: string,
+  ) => Promise<void>;
 
   /** Activate an existing tab */
   activateTab: (path: string) => void;
@@ -128,6 +146,8 @@ function detectLanguage(filePath: string): string {
   return map[ext] ?? "plaintext";
 }
 
+let loadSequence = 0;
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   root: null,
   tree: [],
@@ -185,9 +205,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   openFile: async (filePath: string, agentId?: string) => {
     const state = get();
+    const ticket = ++loadSequence;
     // If already open, just activate
     if (state.openTabs.has(filePath)) {
-      set({ activeTabPath: filePath });
+      set({ activeTabPath: filePath, fileLoading: false, fileError: null });
       return;
     }
 
@@ -199,12 +220,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         content: string;
         size: number;
         modifiedAt: number;
+        revision?: string;
       }>("workspace.read", {
         path: filePath,
         ...(agentId ? { agentId } : {}),
       });
 
       if (useGatewayStore.getState().client !== client) return;
+      if (ticket !== loadSequence) return;
       // Auto-expand parent directories
       const parts = filePath.split("/");
       const expanded = new Set(get().expanded);
@@ -215,6 +238,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const language = detectLanguage(res.path);
       const tab: TabEntry = {
         path: res.path,
+        agentId,
+        revision: res.revision,
         content: res.content,
         editContent: res.content,
         size: res.size,
@@ -238,38 +263,125 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
     } catch (err) {
       if (useGatewayStore.getState().client !== client) return;
-      set({ fileError: String(err), fileLoading: false });
+      if (ticket === loadSequence) set({ fileError: String(err), fileLoading: false });
     }
   },
 
-  saveFile: async (filePath: string, content: string, agentId?: string) => {
+  checkVersion: async (filePath, action) => {
+    const tab = get().openTabs.get(filePath);
+    if (!tab || tab.pendingSave) return;
+    const update = (patch: Partial<TabEntry>) => {
+      const map = new Map(get().openTabs);
+      const current = map.get(filePath);
+      if (!current || current.revision !== tab.revision || current.pendingSave !== tab.pendingSave)
+        return;
+      map.set(filePath, { ...current, ...patch });
+      set({ openTabs: map });
+    };
+    if (action === "keep") {
+      update({ keep: !tab.keep });
+      return;
+    }
+    if (action === "adopt") {
+      if (tab.latest)
+        update({
+          content: tab.latest.content,
+          revision: tab.latest.revision,
+          latest: undefined,
+          reviewError: undefined,
+          highlightedHtml: null,
+          prior: undefined,
+          lastSave: undefined,
+          dirty: tab.editContent !== tab.latest.content,
+        });
+      return;
+    }
+    if (action === "restore") {
+      if (!tab.dirty && tab.prior)
+        await get().saveFile(filePath, tab.prior.content, tab.agentId, tab.prior.id);
+      return;
+    }
     const { request, client } = useGatewayStore.getState();
     try {
-      await request("workspace.write", {
-        path: filePath,
-        content,
-        ...(agentId ? { agentId } : {}),
-      });
-      if (useGatewayStore.getState().client !== client) return;
-      // Update tab state
-      const tabs = new Map(get().openTabs);
-      const tab = tabs.get(filePath);
-      if (tab) {
-        tabs.set(filePath, {
-          ...tab,
-          content,
-          editContent: content,
-          size: content.length,
-          modifiedAt: Date.now(),
-          dirty: false,
-          editing: false,
-          highlightedHtml: null, // invalidate cache
-        });
-        set({ openTabs: tabs });
+      const params = { path: filePath, ...(tab.agentId ? { agentId: tab.agentId } : {}) };
+      const reply = await request<{
+        version?: FileVersion | null;
+        revision?: string;
+        content?: string;
+      }>(
+        action === "latest" ? "workspace.read" : "workspace." + action,
+        action === "forget" ? { ...params, id: tab.prior?.id } : params,
+      );
+      if (client !== useGatewayStore.getState().client || get().openTabs.get(filePath) !== tab)
+        return;
+      if (action === "latest") {
+        if (!reply.revision || typeof reply.content !== "string")
+          throw Error("Version data unavailable.");
+        update({ latest: { content: reply.content, revision: reply.revision } });
+      } else {
+        if (reply.version && reply.version.revision !== tab.revision)
+          throw Error("File changed. Check the latest version.");
+        update({ prior: reply.version ?? null, reviewError: undefined });
       }
     } catch (err) {
-      if (useGatewayStore.getState().client !== client) return;
-      set({ fileError: String(err) });
+      if (client === useGatewayStore.getState().client) update({ reviewError: String(err) });
+    }
+  },
+  saveFile: async (filePath, content, agentId, restoreId) => {
+    const { request, client } = useGatewayStore.getState();
+    const base = get().openTabs.get(filePath);
+    if (!base || base.pendingSave) return;
+    const pendingSave = crypto.randomUUID();
+    const patch = (change: Partial<TabEntry>, initial = false) => {
+      const tabs = new Map(get().openTabs);
+      const t = tabs.get(filePath);
+      if (
+        client !== useGatewayStore.getState().client ||
+        !t ||
+        (!initial && t.pendingSave !== pendingSave)
+      )
+        return;
+      tabs.set(filePath, { ...t, ...change });
+      set({ openTabs: tabs });
+    };
+    patch({ pendingSave, reviewError: undefined }, true);
+    try {
+      if (!base.revision || (agentId && agentId !== base.agentId))
+        throw Error("Reload from a gateway with version support. Your edits are still here.");
+      const reply = await request<{ receipt?: FileReceipt }>(
+        restoreId ? "workspace.restore" : base.keep ? "workspace.retain" : "workspace.save",
+        {
+          path: filePath,
+          expectedRevision: base.revision,
+          ...(restoreId ? { id: restoreId } : { content }),
+          ...(base.agentId ? { agentId: base.agentId } : {}),
+        },
+      );
+      const receipt = reply?.receipt;
+      if (!receipt?.id || !receipt.revision || receipt.before !== base.revision)
+        throw Error("Save unconfirmed. Compare against the latest version before retrying.");
+      const now = get().openTabs.get(filePath);
+      const newer = now && now.editContent !== base.editContent;
+      patch({
+        pendingSave: undefined,
+        content,
+        editContent: newer ? now.editContent : content,
+        size: receipt.bytes,
+        modifiedAt: receipt.at,
+        dirty: Boolean(newer && now.editContent !== content),
+        editing: Boolean(newer),
+        highlightedHtml: null,
+        latest: undefined,
+        prior: undefined,
+        revision: receipt.revision,
+        lastSave: receipt,
+        reviewError:
+          (base.keep || restoreId) && !receipt.retained && receipt.action !== "unchanged"
+            ? "Saved, but the previous version could not be kept."
+            : undefined,
+      });
+    } catch (err) {
+      patch({ pendingSave: undefined, reviewError: String(err) });
     }
   },
 

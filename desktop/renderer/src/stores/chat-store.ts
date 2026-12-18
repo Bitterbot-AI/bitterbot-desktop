@@ -48,7 +48,30 @@ interface StreamRun {
 }
 
 /** Active tool call for the side panel */
+export type RunPolicy = {
+  mode: "standard" | "review" | "draft";
+  projectOnly?: boolean;
+  tools?: "configured" | "none";
+  configuredExec?: { host?: string; security?: string; ask?: string };
+};
+export type TaskState = {
+  runId: string;
+  goal: string;
+  policy: RunPolicy;
+  status:
+    | "Working"
+    | "Stop requested"
+    | "Stopped"
+    | "Reply ready"
+    | "Failed"
+    | "Stop unconfirmed"
+    | "Check history";
+  receiptKey?: string;
+  feedback?: "yes" | "no";
+  stopDetail?: string;
+};
 export interface ActiveToolCall {
+  runId?: string;
   id: string;
   name: string;
   args: unknown;
@@ -59,6 +82,13 @@ export interface ActiveToolCall {
 }
 
 interface ChatState {
+  task?: TaskState;
+  updateTask: (
+    runId: string,
+    changes: Partial<
+      Pick<TaskState, "policy" | "status" | "receiptKey" | "feedback" | "stopDetail">
+    >,
+  ) => void;
   passage?: { through: number; query: string };
   historyRevision: number;
   refreshHistory: () => void;
@@ -95,7 +125,7 @@ interface ChatState {
   setError: (error: string | null) => void;
 
   // Streaming
-  startRun: (runId: string) => void;
+  startRun: (runId: string, options?: { mode: RunPolicy["mode"]; goal: string }) => void;
   appendDelta: (runId: string, text: string, seq: number) => void;
   finalizeRun: (runId: string, message?: ChatMessage) => void;
   /**
@@ -203,6 +233,7 @@ export const useChatStore = create<ChatState>((set) => ({
         : {
             sessionKey: key,
             passage: undefined,
+            task: undefined,
             activeRun: null,
             messages: [],
             toolCalls: [],
@@ -217,8 +248,13 @@ export const useChatStore = create<ChatState>((set) => ({
 
   setError: (error) => set({ error }),
 
-  startRun: (runId) =>
+  updateTask: (runId, changes) =>
+    set((s) => (s.task?.runId === runId ? { task: { ...s.task, ...changes } } : s)),
+  startRun: (runId, options) =>
     set({
+      task: options
+        ? { runId, goal: options.goal, policy: { mode: options.mode }, status: "Working" }
+        : undefined,
       activeRun: { runId, text: "", seq: 0, startedAt: Date.now() },
       toolCalls: [], // Clear stale tool calls from previous run
     }),
@@ -257,7 +293,24 @@ export const useChatStore = create<ChatState>((set) => ({
       const runMessages = finalMessage
         ? Object.fromEntries([...runEntries, [runId, finalMessage.id]])
         : s.runMessages;
-      return { activeRun: null, messages: newMessages, pendingRunCosts: restPending, runMessages };
+      return {
+        task:
+          s.task?.runId === runId
+            ? {
+                ...s.task,
+                status:
+                  message?.stopReason === "error"
+                    ? ("Failed" as const)
+                    : message
+                      ? ("Reply ready" as const)
+                      : ("Check history" as const),
+              }
+            : s.task,
+        activeRun: null,
+        messages: newMessages,
+        pendingRunCosts: restPending,
+        runMessages,
+      };
     }),
 
   addInjectedMessage: (runId, sessionKey, message) =>
@@ -289,7 +342,8 @@ export const useChatStore = create<ChatState>((set) => ({
       return { activeRun: null };
     }),
 
-  clearMessages: () => set({ messages: [], activeRun: null, error: null, toolCalls: [] }),
+  clearMessages: () =>
+    set({ task: undefined, messages: [], activeRun: null, error: null, toolCalls: [] }),
 
   addToolCall: (tc) => set((s) => ({ toolCalls: [...s.toolCalls, tc] })),
 

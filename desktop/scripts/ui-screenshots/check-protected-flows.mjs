@@ -34,6 +34,17 @@ export async function checkProtectedFlows(browser, gateway) {
     import.meta.url,
   );
   const data = screenData(true);
+  let file = {
+    path: "summary.csv",
+    revision: "a".repeat(64),
+    content: "Week,Total\n46,1204\n47,1612",
+    modifiedAt: 123,
+    size: 26,
+  };
+  const before = file;
+  let version = null;
+  data["workspace.read"] = () => file;
+  data["workspace.history"] = () => ({ version });
   const ws = gateway.origin.replace("http:", "ws:");
   const calls = [];
   const errors = [];
@@ -60,6 +71,61 @@ export async function checkProtectedFlows(browser, gateway) {
     );
   gateway.scenario.intercept = (socket, { id, method, params }) => {
     calls.push({ method, params });
+    if (method === "chat.review") {
+      socket.send(
+        JSON.stringify({
+          id,
+          type: "res",
+          ok: true,
+          payload: {
+            status: "started",
+            runId: params.idempotencyKey,
+            policy: { mode: "review", tools: "none" },
+          },
+        }),
+      );
+      socket.send(
+        JSON.stringify({
+          type: "event",
+          event: "chat",
+          payload: {
+            state: "final",
+            seq: 1,
+            sessionKey: params.sessionKey,
+            runId: params.idempotencyKey,
+            message: {
+              content: "Review this replacement.\n```csv\nWeek,Total\n46,1204\n47,1613\n```",
+            },
+          },
+        }),
+      );
+      return true;
+    }
+    if (method === "workspace.retain" || method === "workspace.restore") {
+      if (
+        params.expectedRevision !== file.revision ||
+        params.path !== file.path ||
+        (method === "workspace.restore" && params.id !== version?.id)
+      ) {
+        reject(socket, id);
+        return true;
+      }
+      const restore = method === "workspace.restore";
+      const content = restore ? version.content : params.content;
+      const receipt = {
+        id: restore ? "restore" : "save",
+        action: restore ? "restore" : "save",
+        before: file.revision,
+        revision: restore ? before.revision : "b".repeat(64),
+        retained: true,
+        at: Date.now(),
+        bytes: content.length,
+      };
+      version = { ...receipt, content: file.content };
+      file = { ...file, revision: receipt.revision, content };
+      socket.send(JSON.stringify({ type: "res", id, ok: true, payload: { receipt } }));
+      return true;
+    }
     if (method === "chat.send") {
       refuse(() => reject(socket, id));
       return true;
@@ -71,7 +137,10 @@ export async function checkProtectedFlows(browser, gateway) {
     if (!Object.hasOwn(data, method) && method !== "connect") return false;
     const payload =
       method === "connect"
-        ? { ...HELLO, features: { methods: [...Object.keys(data), "chat.draft"], events: [] } }
+        ? {
+            ...HELLO,
+            features: { methods: [...Object.keys(data), "chat.draft", "chat.review"], events: [] },
+          }
         : typeof data[method] === "function"
           ? data[method](params)
           : data[method];
@@ -130,6 +199,30 @@ export async function checkProtectedFlows(browser, gateway) {
     await page.getByText("Downloads rose and clones fell").waitFor();
     await page.getByRole("textbox", { name: "Message Bitterbot" }).fill("Write a cleanup script");
     assert.ok(await page.getByRole("checkbox", { name: /Draft only/ }).isChecked());
+    await button("Files").click();
+    await page.getByText("summary.csv").first().click();
+    await page.getByTitle("Preview summary.csv").waitFor();
+    await page.getByText("Clone and download numbers, week 47").first().click();
+    const composer = page.getByRole("textbox", { name: "Message Bitterbot" });
+    await composer.fill("Revise my example data");
+    await page.getByRole("checkbox", { name: /Draft only/ }).check();
+    await page.getByRole("checkbox", { name: /Review file changes/ }).check();
+    await button("Send").click();
+    await page.getByText(/Reply ready · File proposal/).click();
+    await page.getByLabel("File to review").selectOption("summary.csv");
+    await button("Stage in Files").click();
+    await button("Compare changes").click();
+    await page.getByText("47,1613", { exact: true }).first().waitFor();
+    assert.equal(file, before);
+    await page.getByLabel(/Keep one previous/).check();
+    await button("Save").click();
+    await page.getByText(/Saved · bbbbbbbbbb/).waitFor();
+    assert.ok(file.content.endsWith("1613"));
+    await button("Previous version").click();
+    await button("Restore as a new version").click();
+    await page.getByText(/Restored as a new version/).waitFor();
+    assert.equal(file.content, before.content);
+    console.log("PASS review, stage, compare, save and restore");
     await button("Automations").click();
     const job = page.getByPlaceholder("Message text…");
     await job.fill("Draft report");
