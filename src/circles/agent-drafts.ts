@@ -23,6 +23,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { wrapExternalContent } from "../security/external-content.js";
 import {
   beginDraft,
+  validateRequest,
   abortDraft,
   sanitizePrompt,
   scopedPrompt,
@@ -259,7 +260,7 @@ export function listReadyAgentDrafts(db: DatabaseSync, circleId: string): AgentD
 
 export function draftJobs(db: DatabaseSync, circleId: string) {
   return db
-    .prepare(`SELECT draft_id AS draftId, status,kind,target_card_id AS cardId,target_slot AS slot,created_at AS createdAt
+    .prepare(`SELECT draft_id AS draftId, status,kind,json_extract(request_json,'$.action') AS action,json_extract(request_json,'$.weekly') AS weekly,target_card_id AS cardId,target_slot AS slot,created_at AS createdAt
     FROM circle_agent_drafts WHERE circle_id=? AND (status IN ('queued','drafting') OR
        (status IN ('failed','expired') AND updated_at>?)) ORDER BY created_at DESC LIMIT 20`)
     .all(circleId, Date.now() - 3600000);
@@ -607,6 +608,7 @@ export async function generateQueuedAgentDrafts(
     selfPubkey: string;
     now?: number;
     deadlineMs?: number;
+    model?: string;
     allowed?: (id: string, kind: string, card: string | null) => boolean;
   },
 ): Promise<{ generated: number }> {
@@ -641,7 +643,13 @@ export async function generateQueuedAgentDrafts(
     try {
       const prompt = sanitizePrompt(
         row.request_json
-          ? scopedPrompt(db, row.circle_id, JSON.parse(row.request_json) as AssistantRequest)
+          ? scopedPrompt(
+              db,
+              row.circle_id,
+              JSON.parse(row.request_json) as AssistantRequest,
+              args.model,
+              args.selfPubkey,
+            )
           : row.kind === SANDBOX_DRAFT_KIND && row.target_card_id
             ? buildQuarantinedSandboxMovePrompt(db, {
                 circleId: row.circle_id,
@@ -710,7 +718,10 @@ export async function generateQueuedAgentDrafts(
       const scope = row.request_json
         ? (JSON.parse(row.request_json) as AssistantRequest)
         : undefined;
-      if (scope) text = checkEvidence(db, row.circle_id, scope, text);
+      if (scope) {
+        validateRequest(db, row.circle_id, scope, args.model);
+        text = checkEvidence(db, row.circle_id, scope, text);
+      }
       if (scope?.weekly || row.kind === SANDBOX_DRAFT_KIND) {
         if (suppressRepeat(db, row.circle_id, text)) {
           claimAgentDraft(db, row.draft_id, "drafting", "discarded");

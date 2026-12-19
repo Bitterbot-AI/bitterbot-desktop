@@ -10,6 +10,7 @@ import { truncatePubkey } from "../../lib/pubkey";
 export interface InvitePreview {
   code: string;
   circleName: string;
+  expiresAt?: number;
   inviterName: string | null;
   inviterPubkey: string;
   /** Your label for the verified signer when you already know them. */
@@ -53,6 +54,16 @@ export function InviteTrustPrompt({
           </>
         )}
       </p>
+      <div className="rounded-lg bg-background p-3 space-y-1">
+        <strong>What joining means</strong>
+        <p>Use this Bitterbot node to chat, vote and contribute. No AI model is required.</p>
+        <p>
+          Members see what you share. They may choose messages for their own assistant, including a
+          remote model.
+        </p>
+        <p>Shared work loads from available members. Earlier chat isn’t included.</p>
+        {preview.expiresAt && <p>Invite expires {new Date(preview.expiresAt).toLocaleString()}.</p>}
+      </div>
       <div className="flex items-center gap-2 justify-end">
         <button
           type="button"

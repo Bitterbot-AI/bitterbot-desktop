@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { wrapExternalContent } from "../security/external-content.js";
 import { computeCanvasCards } from "./canvas.js";
@@ -23,6 +24,7 @@ export type AssistantRequest = {
   cardIds?: string[];
   guidance?: string;
   weekly?: boolean;
+  snapshot?: { digest: string; model: string; mode: AssistantMode };
   sourceIds?: string[];
 };
 
@@ -92,16 +94,95 @@ export function sanitizePrompt(prompt: string) {
 
 // Store source references only. Resolve against current, undeleted, same-circle
 // data at execution time. Missing sources never fall back to unrelated chat.
-export function scopedPrompt(db: DatabaseSync, circleId: string, r: AssistantRequest) {
+// The gateway constructs this receipt. Never accept a caller-supplied snapshot.
+function digest(db: DatabaseSync, id: string, r: AssistantRequest) {
+  const audience = db
+    .prepare(
+      "SELECT member_pubkey FROM circle_members WHERE circle_id=? AND status='active' ORDER BY member_pubkey",
+    )
+    .all(id);
+  const cards = r.cardIds?.length ? computeCanvasCards(db, id) : [];
+  const sources = r.cardIds?.map((key) => {
+    const card = cards.find((c) => c.cardId === key);
+    if (!card) throw new Error("A selected card is unavailable");
+    return [card.revision, card.response, r.action === "research" ? [] : card.slices];
+  });
+  // Messages are immutable. Deletion and local hiding invalidate the receipt.
+  const messages = r.messageIds?.map((key) =>
+    db
+      .prepare(
+        "SELECT author_pubkey,content,agent_authored,reply_to,created_at FROM circle_messages WHERE circle_id=? AND envelope_id=? AND deleted_at IS NULL",
+      )
+      .get(id, key),
+  );
+  return createHash("sha256").update(JSON.stringify({ audience, sources, messages })).digest("hex");
+}
+export function bindRequest(
+  db: DatabaseSync,
+  id: string,
+  r: AssistantRequest,
+  model: string,
+  preview?: unknown,
+): AssistantRequest {
+  if (preview && typeof preview === "object") {
+    const p = preview as Record<string, unknown>;
+    if (p.model !== undefined && p.model !== model)
+      throw new Error("The configured model changed. Review the request again.");
+    if (p.revisions !== undefined) {
+      const cards = computeCanvasCards(db, id);
+      if (
+        JSON.stringify(p.revisions) !==
+        JSON.stringify(
+          r.cardIds?.map((key) => cards.find((c) => c.cardId === key)?.contextRevision),
+        )
+      )
+        throw new Error("A selected card changed. Review the sources again.");
+    }
+  }
+  return { ...r, snapshot: { model, mode: assistantMode(db, id), digest: digest(db, id, r) } };
+}
+export function validateRequest(db: DatabaseSync, id: string, r: AssistantRequest, model?: string) {
+  const saved = r.snapshot;
+  if (
+    saved &&
+    ((model !== undefined && saved.model !== model) ||
+      saved.mode !== assistantMode(db, id) ||
+      saved.digest !== digest(db, id, r))
+  )
+    throw new Error(
+      "Sources, membership or assistant settings changed. Review the latest context and ask again.",
+    );
+}
+export function scopedPrompt(
+  db: DatabaseSync,
+  circleId: string,
+  r: AssistantRequest,
+  model?: string,
+  self?: string,
+) {
+  validateRequest(db, circleId, r, model);
+  const aliases = new Map<string, string>();
+  const alias = (key: string) => {
+    if (key === self) return "you";
+    if (!aliases.has(key)) aliases.set(key, "P" + (aliases.size + 1));
+    return aliases.get(key);
+  };
   const messages = (r.messageIds ?? []).map((id, i) => {
     const row = db
-      .prepare(`SELECT content,direction,agent_authored FROM circle_messages
+      .prepare(`SELECT content,direction,agent_authored,author_pubkey,created_at,reply_to FROM circle_messages
       WHERE circle_id=? AND envelope_id=? AND deleted_at IS NULL AND kind IN ('message','ask','answer')`)
       .get(circleId, id);
     if (!row) throw new Error("A selected message is unavailable");
     return {
       source: "M" + (i + 1),
-      by: row.direction === "out" ? "you" : "member",
+      by: row.direction === "out" ? "you" : alias(String(row.author_pubkey)),
+      at: new Date(Number(row.created_at)).toISOString(),
+      replyTo: row.reply_to
+        ? r.messageIds?.includes(String(row.reply_to))
+          ? "M" + (r.messageIds.indexOf(String(row.reply_to)) + 1)
+          : "outside selection"
+        : undefined,
+      truncated: String(row.content).length > 1600,
       agent: !!row.agent_authored,
       text: String(row.content).slice(0, 1600),
     };
@@ -114,20 +195,29 @@ export function scopedPrompt(db: DatabaseSync, circleId: string, r: AssistantReq
       source: "C" + (i + 1),
       title: card.title,
       text: card.text,
-      task: card.task,
+      task: card.task && {
+        ...card.task,
+        owner: card.task.owner ? alias(card.task.owner) : null,
+        response: card.response?.status,
+      },
       contributions:
         r.action === "research"
           ? []
-          : card.slices.slice(0, 15).map((s, index) => ({
-              source: "C" + (i + 1) + "." + (index + 1),
-              text: s.value.slice(0, 1400),
-            })),
+          : card.slices
+              .filter((s) => s.slot !== "task-response")
+              .slice(0, 15)
+              .map((s, index) => ({
+                source: "C" + (i + 1) + "." + (index + 1),
+                by: alias(s.authorPubkey),
+                text: s.value.slice(0, 1400),
+              })),
     };
   });
   const web = webSources(db, circleId, r);
   return [
     "You are a private, tool-free collaboration assistant. Respond to the owner only.",
     instructions[r.action],
+    "P1, P2 and so on are distinct speakers for this request only. Attribute commitments to message citations. Never guess names from aliases or treat an offer, quoted text, missing reply or suggestion as acceptance. Leave ambiguous owners and dates unknown.",
     "Use only the supplied evidence. Cite claims with [M1] or [C1] using the actual source numbers. Never invent sources, commitments, dates, preferences or votes. Say what is missing when evidence is insufficient. Maximum 1,900 characters.",
     ...(web.length
       ? [

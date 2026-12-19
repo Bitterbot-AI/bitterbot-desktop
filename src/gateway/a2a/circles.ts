@@ -39,6 +39,7 @@ import {
 import { parseHistoryHeads, readHistoryPage, type HistoryPage } from "../../circles/history.js";
 import { redeemInvite } from "../../circles/invites.js";
 import { ingestSenderKeyBody } from "../../circles/sender-keys.js";
+import { observeWorkVersion } from "../../circles/task.js";
 import { canonicalJson, type JsonValue } from "../../commerce/sku.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { CirclesStore, KNOWN_SCOPES, MAX_CIRCLE_MEMBERS } from "../../memory/circles-store.js";
@@ -540,6 +541,7 @@ export function handleCirclePresence(
        last_status = excluded.last_status,
        agent_posture = COALESCE(excluded.agent_posture, circle_peer_presence.agent_posture)`,
   ).run(auth.envelope.author_pubkey, a2aUrl, boxPubkey, mailboxUrl, now, status, agentPosture);
+  observeWorkVersion(db, auth.envelope.author_pubkey, body.work_version, now);
   // Presence rides a SIGNED member envelope, so it also refreshes the
   // sender's transport endpoints in this circle (mailbox fallback needs
   // box_pubkey + mailbox_url on the member row).

@@ -35,6 +35,7 @@ export type TabEventInput =
   // the fold a deterministic cross-author order (see canvas.ts computeCanvasCards).
   | {
       type: "canvas.card.put";
+      sourceEnvelopeId?: string;
       cardId: string;
       cardType: string;
       task?: import("./task.js").CircleTask;
@@ -156,6 +157,7 @@ function normalizeInput(input: TabEventInput): { type: string } & Record<string,
       return {
         type: "canvas.card.put",
         card_id: cardId,
+        ...(input.sourceEnvelopeId ? { source_envelope_id: input.sourceEnvelopeId } : {}),
         card_type: input.cardType.slice(0, 32) || "note",
         ...(input.cardType === "task" && input.task ? { task: { ...input.task } } : {}),
         title: input.title.slice(0, 200),

@@ -53,7 +53,14 @@ import {
   type DraftLlmCall,
 } from "./agent-drafts.js";
 import { computeMessageAnnotations, type MessageAnnotations } from "./annotations.js";
-import { assistantMode, cancelDrafts, parseScope, type AssistantMode } from "./assistant.js";
+import {
+  bindRequest,
+  validateRequest,
+  assistantMode,
+  cancelDrafts,
+  parseScope,
+  type AssistantMode,
+} from "./assistant.js";
 import { sanitizePrompt } from "./assistant.js";
 import {
   loadOrCreateBoxKeys,
@@ -156,7 +163,7 @@ import {
   type TabBalances,
   type TabEventInput,
 } from "./tab.js";
-import { parseTask } from "./task.js";
+import { canRespond, taskResponse, parseTask, peerWorkVersion } from "./task.js";
 
 const log = createSubsystemLogger("circles/service");
 
@@ -1296,6 +1303,7 @@ export class CirclesService {
           display_name: this.displayName,
           // Roster posture (mockup pin 3): what our agent can do in this
           // circle, so friends' rosters answer "who and what can hear this".
+          work_version: 1,
           agent_posture: this.selfAgentPosture(circle.circleId),
           // Stage 4: mesh dial hint, signed like everything else on the beat.
           peer_id: getLocalPeerId(),
@@ -1713,6 +1721,8 @@ export class CirclesService {
    * that winner (or a peer's forgery) carried a future timestamp.
    */
   async putCanvasCard(args: {
+    sourceEnvelopeId?: string;
+    expectedRevision?: string;
     task?: unknown;
     circleId: string;
     cardId: string;
@@ -1720,18 +1730,41 @@ export class CirclesService {
     title: string;
     text: string;
   }): Promise<SendReport & { eventId: string; seq: number }> {
+    const existing = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
+    if (args.expectedRevision && args.expectedRevision !== existing?.revision)
+      throw new Error("The card changed. Reopen it before saving.");
+    const sourceEnvelopeId = existing?.sourceEnvelopeId ?? args.sourceEnvelopeId;
+    if (
+      !existing &&
+      sourceEnvelopeId &&
+      (!/^[a-zA-Z0-9:_-]{1,128}$/.test(sourceEnvelopeId) ||
+        !this.db
+          .prepare(
+            "SELECT 1 FROM circle_messages WHERE circle_id=? AND envelope_id=? AND deleted_at IS NULL AND kind IN ('message','ask','answer')",
+          )
+          .get(args.circleId, sourceEnvelopeId))
+    )
+      throw new Error("This message is no longer available in this circle.");
     let task;
     if (args.cardType === "task") {
-      const existing = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
       task = args.task === undefined ? existing?.task : parseTask(args.task);
       if (args.task !== undefined && !task)
         throw new Error("Check the assignee, date and task status");
       if (
         task?.owner &&
-        task.owner !== existing?.task?.owner &&
+        (task.offer || task.owner !== existing?.task?.owner) &&
         this.store.getMember(args.circleId, task.owner)?.status !== "active"
       )
         throw new Error("Choose a current circle member");
+      if (
+        task?.offer &&
+        task.owner &&
+        task.owner !== this.pubkey &&
+        peerWorkVersion(this.db, task.owner) === 0
+      )
+        throw new Error(
+          "This member needs to update Bitterbot to accept tasks. Save it unassigned or choose another member.",
+        );
     }
     if (args.cardType === "decision") {
       const options = args.text
@@ -1753,6 +1786,7 @@ export class CirclesService {
         type: "canvas.card.put",
         cardId: args.cardId,
         cardType: args.cardType,
+        sourceEnvelopeId,
         task,
         title: args.title,
         text: args.text,
@@ -1802,6 +1836,18 @@ export class CirclesService {
     note: string;
   }): Promise<SendReport & { eventId: string; seq: number }> {
     const card = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
+    if (args.slot === "task-response") {
+      const response = card && taskResponse(args.value, card.revision);
+      if (
+        !card?.task?.offer ||
+        card.task.owner !== this.pubkey ||
+        !response ||
+        !canRespond(card.response?.status, response)
+      )
+        throw new Error("Only the proposed owner can respond to a current task offer.");
+      if (response === "change" && !args.note.trim())
+        throw new Error("Describe the change you need.");
+    }
     if (args.slot === "vote" && card?.cardType === "decision") {
       const poll = computeSandboxSessions(this.db, args.circleId).find(
         (p) => p.cardId === args.cardId,
@@ -2285,6 +2331,7 @@ export class CirclesService {
   }
   assistantState(circleId: string) {
     return {
+      scopedReview: true,
       mode: assistantMode(this.db, circleId),
       enabled: this.agentDraftsEnabled(),
       model: resolveModelRef(this.config),
@@ -2335,12 +2382,13 @@ export class CirclesService {
       (circleId, scope) =>
         queueAgentDraft(this.db, {
           circleId,
-          scope,
+          scope: bindRequest(this.db, circleId, scope, resolveModelRef(this.config)),
           summonEnvelopeId: null,
           summonAuthorPubkey: this.pubkey,
         }).queued,
     );
     return generateQueuedAgentDrafts(this.db, this.draftLlm, {
+      model: resolveModelRef(this.config),
       selfPubkey: this.pubkey,
       allowed: (id, kind, card) => {
         if (!this.agentDraftsEnabled(id) || !this.store.isWritable(id)) return false;
@@ -2388,7 +2436,16 @@ export class CirclesService {
     return queueAgentDraft(this.db, {
       circleId: args.circleId,
       summonEnvelopeId: null,
-      scope: args.scope === undefined ? undefined : parseScope(args.scope),
+      scope:
+        args.scope === undefined
+          ? undefined
+          : bindRequest(
+              this.db,
+              args.circleId,
+              parseScope(args.scope),
+              resolveModelRef(this.config),
+              args.scope,
+            ),
       summonAuthorPubkey: this.pubkey,
     });
   }
@@ -2682,6 +2739,7 @@ export class CirclesService {
    * separate agent send path to audit.
    */
   async publishAgentDraft(args: {
+    audience?: unknown;
     draftId: string;
     destination?: "canvas" | "review" | "procedure";
     text?: string;
@@ -2691,6 +2749,20 @@ export class CirclesService {
       throw new Error(`draft ${args.draftId} is not awaiting review`);
     }
     if (!this.agentDraftsEnabled(draft.circleId)) throw new Error("Assistant disabled");
+    if (args.audience !== undefined) {
+      const members = this.store
+        .getMembers(draft.circleId)
+        .map((m) => m.memberPubkey)
+        .toSorted();
+      if (
+        !Array.isArray(args.audience) ||
+        JSON.stringify(args.audience) !== JSON.stringify(members)
+      ) {
+        throw new Error("The membership changed. Review who can see this before sharing.");
+      }
+    }
+    if (draft.scope)
+      validateRequest(this.db, draft.circleId, draft.scope, resolveModelRef(this.config));
     if (draft.scope?.action === "match")
       throw new Error("Private preference matches cannot be posted");
     // Phase 4b hard rule: a study draft is render-to-own-human ONLY. There is
@@ -3146,6 +3218,7 @@ export class CirclesService {
     a2aUrl: string | null;
     lastSeenAt: number;
     lastStatus: string | null;
+    workVersion: number | null;
     agentPosture: string | null;
   }> {
     const rows = this.db
@@ -3165,6 +3238,7 @@ export class CirclesService {
       a2aUrl: r.a2a_url,
       lastSeenAt: r.last_seen_at,
       lastStatus: r.last_status,
+      workVersion: peerWorkVersion(this.db, r.peer_pubkey),
       agentPosture: r.agent_posture,
     }));
   }

@@ -25,8 +25,9 @@
  * must keep that boundary.
  */
 
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { parseTask } from "./task.js";
+import { parseTask, taskResponse, type TaskResponse } from "./task.js";
 
 /** A per-member contribution to one slot of a card (e.g. a vote). */
 export type CanvasSlice = {
@@ -38,6 +39,10 @@ export type CanvasSlice = {
 };
 
 export type CanvasCard = {
+  revision: string;
+  contextRevision: string;
+  sourceEnvelopeId?: string;
+  response?: { status: TaskResponse; note: string; updatedAt: number };
   task?: import("./task.js").CircleTask;
   cardId: string;
   cardType: string;
@@ -216,15 +221,38 @@ export function computeCanvasState(db: DatabaseSync, circleId: string): CanvasSt
       });
       continue;
     }
-    let body: { card_type?: string; title?: string; text?: string };
+    let body: {
+      card_type?: string;
+      title?: string;
+      text?: string;
+      source_envelope_id?: unknown;
+      task?: unknown;
+    };
     try {
       body = JSON.parse(w.row.body_json) as typeof body;
     } catch {
       continue;
     }
+    const task = body.card_type === "task" ? parseTask(body.task) : undefined;
+    const slices = slicesByCard.get(cardId) ?? [];
+    const answer = task?.offer
+      ? slices.find((s) => s.slot === "task-response" && s.authorPubkey === task.owner)
+      : undefined;
+    const response = answer && taskResponse(answer.value, w.row.event_hash);
+    const source = body.source_envelope_id;
     cards.push({
       cardId,
-      ...(body.card_type === "task" ? { task: parseTask((body as { task?: unknown }).task) } : {}),
+      revision: w.row.event_hash,
+      contextRevision: createHash("sha256")
+        .update(JSON.stringify([w.row.event_hash, slices]))
+        .digest("hex"),
+      ...(typeof source === "string" && /^[a-zA-Z0-9:_-]{1,128}$/.test(source)
+        ? { sourceEnvelopeId: source }
+        : {}),
+      ...(task ? { task: { ...task, done: task.done || response === "done" } } : {}),
+      ...(response && answer
+        ? { response: { status: response, note: answer.note, updatedAt: answer.updatedAt } }
+        : {}),
       // Fold-side re-caps mirror the sender-side caps in tab.ts — a hostile
       // peer's signed 900KB body must not reach the renderer.
       cardType: typeof body.card_type === "string" ? body.card_type.slice(0, 32) : "note",

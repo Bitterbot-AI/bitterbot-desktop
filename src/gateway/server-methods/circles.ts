@@ -156,6 +156,7 @@ export const circlesHandlers: GatewayRequestHandlers = {
       true,
       {
         enabled: true,
+        workVersion: 1,
         pubkey: svc.service.pubkey,
         connectionCount: svc.service.connectionCount(),
         reciprocity: svc.service.reciprocity(),
@@ -220,6 +221,8 @@ export const circlesHandlers: GatewayRequestHandlers = {
           displayName: m.displayName,
           petname: petnames[m.memberPubkey] ?? null,
           role: m.role,
+          workVersion:
+            m.memberPubkey === selfPubkey ? 1 : (presence.get(m.memberPubkey)?.workVersion ?? null),
           isSelf: m.memberPubkey === selfPubkey,
           unverified: f?.unverified ?? false,
           nameCollision: f?.nameCollision ?? false,
@@ -559,6 +562,7 @@ export const circlesHandlers: GatewayRequestHandlers = {
       true,
       {
         circleName: parsed.invite.circleName,
+        expiresAt: parsed.invite.expiresAt,
         inviterName: parsed.invite.inviterName,
         inviterPubkey: parsed.invite.inviterPubkey,
         knownAs,
@@ -821,6 +825,10 @@ export const circlesHandlers: GatewayRequestHandlers = {
         title,
         text,
         task: params.task,
+        sourceEnvelopeId:
+          typeof params.sourceEnvelopeId === "string" ? params.sourceEnvelopeId : undefined,
+        expectedRevision:
+          typeof params.expectedRevision === "string" ? params.expectedRevision : undefined,
       });
       respond(true, { ...result, cardId }, undefined);
     } catch (err) {
@@ -1088,7 +1096,16 @@ export const circlesHandlers: GatewayRequestHandlers = {
         (destination !== "review" && destination !== "canvas" && destination !== "procedure")
       )
         throw new Error("Invalid draft destination");
-      respond(true, await svc.service.publishAgentDraft({ draftId, text, destination }), undefined);
+      respond(
+        true,
+        await svc.service.publishAgentDraft({
+          draftId,
+          text,
+          destination,
+          audience: params.audience,
+        }),
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
     }
@@ -1205,7 +1222,11 @@ export const circlesHandlers: GatewayRequestHandlers = {
     try {
       // The human may have edited the draft; what they approved is what ships.
       const text = typeof params.text === "string" ? params.text : undefined;
-      const result = await svc.service.publishAgentDraft({ draftId, text });
+      const result = await svc.service.publishAgentDraft({
+        draftId,
+        text,
+        audience: params.audience,
+      });
       respond(true, result, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));

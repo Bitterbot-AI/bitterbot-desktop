@@ -208,6 +208,7 @@ describe("circle lifecycle (Phase B)", () => {
     });
     render(<CirclesView />);
     await userEvent.click(await screen.findByRole("button", { name: "Open private assistant" }));
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     const chip = await screen.findByRole("button", { name: "Disable for all circles" });
     await userEvent.click(chip);
     await waitFor(() =>

@@ -93,11 +93,24 @@ export function CircleCanvas({
   // view, flash a ring, then release the focus so the next chip works too.
   useEffect(() => {
     if (!focusCardId) return;
-    document
-      .getElementById(`canvas-card-${focusCardId}`)
-      ?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    // The Work pane may still be hidden when this effect runs. Scroll once
+    // the parent has switched panes and the frame has layout.
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(`canvas-card-${focusCardId}`);
+      if (!el || !el.getClientRects().length) return;
+      el.focus({ preventScroll: true });
+      el.scrollIntoView?.({
+        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+          ? "instant"
+          : "smooth",
+        block: "center",
+      });
+    });
     const t = setTimeout(() => setFocusCard(null), 1600);
-    return () => clearTimeout(t);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(t);
+    };
   }, [focusCardId, setFocusCard]);
 
   const focusRing = (cardId: string) =>
@@ -403,6 +416,19 @@ export function CircleCanvas({
         )}
 
         {list.map((card) => {
+          const origin = card.sourceEnvelopeId && (
+            <button
+              type="button"
+              className="text-xs text-circle-you underline py-1"
+              onClick={() =>
+                useCirclesStore.setState({
+                  sourceTarget: { circleId: circle.circleId, envelopeId: card.sourceEnvelopeId! },
+                })
+              }
+            >
+              View source message
+            </button>
+          );
           const live =
             card.cardType === "negotiation" ? (
               <CardLiveLayer
@@ -459,6 +485,7 @@ export function CircleCanvas({
             return (
               <div
                 key={card.cardId}
+                tabIndex={-1}
                 id={`canvas-card-${card.cardId}`}
                 className={`relative rounded-lg border bg-card p-3${focusRing(card.cardId)}`}
               >
@@ -474,6 +501,7 @@ export function CircleCanvas({
                   <span>·</span>
                   <span>{fmtWhen(card.updatedAt)}</span>
                 </div>
+                {origin}
                 <Poll circle={circle} card={card} selfPubkey={selfPubkey} />
                 {live}
               </div>
@@ -483,6 +511,7 @@ export function CircleCanvas({
             return (
               <div
                 key={card.cardId}
+                tabIndex={-1}
                 id={`canvas-card-${card.cardId}`}
                 className={`relative${focusRing(card.cardId)}`}
               >
@@ -496,6 +525,7 @@ export function CircleCanvas({
           return (
             <div
               key={card.cardId}
+              tabIndex={-1}
               id={`canvas-card-${card.cardId}`}
               className={`relative rounded-lg border bg-card p-3${focusRing(card.cardId)}`}
             >
@@ -510,6 +540,7 @@ export function CircleCanvas({
               {card.title && (
                 <div className="text-sm font-semibold mb-1 pr-6 break-words">{card.title}</div>
               )}
+              {origin}
               {card.task && <TaskSummary circle={circle} card={card} />}
               {card.cardType === "mermaid" ? (
                 <MermaidDiagram code={card.text} />

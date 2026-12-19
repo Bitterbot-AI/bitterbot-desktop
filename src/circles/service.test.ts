@@ -16,6 +16,7 @@ import { createInvite, parseInviteCode } from "./invites.js";
 import { pendingJoinBackoffMs } from "./pending-join.js";
 import { decryptTopicFrame, parseEncryptedTopicFrame } from "./sender-keys.js";
 import { CirclesService, type FetchLike } from "./service.js";
+import { observeWorkVersion } from "./task.js";
 
 // PLAN-31 C1 end-to-end: two nodes (two DBs, two keys), a fake fetch that
 // routes each dial to the OTHER node's real A2A handlers. Exercises the full
@@ -109,6 +110,152 @@ describe("CirclesService end-to-end (two nodes)", () => {
       fetchImpl,
       keyPair: bobKey,
     });
+  });
+
+  it("protects an older owner from a silent assignment until their node supports offers", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Project" });
+    await bob.redeemInviteCode(code);
+    observeWorkVersion(anaDb, bob.pubkey, undefined, Date.now());
+    const work = {
+      circleId,
+      cardId: "work",
+      title: "Report",
+      text: "Monday",
+      cardType: "task",
+      task: { owner: bob.pubkey, offer: true, done: false, remind: false, due: null },
+    };
+    await expect(ana.putCanvasCard(work)).rejects.toThrow(/update Bitterbot/);
+    expect(bob.canvasCards(circleId)).toHaveLength(0);
+    await bob.heartbeat();
+    await ana.putCanvasCard(work);
+    expect(bob.canvasCards(circleId)[0]?.task?.offer).toBe(true);
+  });
+
+  it("links a task to the chat and binds the response to the proposed owner and revision", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Repairs" });
+    await bob.redeemInviteCode(code);
+    const { envelopeId } = await ana.sendMessage({ circleId, text: "Book the library" });
+    const work = {
+      circleId,
+      cardId: "booking",
+      title: "Book the room",
+      text: "Saturday",
+      cardType: "task",
+      sourceEnvelopeId: envelopeId,
+      task: { owner: bob.pubkey, due: "2027-02-28", offer: true, remind: true, done: false },
+    };
+    await expect(ana.putCanvasCard({ ...work, sourceEnvelopeId: "unknown" })).rejects.toThrow(
+      /no longer available/,
+    );
+    await ana.putCanvasCard(work);
+    const current = () => ana.canvasCards(circleId).find((c) => c.cardId === "booking")!;
+    const first = current();
+    expect(first.sourceEnvelopeId).toBe(envelopeId);
+    expect(first.response).toBeUndefined();
+    expect(bob.canvasCards(circleId)[0]?.revision).toBe(first.revision);
+    const answer = (status: string, note = "") => ({
+      circleId,
+      cardId: work.cardId,
+      slot: "task-response",
+      value: status + ":" + first.revision,
+      note,
+    });
+    await expect(ana.putCanvasSlice(answer("accepted"))).rejects.toThrow(/proposed owner/);
+    await expect(bob.putCanvasSlice(answer("done"))).rejects.toThrow(/proposed owner/);
+    await bob.putCanvasSlice(answer("change", "Can we move it to Sunday?"));
+    expect(current().response?.status).toBe("change");
+    await bob.putCanvasSlice(answer("declined"));
+    expect(current().response?.status).toBe("declined");
+    await bob.putCanvasSlice(answer("accepted"));
+    await bob.putCanvasSlice(answer("done", "Receipt 42"));
+    expect(current().response?.note).toBe("Receipt 42");
+    expect(current().task?.done).toBe(true);
+    await bob.putCanvasSlice(answer("reopened"));
+    expect(current().task?.done).toBe(false);
+    await ana.putCanvasCard({ ...work, text: "Revised terms", expectedRevision: first.revision });
+    expect(current().response).toBeUndefined();
+    await expect(bob.putCanvasSlice(answer("accepted"))).rejects.toThrow(/proposed owner/);
+    await expect(ana.putCanvasCard({ ...work, expectedRevision: first.revision })).rejects.toThrow(
+      /changed/,
+    );
+  });
+
+  it("rejects stale sources before a model call and a changed audience before release", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Workshop" });
+    const prompts: string[] = [];
+    const svc = new CirclesService({
+      db: anaDb,
+      config: makeConfig("Ana", "ana"),
+      keyPair: anaKey,
+      draftLlm: async (prompt) => {
+        prompts.push(prompt);
+        return "Shared draft";
+      },
+    });
+    const card = { circleId, cardId: "choice", title: "Day", text: "Saturday", cardType: "note" };
+    await ana.putCanvasCard(card);
+    const scope = { action: "reply", cardIds: [card.cardId] };
+    expect(() =>
+      svc.requestAgentReplyDraft({ circleId, scope: { ...scope, revisions: ["outdated"] } }),
+    ).toThrow(/changed/);
+    const earlier = ana.canvasCards(circleId)[0]!.contextRevision;
+    await ana.putCanvasSlice({
+      circleId,
+      cardId: card.cardId,
+      slot: "review",
+      value: "Friday",
+      note: "",
+    });
+    expect(() =>
+      svc.requestAgentReplyDraft({ circleId, scope: { ...scope, revisions: [earlier] } }),
+    ).toThrow(/changed/);
+    svc.requestAgentReplyDraft({ circleId, scope });
+    await ana.putCanvasCard({ ...card, text: "Sunday" });
+    await svc.generateAgentDrafts();
+    expect(prompts).toHaveLength(0);
+    svc.requestAgentReplyDraft({ circleId, scope });
+    await svc.generateAgentDrafts();
+    const draft = svc.agentDrafts(circleId)[0]!;
+    await expect(
+      svc.publishAgentDraft({ draftId: draft.draftId, audience: [bob.pubkey] }),
+    ).rejects.toThrow(/membership/);
+    await bob.redeemInviteCode(code);
+    await expect(svc.publishAgentDraft({ draftId: draft.draftId })).rejects.toThrow(/membership/);
+    expect(bob.messages(circleId)).toHaveLength(0);
+  });
+
+  it("distinguishes two peer speakers and a reply without passing their raw keys", async () => {
+    const circleId = ana.createCircle({ name: "Schedule" });
+    const m1 = await ana.sendMessage({ circleId, text: "I can do it" });
+    const m2 = await ana.sendMessage({ circleId, text: "Me too" });
+    const m3 = await ana.sendMessage({ circleId, text: "Which day?" });
+    const peer = pubkeyId(generateKeyPair());
+    const setAuthor = anaDb.prepare(
+      "UPDATE circle_messages SET author_pubkey=?,direction='in',reply_to=? WHERE envelope_id=?",
+    );
+    setAuthor.run(bob.pubkey, null, m1.envelopeId);
+    setAuthor.run(peer, m1.envelopeId, m2.envelopeId);
+    setAuthor.run(bob.pubkey, m2.envelopeId, m3.envelopeId);
+    let received = "";
+    const svc = new CirclesService({
+      db: anaDb,
+      keyPair: anaKey,
+      config: makeConfig("Ana", "ana"),
+      draftLlm: async (prompt) => {
+        received = prompt;
+        return "Needs an owner.";
+      },
+    });
+    svc.requestAgentReplyDraft({
+      circleId,
+      scope: { action: "tasks", messageIds: [m1.envelopeId, m2.envelopeId, m3.envelopeId] },
+    });
+    await svc.generateAgentDrafts();
+    expect(received.match(/"by":"P1"/g)).toHaveLength(2);
+    expect(received).toContain('"by":"P2"');
+    expect(received).toContain('"replyTo":"M1"');
+    expect(received).not.toContain(peer);
+    expect(received).not.toContain(bob.pubkey);
   });
 
   it("converges concurrent joins at the 15-person cap and delivers in both directions", async () => {
@@ -1478,6 +1625,7 @@ describe("CirclesService end-to-end (two nodes)", () => {
     expect(seen[0]?.lastStatus).toBe("online");
     // Mockup pin 3: the beat carries Bob's agent posture so Ana's roster can
     // answer "who and what can hear this".
+    expect(seen[0]?.workVersion).toBe(1);
     expect(seen[0]?.agentPosture).toBe(bob.selfAgentPosture());
     expect(["summon-only", "off"]).toContain(seen[0]?.agentPosture);
   });

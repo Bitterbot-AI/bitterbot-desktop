@@ -1,4 +1,14 @@
-import { ArrowDown, Pin, Reply, ShieldCheck, SmilePlus, StickyNote, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  Pin,
+  Reply,
+  ShieldCheck,
+  MoreHorizontal,
+  ListChecks,
+  CheckSquare,
+  StickyNote,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { unwrapForDisplay } from "../../lib/external-content-display";
 import { cn } from "../../lib/utils";
@@ -10,6 +20,12 @@ import {
   type CircleMessage,
   type MessageAnnotations,
 } from "../../stores/circles-store";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { initialsFor as initials, memberColor } from "./circle-identity";
 import { CircleMarkdown } from "./CircleMarkdown";
 import { buildTimeline, fmtFullDate, fmtTime } from "./timeline";
@@ -71,7 +87,7 @@ interface Props {
    */
   onDelete?: (m: CircleMessage, own: boolean) => void;
   /** Promote a message to a canvas note card (unwrapped display text). */
-  onAddToCanvas?: (m: CircleMessage, text: string) => void;
+  onAddToCanvas?: (m: CircleMessage, text: string, kind: "task" | "decision" | "note") => void;
 }
 
 function TimelineSkeleton() {
@@ -117,7 +133,6 @@ export function CircleMessageList({
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [pendingNew, setPendingNew] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -251,17 +266,23 @@ export function CircleMessageList({
     if (el) {
       (el as HTMLElement).scrollIntoView?.({ block: "center" });
       setHighlightId(focusEnvelopeId);
-      const t = setTimeout(() => setHighlightId(null), 1800);
+      (el as HTMLElement).focus({ preventScroll: true });
       onFocusConsumed?.();
-      return () => clearTimeout(t);
+      return;
     }
     useCirclesStore
       .getState()
       .setNotice(
-        "That pinned message is older than the loaded history — use “Load earlier messages” to reach it.",
+        "That message is unavailable in the loaded history. Try loading earlier messages.",
       );
     onFocusConsumed?.();
   }, [focusEnvelopeId, onFocusConsumed]);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const timer = setTimeout(() => setHighlightId(null), 1800);
+    return () => clearTimeout(timer);
+  }, [highlightId]);
 
   const loadOlder = async () => {
     const el = scrollRef.current;
@@ -362,7 +383,7 @@ export function CircleMessageList({
           const continuation = item.isContinuation && !isPinned;
           const toggle = (emoji: string) => {
             if (!onToggleReaction) return;
-            setPickerFor(null);
+
             onToggleReaction(m, emoji);
           };
           if (m.deleted) {
@@ -393,101 +414,87 @@ export function CircleMessageList({
           return (
             <div
               key={m.messageId}
+              tabIndex={-1}
               data-envelope={m.envelopeId ?? undefined}
               className={cn(
-                "group relative flex gap-3 rounded-md transition-colors duration-500",
+                "group relative flex gap-3 pr-10 rounded-md transition-colors duration-500",
                 continuation ? "mt-0.5" : "mt-3",
                 arrivedIds.has(m.messageId) && "motion-enter-conversation",
                 !!m.envelopeId && highlightId === m.envelopeId && "bg-circle-you-soft/60",
               )}
             >
-              <div className="absolute right-0 top-0 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center rounded-md border bg-background/95 shadow-sm px-0.5">
-                {m.envelopeId && onToggleReaction && (
-                  <button
-                    type="button"
-                    onClick={() => setPickerFor(pickerFor === m.messageId ? null : m.messageId)}
-                    aria-label="Add reaction"
-                    className="text-muted-foreground hover:text-foreground p-1 rounded"
-                  >
-                    <SmilePlus className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {m.envelopeId && onTogglePin && (
-                  <button
-                    type="button"
-                    onClick={() => onTogglePin(m, !isPinned)}
-                    aria-label={isPinned ? "Unpin message" : "Pin message"}
-                    className={cn(
-                      "p-1 rounded hover:text-foreground",
-                      isPinned ? "text-circle-you" : "text-muted-foreground",
-                    )}
-                  >
-                    <Pin className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onReply(m)}
-                  aria-label={`Reply to ${name}`}
-                  className="text-muted-foreground hover:text-foreground p-1 rounded"
-                >
-                  <Reply className="w-3.5 h-3.5" />
-                </button>
-                {m.envelopeId && onThread && (
-                  <button className="p-1 text-xs" onClick={() => onThread(m)}>
-                    Thread
-                  </button>
-                )}
-                {m.envelopeId && onAsk && m.kind !== "system" && (
-                  <button
-                    className="p-1 text-xs text-circle-agent"
-                    aria-label="Ask privately about message"
-                    onClick={() => onAsk(m)}
-                  >
-                    Ask
-                  </button>
-                )}
-                {onAddToCanvas && (
-                  <button
-                    type="button"
-                    onClick={() => onAddToCanvas(m, display.text)}
-                    aria-label="Add to canvas"
-                    title="Add to the shared canvas"
-                    className="text-muted-foreground hover:text-foreground p-1 rounded"
-                  >
-                    <StickyNote className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {m.envelopeId && onDelete && (
-                  <button
-                    type="button"
-                    onClick={() => onDelete(m, isSelf)}
-                    aria-label={isSelf ? "Delete message" : "Hide message for me"}
-                    title={isSelf ? "Delete for everyone" : "Hide on this device"}
-                    className="text-muted-foreground hover:text-danger p-1 rounded"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              {pickerFor === m.messageId && (
-                <div className="absolute right-0 top-6 z-10 flex gap-1 rounded-lg border bg-popover p-1 shadow-md">
-                  {REACTION_PALETTE.map((e) => (
+              <div className="absolute right-0 top-0">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
                     <button
-                      key={e}
                       type="button"
-                      onClick={() => toggle(e)}
-                      aria-label={`React ${e}`}
-                      className={cn(
-                        "text-base leading-none p-1 rounded hover:bg-muted/90",
-                        myEmojis.has(e) && "bg-circle-you-soft",
-                      )}
+                      aria-label={"Message actions for " + name}
+                      title="Message actions"
+                      className="grid h-9 w-10 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:ring-2"
                     >
-                      {e}
+                      <MoreHorizontal className="w-5 h-5" />
                     </button>
-                  ))}
-                </div>
-              )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="max-h-[70dvh] overflow-y-auto w-60 [&_[role=menuitem]]:min-h-10"
+                  >
+                    {m.envelopeId && onToggleReaction && (
+                      <div className="grid grid-cols-6">
+                        {REACTION_PALETTE.map((e) => (
+                          <DropdownMenuItem
+                            key={e}
+                            aria-label={"React " + e}
+                            className={cn(
+                              "justify-center",
+                              myEmojis.has(e) && "bg-circle-you-soft",
+                            )}
+                            onSelect={() => toggle(e)}
+                          >
+                            {e}
+                          </DropdownMenuItem>
+                        ))}
+                      </div>
+                    )}
+                    <DropdownMenuItem onSelect={() => onReply(m)}>
+                      <Reply /> Reply to {name}
+                    </DropdownMenuItem>
+                    {m.envelopeId && onThread && (
+                      <DropdownMenuItem onSelect={() => onThread(m)}>Open thread</DropdownMenuItem>
+                    )}
+                    {m.envelopeId && onAsk && m.kind !== "system" && (
+                      <DropdownMenuItem onSelect={() => onAsk(m)}>
+                        Ask privately about message
+                      </DropdownMenuItem>
+                    )}
+                    {m.envelopeId && onAddToCanvas && m.kind !== "system" && (
+                      <>
+                        <DropdownMenuItem onSelect={() => onAddToCanvas(m, display.text, "task")}>
+                          <CheckSquare /> Create task
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => onAddToCanvas(m, display.text, "decision")}
+                        >
+                          <ListChecks /> Start decision
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => onAddToCanvas(m, display.text, "note")}>
+                          <StickyNote /> Add to canvas
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    {m.envelopeId && onTogglePin && (
+                      <DropdownMenuItem onSelect={() => onTogglePin(m, !isPinned)}>
+                        <Pin /> {isPinned ? "Unpin message" : "Pin message"}
+                      </DropdownMenuItem>
+                    )}
+                    {m.envelopeId && onDelete && (
+                      <DropdownMenuItem onSelect={() => onDelete(m, isSelf)}>
+                        <Trash2 /> {isSelf ? "Delete message" : "Hide message for me"}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
               {continuation ? (
                 // Continuation gutter: avatar-width, hover-revealed timestamp.
                 <div className="w-8 shrink-0 flex items-start justify-end pt-1">

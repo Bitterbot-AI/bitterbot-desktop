@@ -10,6 +10,7 @@ import { CircleRail } from "./CircleRail";
 import { CircleRightPane } from "./CircleRightPane";
 import { CirclesWelcome } from "./CirclesWelcome";
 import { InvitePanel } from "./InvitePanel";
+import { PersonalWork } from "./PersonalWork";
 import { StartCircleDialog } from "./StartCircleDialog";
 
 // A narrow workspace opens on chat. A wide one can show a second panel.
@@ -28,6 +29,7 @@ export function CirclesView() {
     loadDrafts,
     focusCardId,
     assistantTarget,
+    sourceTarget,
     setNotice,
   } = useCirclesStore();
   const [showInvite, setShowInvite] = useState(false);
@@ -53,21 +55,22 @@ export function CirclesView() {
   }, [refresh]);
 
   const panel = useRef<HTMLDivElement>(null);
-  const [pane, setPane] = useState<"chat" | "canvas" | "members">(() =>
-    window.innerWidth < 850 ? "chat" : "canvas",
+  const [pane, setPane] = useState<"chat" | "canvas" | "members" | "you" | "changes">(() =>
+    window.innerWidth < 980 ? "chat" : "canvas",
   );
+  // Measure the actual workspace once it mounts. The app rail can be collapsed.
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
     const width = el.clientWidth;
-    if (width && width < 720) setPane("chat");
+    if (width && width < 980 && !useCirclesStore.getState().focusCardId) setPane("chat");
   }, [activeCircleId, loading]);
   useEffect(() => {
     if (focusCardId) setPane("canvas");
   }, [focusCardId]);
   useEffect(() => {
-    if (assistantTarget) setPane("chat");
-  }, [assistantTarget]);
+    if (assistantTarget || sourceTarget) setPane("chat");
+  }, [assistantTarget, sourceTarget]);
   const onCirclesEvent = useCallback(
     (payload: unknown) => {
       if (!activeCircleId) return;
@@ -121,6 +124,21 @@ export function CirclesView() {
     );
   }
 
+  const personal = pane === "you" || pane === "changes";
+  const choose = (id: string) => {
+    setPane("chat");
+    selectCircle(id);
+  };
+  const openWork = (id: string, cardId?: string) => {
+    if (activeCircleId !== id) selectCircle(id);
+    if (cardId) {
+      setPane("canvas");
+      useCirclesStore.getState().setFocusCard(cardId);
+    } else {
+      setPane("chat");
+      useCirclesStore.setState({ reviewTarget: id });
+    }
+  };
   const activeCircle = circles.find((c) => c.circleId === activeCircleId) ?? null;
 
   return (
@@ -143,35 +161,68 @@ export function CirclesView() {
         </div>
       )}
 
-      <div className="@container flex flex-1 min-h-0">
-        <CircleRail
-          circles={circles}
-          activeCircleId={activeCircleId}
-          onSelect={selectCircle}
-          onAdd={() => setShowInvite(true)}
-        />
-
+      <div className="@container/shell flex flex-1 min-h-0">
+        <div className="hidden @min-[760px]/shell:flex shrink-0">
+          <CircleRail
+            circles={circles}
+            activeCircleId={activeCircleId}
+            onSelect={choose}
+            onAdd={() => setShowInvite(true)}
+          />
+        </div>
         {activeCircle ? (
           <div ref={panel} className="@container flex-1 min-w-0 min-h-0 flex flex-col">
-            <div className="flex flex-wrap gap-1 border-b px-3 py-1.5 text-xs items-center">
-              {(["chat", "canvas", "members"] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  aria-pressed={p === pane}
-                  onClick={() => setPane(p === pane ? "chat" : p)}
-                  className={
-                    p === pane
-                      ? "bg-muted px-3 py-1.5 rounded-md font-semibold capitalize"
-                      : "hover:bg-muted capitalize px-3 py-1.5 rounded-md"
-                  }
-                >
-                  {p}
-                </button>
-              ))}
+            <div className="flex flex-wrap gap-1 border-b px-2 py-1 text-xs items-center min-w-0">
+              <select
+                aria-label="Switch circle"
+                className="max-w-28 shrink min-w-0 rounded bg-muted py-2 px-1 @min-[760px]/shell:hidden"
+                value={activeCircle.circleId}
+                onChange={(e) =>
+                  e.target.value === "+" ? setShowInvite(true) : choose(e.target.value)
+                }
+              >
+                {circles.map((c) => (
+                  <option key={c.circleId} value={c.circleId}>
+                    {c.name}
+                    {c.unread ? " (" + c.unread + ")" : ""}
+                  </option>
+                ))}
+                <option value="+">Create or join…</option>
+              </select>
+              <button
+                className="ml-auto @min-[460px]:hidden text-circle-you px-2 py-2"
+                onClick={() => setShowInvite(true)}
+              >
+                Create or join
+              </button>
+              <div className="flex min-w-0 flex-1 basis-[290px] overflow-x-auto items-center gap-1 [&>button]:shrink-0 [&>button]:min-h-10 [&>button]:px-1.5">
+                {(["chat", "canvas", "you", "changes", "members"] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={p === pane}
+                    onClick={() => setPane(p === pane ? "chat" : p)}
+                    className={
+                      p === pane
+                        ? "bg-muted px-3 py-1.5 rounded-md font-semibold"
+                        : "hover:bg-muted px-3 py-1.5 rounded-md"
+                    }
+                  >
+                    {
+                      {
+                        chat: "Chat",
+                        canvas: "Work",
+                        you: "For you",
+                        changes: "Catch up",
+                        members: "Members",
+                      }[p]
+                    }
+                  </button>
+                ))}
+              </div>
               <select
                 aria-label="New circle from template"
-                className="ml-auto max-w-24 @min-[390px]:max-w-36 bg-background rounded border p-1"
+                className="ml-auto hidden @min-[620px]:block max-w-28 bg-background rounded border p-1"
                 value=""
                 onChange={(e) =>
                   setStarter(CIRCLE_STARTERS.find((x) => x.id === e.target.value) ?? null)
@@ -185,10 +236,21 @@ export function CirclesView() {
                 ))}
               </select>
             </div>
-            <div className="flex flex-1 min-h-0 flex-col @min-[720px]:flex-row">
+            {personal && (
+              <PersonalWork
+                key={pane + activeCircle.circleId}
+                circle={activeCircle}
+                mode={pane}
+                back={() => setPane("chat")}
+                open={openWork}
+              />
+            )}
+            <div
+              className={personal ? "hidden" : "flex flex-1 min-h-0 flex-col @min-[980px]:flex-row"}
+            >
               <div
                 className={
-                  (pane === "chat" ? "flex" : "hidden @min-[720px]:flex") +
+                  (pane === "chat" ? "flex" : "hidden @min-[980px]:flex") +
                   " flex-col flex-1 min-w-0 min-h-0"
                 }
               >
@@ -196,10 +258,10 @@ export function CirclesView() {
                   key={activeCircle.circleId}
                   circle={activeCircle}
                   selfPubkey={status?.pubkey}
-                  visible={pane === "chat"}
+                  visible={personal ? false : pane === "chat" ? true : undefined}
                 />
               </div>
-              <div className={pane === "chat" ? "hidden" : "contents"}>
+              <div className={pane === "chat" || personal ? "hidden" : "contents"}>
                 <CircleRightPane
                   key={activeCircle.circleId}
                   circle={activeCircle}

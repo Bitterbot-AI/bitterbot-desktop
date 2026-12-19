@@ -191,6 +191,7 @@ export function InvitePanel({
       const res = await request<{
         circleName: string;
         inviterName: string | null;
+        circleId?: string;
         status?: "connected" | "pending";
       }>("circles.join", { code: joinPreview.code });
       const by = res.inviterName ? ` (invited by ${res.inviterName})` : "";
@@ -201,7 +202,8 @@ export function InvitePanel({
       );
       setJoinCode("");
       setJoinPreview(null);
-      void refresh();
+      await refresh();
+      if (res.circleId && res.status === "connected") selectCircle(res.circleId);
       onClose();
     } catch (err) {
       setJoinPreview(null);
@@ -209,7 +211,7 @@ export function InvitePanel({
     } finally {
       setJoining(false);
     }
-  }, [request, joinPreview, joining, refresh, setNotice, onClose]);
+  }, [request, joinPreview, joining, refresh, setNotice, onClose, selectCircle]);
 
   return (
     <div
@@ -218,7 +220,7 @@ export function InvitePanel({
       role="presentation"
     >
       <div
-        className="w-full max-w-md rounded-2xl border bg-background shadow-xl p-5 space-y-5"
+        className="w-full max-w-md max-h-[90dvh] overflow-auto rounded-2xl border bg-background shadow-xl p-5 space-y-5"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

@@ -17,6 +17,7 @@ export interface CircleMember {
   lastSeenAt: number | null;
   lastStatus: string | null;
   /** Their agent's posture ("summon-only" | "off"); null until their node reports it. */
+  workVersion?: number | null;
   agentPosture?: string | null;
 }
 
@@ -133,6 +134,7 @@ export interface TabBalances {
 }
 
 export interface CirclesStatus {
+  workVersion?: number;
   enabled: boolean;
   pubkey?: string;
   connectionCount?: number;
@@ -151,12 +153,21 @@ export interface CanvasSlice {
 }
 
 export type TaskDetails = {
+  offer?: true;
   owner: string | null;
   due: string | null;
   done: boolean;
   remind: boolean;
 };
 export interface CanvasCard {
+  revision?: string;
+  contextRevision?: string;
+  sourceEnvelopeId?: string;
+  response?: {
+    status: "accepted" | "change" | "declined" | "done" | "reopened";
+    note: string;
+    updatedAt: number;
+  };
   task?: TaskDetails;
   cardId: string;
   cardType: string;
@@ -184,6 +195,8 @@ export interface RemovedCanvasCard {
  * edited) is the consent tap that actually sends it to the circle.
  */
 export type AssistantScope = {
+  model?: string;
+  revisions?: string[];
   sourceIds?: string[];
   weekly?: boolean;
   action: "reply" | "catchup" | "brief" | "tasks" | "compare" | "conflicts" | "research" | "match";
@@ -193,11 +206,14 @@ export type AssistantScope = {
 };
 export type AssistantMode = "off" | "request" | "proactive";
 export type AssistantState = {
+  scopedReview?: boolean;
   routine?: { action: "catchup" | "tasks" | "brief"; nextAt: number; guidance: string } | null;
   mode: AssistantMode;
   enabled: boolean;
   model: string;
   jobs: {
+    weekly?: number;
+    action?: AssistantScope["action"];
     draftId: string;
     kind: string;
     cardId?: string | null;
@@ -392,6 +408,9 @@ export interface CirclesState {
   noticeLevel: "info" | "error";
   /** §3.2.8: a chat item's card chip focuses its card on the canvas. */
   focusCardId: string | null;
+  privateNotes?: Record<string, string>;
+  reviewTarget?: string;
+  sourceTarget?: { circleId: string; envelopeId: string };
   /** Invite code delivered by a bitterbot://join deep link, awaiting the
    * invite panel's verified prefill (never auto-joined). */
   pendingJoinCode: string | null;
@@ -454,6 +473,7 @@ export interface CirclesState {
     draftId: string,
     text: string,
     destination?: "canvas" | "review" | "procedure",
+    reviewedAudience?: string[],
   ) => Promise<boolean>;
   discardDraft: (circleId: string, draftId: string) => Promise<boolean>;
   send: (circleId: string, text: string, replyTo?: string) => Promise<boolean>;
@@ -471,6 +491,7 @@ export interface CirclesState {
     cardId?: string,
     cardType?: string,
     task?: TaskDetails,
+    link?: { sourceEnvelopeId?: string; expectedRevision?: string },
   ) => Promise<boolean>;
   putDecision: (circleId: string, question: string, options: string[]) => Promise<boolean>;
   putStudyGuide: (circleId: string, title: string, sections: string[]) => Promise<boolean>;

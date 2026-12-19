@@ -7,6 +7,7 @@ import {
   type AssistantScope,
 } from "../../stores/circles-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { OfferActions, taskStatus, isCommitted, snoozeKey, localDay } from "./TaskOffer";
 
 type Context = { card: CanvasCard; circle: Circle };
 type Revision = {
@@ -66,7 +67,13 @@ export function WorkComposer({ circle }: { circle: Circle }) {
         undefined,
         type,
         type === "task"
-          ? { owner: person || null, due: date || null, done: false, remind }
+          ? {
+              owner: person || null,
+              due: date || null,
+              done: false,
+              remind,
+              ...(person ? { offer: true as const } : {}),
+            }
           : undefined,
       )
     )
@@ -75,25 +82,38 @@ export function WorkComposer({ circle }: { circle: Circle }) {
   };
   return (
     <div className="space-y-2">
-      <details open={type ? true : undefined}>
+      <button
+        type="button"
+        className="text-sm text-circle-you font-medium rounded-md border px-3 py-2"
+        aria-pressed={type === "task"}
+        onClick={() => {
+          reset();
+          setType("task");
+        }}
+      >
+        + Task
+      </button>
+      <details open={type && type !== "task" ? true : undefined}>
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
           More card types
         </summary>
         <div className="flex gap-1 flex-wrap mt-2">
-          {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
-            <button
-              type="button"
-              key={k}
-              className={button}
-              aria-pressed={type === k}
-              onClick={() => {
-                reset();
-                setType(k);
-              }}
-            >
-              {labels[k]}
-            </button>
-          ))}
+          {(Object.keys(labels) as (keyof typeof labels)[])
+            .filter((k) => k !== "task")
+            .map((k) => (
+              <button
+                type="button"
+                key={k}
+                className={button}
+                aria-pressed={type === k}
+                onClick={() => {
+                  reset();
+                  setType(k);
+                }}
+              >
+                {labels[k]}
+              </button>
+            ))}
         </div>
       </details>
       {type && (
@@ -129,6 +149,12 @@ export function WorkComposer({ circle }: { circle: Circle }) {
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
+          )}
+          {type === "task" && person && (
+            <p className="text-xs">
+              This sends an offer. The owner must accept before reminders start. Earlier versions
+              may show only the assignment.
+            </p>
           )}
           {type === "task" && person && date && (
             <label className="text-xs block">
@@ -335,7 +361,8 @@ export function WorkCardActions({ circle, card }: Context) {
                 Use a copy
               </button>
             )}
-            {card.cardType === "task" && (
+            {card.task?.offer && <OfferActions key={card.revision} circle={circle} card={card} />}
+            {card.cardType === "task" && !card.task?.offer && (
               <button
                 className={button}
                 onClick={() =>
@@ -434,17 +461,13 @@ export function WorkCardActions({ circle, card }: Context) {
   );
 }
 
-function localDay() {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
 export function TaskSummary({ circle, card }: Context) {
   const t = card.task;
   if (!t) return null;
   const person = circle.members.find((m) => m.memberPubkey === t.owner);
   return (
     <p className="text-xs text-muted-foreground">
-      {t.done ? "Done" : "Open"} ·{" "}
+      {taskStatus(card, circle)} ·{" "}
       {person ? memberName(person) : t.owner ? "Former member" : "Unassigned"}
       {t.due && (
         <>
@@ -452,15 +475,15 @@ export function TaskSummary({ circle, card }: Context) {
           · {t.due < localDay() && !t.done ? "Overdue" : "Due"} {t.due}
         </>
       )}
-      {t.remind && !t.done ? " · Reminder on" : ""}
+      {t.remind && person && isCommitted(card) && !t.done ? " · Reminder on" : ""}
     </p>
   );
 }
 export function DueTasks({ circle }: { circle: Circle }) {
   const cards = useCirclesStore((s) => s.cardsByCircle?.[circle.circleId]);
-  const key = "circles.snooze." + circle.circleId;
+  const key = (card: CanvasCard) => snoozeKey(circle.circleId, card);
   const [today, setToday] = useState(localDay);
-  const [snoozed, setSnoozed] = useState(() => localStorage.getItem(key));
+  const [, refresh] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setToday(localDay()), 60000);
     return () => clearInterval(timer);
@@ -468,9 +491,15 @@ export function DueTasks({ circle }: { circle: Circle }) {
   const self = circle.members.find((m) => m.isSelf)?.memberPubkey;
   const due = cards?.filter(
     (c) =>
-      c.task?.owner === self && c.task?.remind && !c.task.done && c.task.due && c.task.due <= today,
+      isCommitted(c) &&
+      localStorage.getItem(key(c)) !== today &&
+      c.task?.owner === self &&
+      c.task?.remind &&
+      !c.task.done &&
+      c.task.due &&
+      c.task.due <= today,
   );
-  if (!self || !due?.length || snoozed === today) return null;
+  if (!self || !due?.length) return null;
   return (
     <div className="flex gap-2 items-center py-1 px-3 text-xs border-b" role="status">
       <button
@@ -482,8 +511,8 @@ export function DueTasks({ circle }: { circle: Circle }) {
       <button
         className="ml-auto shrink-0"
         onClick={() => {
-          localStorage.setItem(key, today);
-          setSnoozed(today);
+          localStorage.setItem(key(due[0]), today);
+          refresh((n) => n + 1);
         }}
       >
         Snooze until tomorrow

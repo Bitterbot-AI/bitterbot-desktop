@@ -32,7 +32,12 @@ export function stubRpcs(enabled = true) {
   requestMock.mockImplementation((method: string) => {
     switch (method) {
       case "circles.status":
-        return Promise.resolve({ enabled, pubkey: "ed25519:self", displayName: "Bitterbot agent" });
+        return Promise.resolve({
+          enabled,
+          workVersion: 1,
+          pubkey: "ed25519:self",
+          displayName: "Bitterbot agent",
+        });
       case "circles.self.setName":
         return Promise.resolve({ ok: true, displayName: "Vic" });
       case "circles.list":

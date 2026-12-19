@@ -40,14 +40,24 @@ export function AgentDraftCard({
   const consent = useDraftConsent(draft.content);
   const [busy, setBusy] = useState(false);
 
-  const publish = async (destination?: "canvas" | "review" | "procedure") => {
-    const out = consent.finalText();
-    if (!out || busy) return;
+  type Destination = "canvas" | "review" | "procedure" | "chat";
+  const [destination, setDestination] = useState<Destination>(
+    draft.scope?.action === "research" && draft.scope.cardIds?.length === 1 ? "review" : "chat",
+  );
+  const [review, setReview] = useState<{ text: string; audience: string } | null>(null);
+  const audience = JSON.stringify(circle.members.map((m) => m.memberPubkey).sort());
+  const publish = async () => {
+    if (!review || busy || review.audience !== audience) return;
     setBusy(true);
-    await publishDraft(circle.circleId, draft.draftId, out, destination);
+    await publishDraft(
+      circle.circleId,
+      draft.draftId,
+      review.text,
+      destination === "chat" ? undefined : destination,
+      circle.members.map((m) => m.memberPubkey).sort(),
+    );
     setBusy(false);
   };
-
   const discard = async () => {
     if (busy) return;
     setBusy(true);
@@ -55,6 +65,38 @@ export function AgentDraftCard({
     setBusy(false);
   };
 
+  if (review)
+    return (
+      <section className="rounded-xl border p-3 space-y-2 text-sm">
+        <strong>Share with {circle.name}</strong>
+        <p className="text-xs">
+          {circle.members.map((m) => (m.isSelf ? "You" : memberName(m))).join(", ")} ·{" "}
+          {destination === "chat"
+            ? "Chat · Agent reply"
+            : destination === "review"
+              ? "Review on the shared card"
+              : destination === "procedure"
+                ? "Shared procedure"
+                : "Shared canvas"}
+        </p>
+        <div className="bg-card rounded p-3 whitespace-pre-wrap break-words">{review.text}</div>
+        {review.audience !== audience && (
+          <p role="alert">The membership changed. Go back and review who can see this.</p>
+        )}
+        <div className="flex gap-2 flex-wrap">
+          <button disabled={busy} onClick={() => setReview(null)} className="p-2">
+            Back to draft
+          </button>
+          <button
+            disabled={busy || review.audience !== audience}
+            className="min-h-11 px-3 bg-circle-you text-circle-you-fg rounded-lg disabled:opacity-50"
+            onClick={() => void publish()}
+          >
+            Share with {circle.members.length} {circle.members.length === 1 ? "member" : "members"}
+          </button>
+        </div>
+      </section>
+    );
   return (
     <div className="mx-3 mb-1 rounded-lg border border-circle-agent/40 border-l-2 border-l-circle-agent bg-circle-agent-soft/50 p-2.5 space-y-1.5">
       <div className="flex items-center gap-1.5 text-xs">
@@ -110,43 +152,30 @@ export function AgentDraftCard({
             Edit first
           </button>
         )}
-        {draft.scope?.action !== "match" && (
+        {draft.scope?.action !== "match" && draft.kind !== "study" && (
           <>
-            {draft.scope?.action === "research" && draft.scope.cardIds?.length === 1 && (
-              <button
-                disabled={busy || !consent.finalText()}
-                className="text-xs text-circle-you"
-                onClick={() => void publish("review")}
-              >
-                Contribute to card
-              </button>
-            )}
             {draft.scope && (
-              <button
-                type="button"
-                className="text-xs text-circle-you"
-                disabled={busy || !consent.finalText()}
-                onClick={() => void publish("procedure")}
+              <select
+                className="text-xs rounded-lg border bg-background p-2"
+                aria-label="Share destination"
+                value={destination}
+                onChange={(e) => setDestination(e.target.value as Destination)}
               >
-                Share as procedure
-              </button>
-            )}
-            {draft.scope && (
-              <button
-                className="text-xs text-circle-you"
-                disabled={!consent.finalText() || busy}
-                onClick={() => void publish("canvas")}
-              >
-                Share on canvas
-              </button>
+                <option value="chat">Chat</option>
+                {draft.scope.action === "research" && draft.scope.cardIds?.length === 1 && (
+                  <option value="review">Contribute to card</option>
+                )}
+                <option value="canvas">Shared canvas</option>
+                <option value="procedure">Shared procedure</option>
+              </select>
             )}
             <button
               type="button"
-              onClick={() => void publish()}
+              className="text-xs font-medium px-3 py-2 rounded-lg bg-circle-agent text-circle-agent-fg disabled:opacity-50"
               disabled={!consent.finalText() || busy}
-              className="text-xs font-medium px-3 py-1 rounded bg-circle-agent text-circle-agent-fg disabled:opacity-50"
+              onClick={() => setReview({ text: consent.finalText(), audience })}
             >
-              Publish to circle
+              Review before sharing
             </button>
           </>
         )}

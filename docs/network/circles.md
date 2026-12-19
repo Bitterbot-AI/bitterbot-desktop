@@ -50,6 +50,13 @@ Design docs: `docs/plans/PLAN-31-CIRCLES.md` (v1),
 
 ---
 
+## Circles roadmap
+
+Phases 9–12 cover responsive chat, private requests, shared tasks and returning
+to several circles. [Phase 12A, guest participation](./circles-guest-plan.md)
+comes before the next agent features. The current browser page verifies an
+invitation. Answering in a browser without a node is still planned.
+
 ## Start with useful work
 
 Open **Circles** in the main navigation. If you have no active circle, choose
@@ -63,23 +70,52 @@ Markdown headings, lists, and links. Embedded images are shown as references
 without loading them. Study guides accept contributions to each section.
 
 Open **Members** to invite someone. Members can see the shared canvas.
-Use **Templates** above the conversation to start another circle.
+Use **Templates** above the conversation to start another circle. On a small
+screen use the circle picker and **Create or join**.
+
+### Keep track of shared work
+
+Use **…** on a message to create a note, offer a task or start a decision.
+Review the prefilled text before saving. These actions work without a model.
+**View source message** returns to the conversation when the original is
+available on this node. A shared card keeps its own copy of the text.
+
+- **Work** opens the shared canvas. An offer stays unconfirmed until the
+  proposed owner accepts. They can decline, request a change with a note,
+  complete the task with a link or note, and reopen it. Changing terms
+  creates a new offer. Older assignments show that acceptance is unknown.
+  If an owner leaves, the author sees **Needs a new owner**. The gateway
+  checks signed presence for task support. A known older owner must update.
+  With no recent report, support is unknown and the offer stays unconfirmed
+  until a compatible owner responds.
+- **For you** collects open requests, changes and commitments from active
+  and frozen circles. Hide agent approvals, snooze a single item until the
+  next local day, or refresh. Checking other circles’ cards leaves chat
+  unread. Follow a card to open its circle.
+- **Catch up** compares loaded messages and shared cards with the saved
+  read marker. It shows recent messages and changed work without sending
+  anything to a model. Load earlier messages or check history when the
+  local copy is incomplete.
 
 ### Use the assistant privately
 
-1. Choose **Assistant** or use the sparkle beside the composer. Leave
-   **In this circle** set to **On request** for manual assistance.
+1. Choose **Assistant** in the conversation header. **Settings** contains
+   the per-circle mode and the switch for all circles. The default is
+   **On request**. Escape returns to your unsent chat.
 2. Choose **Catch me up** to review recent activity, or **Extract tasks**
    to find commitments. Expand **Review sources** before asking. Only loaded
    messages are available, with up to 30 messages and six cards per request.
    To use a card alone, choose **No chat** and select the card.
 3. Click **Ask privately**. The configured model receives the chosen context.
    Use the source buttons to check the result. Review individual lines or
-   edit the draft before publishing. You can discard it at any time.
+   edit the draft. Choose a destination, then **Review before sharing** to
+   check the exact text and recipients. On an updated gateway, a change
+   to the selected context, model, mode or membership can require a new
+   request. Discard drafts you no longer need.
 
 ### Work together on a decision
 
-- Use **Canvas** and **Decision** to ask a question. Each member can vote
+- Use **Work** and **Decision** to ask a question. Each member can vote
   and change their vote before the poll closes. **Match privately** under a
   poll's Assistant menu helps compare the options with your own preferences.
 - For a question that needs evidence, expand **More card types** and select
@@ -92,7 +128,7 @@ Use **Templates** above the conversation to start another circle.
   Choose **Add public evidence** to search or load a page explicitly.
 - Record the outcome as a brief or a task. Use **History** on the card to
   compare versions. Tasks can name a current member and a due date. Enable
-  the reminder to show it inside Circles on the assignee’s local due date.
+  the reminder to show accepted work inside Circles on the local due date.
   Marking a task done clears the reminder. Assignment grants no permissions.
 
 Joining now attempts to load the inviter's existing canvas over its reachable
@@ -242,7 +278,7 @@ so the UI renders collision cues rather than pretending uniqueness.
   author can tombstone it). Deleting someone else's message hides it on
   your node only. Honor-system by construction: a modified peer node can
   keep its copy, and the UI never promises otherwise.
-- Switch between **Chat**, **Canvas** and **Members**. Widen the window to see
+- Switch between **Chat**, **Work**, **For you**, **Catch up** and **Members**. Widen the window to see
   chat beside a panel. Search covers loaded messages. Load older pages for
   more history. Unsent chat text stays in memory for each circle. Following
   threads and muting badges are local choices.
@@ -251,7 +287,7 @@ so the UI renders collision cues rather than pretending uniqueness.
   not that a person read it. Retry reuses the signed message for failed or
   stalled recipients. The creator introduces new members after they join and
   retries on subsequent heartbeats.
-- Use **Canvas** to share a note from chat, create a task with an owner and
+- Use **Work** to share a note from chat, create a task with an owner and
   due date, take a poll, draft a brief or request independent reviews. Polls
   accept one current vote per person without agent enrollment. Open History
   to compare signed card revisions. Reviews are voluntary. Each contributor
