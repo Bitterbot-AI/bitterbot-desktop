@@ -506,12 +506,37 @@ describe("CirclesView", () => {
     await userEvent.clear(box);
     await userEvent.type(box, "Thursday at 7 works better.");
     await userEvent.click(screen.getByRole("button", { name: /Publish to circle/i }));
+    const publish = await screen.findByRole("button", { name: "Publish to Thursday club" });
+    expect(requestMock).not.toHaveBeenCalledWith(
+      "circles.drafts.publishReviewed",
+      expect.anything(),
+    );
+    expect(screen.getByText(/Current members · Bob/)).toBeTruthy();
+    await userEvent.click(publish);
     await waitFor(() =>
-      expect(requestMock).toHaveBeenCalledWith("circles.drafts.publish", {
+      expect(requestMock).toHaveBeenCalledWith("circles.drafts.publishReviewed", {
+        circleId: "c1",
+        token: "check",
         draftId: "dr1",
         text: "Thursday at 7 works better.",
       }),
     );
+  });
+
+  it("keeps a preview private on Escape and never falls back to an unreviewed publish", async () => {
+    stubRpcs();
+    render(<CirclesView />);
+    await openTray();
+    await userEvent.click(await screen.findByRole("button", { name: /Publish to circle/i }));
+    await screen.findByRole("dialog", { name: /Thursday club/ });
+    expect(document.activeElement?.textContent).toBe("Keep private");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Thursday club/ })).toBeNull());
+    expect(
+      requestMock.mock.calls.some(([method]) =>
+        String(method).startsWith("circles.drafts.publish"),
+      ),
+    ).toBe(false);
   });
 
   it("Phase B: discarding the draft never sends anything", async () => {
@@ -607,8 +632,17 @@ describe("CirclesView", () => {
     await openTray();
     expect(screen.getByRole("button", { name: /^share$/ })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: /Publish to circle/i }));
+    const publish = await screen.findByRole("button", { name: "Publish to Thursday club" });
+    expect(requestMock).not.toHaveBeenCalledWith(
+      "circles.drafts.publishReviewed",
+      expect.anything(),
+    );
+    expect(screen.getByText(/Current members · Bob/)).toBeTruthy();
+    await userEvent.click(publish);
     await waitFor(() =>
-      expect(requestMock).toHaveBeenCalledWith("circles.drafts.publish", {
+      expect(requestMock).toHaveBeenCalledWith("circles.drafts.publishReviewed", {
+        circleId: "c1",
+        token: "check",
         draftId: "dr9",
         text: "Thursday 7pm works.",
       }),
@@ -626,8 +660,17 @@ describe("CirclesView", () => {
     expect(screen.getAllByText(/Your agent drafted a reply/i)).toHaveLength(1);
     // The tap ships it through the same consent path as every draft.
     await userEvent.click(screen.getByRole("button", { name: /Add it/i }));
+    const publish = await screen.findByRole("button", { name: "Publish to Thursday club" });
+    expect(requestMock).not.toHaveBeenCalledWith(
+      "circles.drafts.publishReviewed",
+      expect.anything(),
+    );
+    expect(screen.getByText(/Current members · Bob/)).toBeTruthy();
+    await userEvent.click(publish);
     await waitFor(() =>
-      expect(requestMock).toHaveBeenCalledWith("circles.drafts.publish", {
+      expect(requestMock).toHaveBeenCalledWith("circles.drafts.publishReviewed", {
+        circleId: "c1",
+        token: "check",
         draftId: "dr2",
         text: "Thu",
       }),

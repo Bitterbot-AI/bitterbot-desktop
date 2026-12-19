@@ -776,7 +776,25 @@ describe("CirclesService end-to-end (two nodes)", () => {
     // The consent tap: Ana's human edits, then publishes. Bob receives the
     // EDITED text, threaded to his summoning message.
     const draftId = drafts[0]?.draftId ?? "";
-    await anaDrafting.publishAgentDraft({ draftId, text: "Thursday at 7 works better." });
+    const args = { circleId, draftId, text: "Thursday at 7 works better." };
+    const preview = anaDrafting.reviewAgentDraft(args);
+    expect(preview.members).toHaveLength(2);
+    expect(preview.edited).toBe(true);
+    expect(() => anaDrafting.reviewAgentDraft({ ...args, circleId: "other" })).toThrow();
+    await expect(
+      anaDrafting.publishReviewed({ ...args, text: "changed" }, preview.token),
+    ).rejects.toThrow(/review/i);
+    await expect(anaDrafting.publishReviewed(args, preview.token)).rejects.toThrow(/review/i);
+    const next = anaDrafting.reviewAgentDraft(args);
+    anaDb
+      .prepare("UPDATE circle_members SET status='left' WHERE circle_id=? AND member_pubkey=?")
+      .run(circleId, pubkeyId(bobKey));
+    await expect(anaDrafting.publishReviewed(args, next.token)).rejects.toThrow();
+    anaDb
+      .prepare("UPDATE circle_members SET status='active' WHERE circle_id=? AND member_pubkey=?")
+      .run(circleId, pubkeyId(bobKey));
+    expect(bob.messages(circleId)).toHaveLength(bobMessagesBefore);
+    await anaDrafting.publishReviewed(args, anaDrafting.reviewAgentDraft(args).token);
     const bobInbound = bob.messages(circleId).filter((m) => m.direction === "in");
     expect(bobInbound.at(-1)?.content).toContain("Thursday at 7 works better.");
     expect(bobInbound.at(-1)?.replyTo).toBe(summon.envelopeId);
@@ -802,6 +820,23 @@ describe("CirclesService end-to-end (two nodes)", () => {
     anaDrafting.discardAgentDraft(second?.draftId ?? "");
     expect(anaDrafting.agentDrafts(circleId)).toHaveLength(0);
     expect(bob.messages(circleId)).toHaveLength(bobCount);
+    const copy = {
+      circleId,
+      draftId: "copy-11111111-2222-3333-4444-555555555555",
+      text: "Totals only · 42",
+    };
+    const snapshot = anaDrafting.reviewAgentDraft(copy);
+    expect(snapshot.references).toEqual([]);
+    expect(anaDrafting.agentDrafts(circleId)).toEqual([]);
+    expect(bob.messages(circleId)).toHaveLength(bobCount);
+    const sent = await anaDrafting.publishReviewed(copy, snapshot.token);
+    expect(sent.envelopeId).toBeTruthy();
+    expect(
+      bob.messages(circleId).find((m) => m.envelopeId === sent.envelopeId && m.direction === "in")
+        ?.content,
+    ).toContain("Totals only · 42");
+    expect(() => anaDrafting.reviewAgentDraft(copy)).toThrow(/earlier copy/);
+    expect(bob.messages(circleId)).toHaveLength(bobCount + 1);
   });
 
   it("typed mentions and published output cannot trigger generation", async () => {

@@ -15,6 +15,7 @@ import {
   type TabBalances,
 } from "./circles-types";
 import { useGatewayStore } from "./gateway-store";
+import { reviewPublication, type PublicationPreview } from "./publication";
 
 // Data shapes + pure helpers live in circles-types.ts (file-size split);
 // re-exported here so existing `from "../../stores/circles-store"` imports
@@ -403,9 +404,25 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
   publishDraft: async (circleId, draftId, text, destination) => {
     if (!text.trim()) return false;
     try {
-      if (destination)
-        await request("circles.assistant.share", { draftId, text: text.trim(), destination });
-      else await request("circles.drafts.publish", { draftId, text: text.trim() });
+      const client = useGatewayStore.getState().client;
+      const current = () =>
+        client === useGatewayStore.getState().client && get().activeCircleId === circleId;
+      const terms = {
+        circleId,
+        draftId,
+        text: text.trim(),
+        ...(destination ? { destination } : {}),
+      };
+      const preview = await request<PublicationPreview>("circles.drafts.review", terms);
+      if (
+        !current() ||
+        preview.circleId !== circleId ||
+        preview.text !== terms.text ||
+        !preview.token
+      )
+        throw new Error("Review unavailable. Keep this draft private and refresh the circle.");
+      if (!(await reviewPublication(preview)) || !current()) return false;
+      await request("circles.drafts.publishReviewed", { ...terms, token: preview.token });
       // A reply draft lands in messages; a slice draft lands on the canvas.
       await Promise.all([
         get().loadDrafts(circleId),

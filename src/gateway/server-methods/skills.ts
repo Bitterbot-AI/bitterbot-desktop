@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
@@ -9,6 +10,7 @@ import {
 import { resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { installSkill } from "../../agents/skills-install.js";
 import type { CrystallizationCandidate } from "../../agents/skills/types.js";
+import { compareDeclarations, declarations } from "../../agents/skills/version-review.js";
 import type { BitterbotConfig } from "../../config/config.js";
 import { withTimeout } from "../../utils/with-timeout.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -482,10 +484,81 @@ export const skillsHandlers: GatewayRequestHandlers = {
     bumpSkillsSnapshotVersion({ reason: "manual", changedPath: skillPath });
     respond(true, { ok: true, skillName: sanitizedName, skillPath, target }, undefined);
   },
+  "skills.versionEvidence": async ({ params, respond }) => {
+    const cfg = loadConfig();
+    const root = resolveAgentWorkspaceDir(cfg, resolveDefaultAgentId(cfg));
+    const entries = loadWorkspaceSkillEntries(root, { config: cfg }).filter(
+      (e) => e.skill.name === params.name,
+    );
+    const entry = entries.length === 1 ? entries[0] : undefined;
+    try {
+      if (!entry) throw new Error();
+      const { DEFAULT_PRIOR_CELL, loadSkillPriorLedger } =
+        await import("../../agents/skills/skill-prior-runtime.js");
+      const content = await fs.readFile(entry.skill.filePath);
+      const hash = createHash("sha256").update(content).digest("hex");
+      const caps = declarations(content.toString("utf8"));
+      const { resolveStorageRoots, liveSkillPath, listArchivedVersions, readArchivedVersion } =
+        await import("../../agents/skills/skill-storage.js");
+      const roots = resolveStorageRoots();
+      const name = entry.skill.name;
+      let previous = null;
+      if (path.resolve(entry.skill.filePath) === path.resolve(liveSkillPath(roots, name))) {
+        const last = (await listArchivedVersions(roots, name)).at(-1);
+        if (last) {
+          const old = await readArchivedVersion(roots, name, last.version);
+          if (old)
+            previous = {
+              version: last.version,
+              at: old.meta.archivedAt,
+              rollback: old.meta.reason.startsWith("pre-rollback snapshot"),
+              changes: compareDeclarations(declarations(old.content), caps),
+            };
+        }
+      }
+      const evidence = loadSkillPriorLedger(cfg).verifiedEvidence(DEFAULT_PRIOR_CELL, {
+        name: entry.skill.name,
+        hash,
+      });
+      respond(
+        true,
+        { hash, evidence, previous, declared: caps ? compareDeclarations(undefined, caps) : null },
+        undefined,
+      );
+    } catch {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, "The current skill is unavailable or ambiguous."),
+      );
+    }
+  },
   "skills.incoming.list": async ({ respond }) => {
     const cfg = loadConfig();
     const skills = await listIncomingSkills(cfg);
-    respond(true, { skills }, undefined);
+    const installed = skills.length
+      ? loadWorkspaceSkillEntries(resolveAgentWorkspaceDir(cfg, resolveDefaultAgentId(cfg)), {
+          config: cfg,
+        })
+      : [];
+    respond(
+      true,
+      {
+        skills: skills.map(({ requested, ...item }) => {
+          const baseline = installed.filter((e) => e.skill.name === item.name);
+          return {
+            ...item,
+            comparison:
+              baseline.length === 1 ? "local" : baseline.length ? "ambiguous" : "defaults",
+            changes:
+              item.reviewedHash && baseline.length <= 1
+                ? compareDeclarations(baseline[0]?.metadata?.capabilities, requested)
+                : null,
+          };
+        }),
+      },
+      undefined,
+    );
   },
   "skills.incoming.accept": async ({ params, respond }) => {
     const skillName = typeof params?.skillName === "string" ? params.skillName.trim() : "";
@@ -497,6 +570,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
     const workspaceDir = resolveAgentWorkspaceDir(cfg, resolveDefaultAgentId(cfg));
     const reputationManager = await resolveReputationManager(cfg);
     const result = await acceptIncomingSkill({
+      expectedHash: typeof params.expectedHash === "string" ? params.expectedHash : undefined,
       skillName,
       config: cfg,
       workspaceDir,

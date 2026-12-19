@@ -34,6 +34,39 @@ export async function checkProtectedFlows(browser, gateway) {
     import.meta.url,
   );
   const data = screenData(true);
+  data["circles.drafts.review"] = (params) => ({
+    ...params,
+    token: "copy-review",
+    name: "Research group",
+    target: "Chat message",
+    handoff: true,
+    members: [{ key: "robin", name: "Robin" }],
+    expires: Date.now() + 300000,
+    references: [],
+  });
+  data["circles.drafts.publishReviewed"] = { delivered: ["robin"] };
+  data["memory.practices"] = {
+    practices: [
+      {
+        id: "weekly",
+        statement: "Report on Thursdays",
+        scope: "global",
+        status: "active",
+        createdAt: Date.now() - 1000,
+        counts: { applied: 1, repeats: 0 },
+        recent: [
+          { kind: "applied", ts: Date.now() },
+          { kind: "edited", ts: Date.now() - 500 },
+        ],
+      },
+    ],
+    taskTypes: [],
+  };
+  data["skills.versionEvidence"] = {
+    hash: "e".repeat(64),
+    evidence: { runs: 4, passed: 3 },
+    declared: ["shell · default → disabled"],
+  };
   let file = {
     path: "summary.csv",
     revision: "a".repeat(64),
@@ -223,6 +256,26 @@ export async function checkProtectedFlows(browser, gateway) {
     await page.getByRole("button", { name: /Recent work · 1/ }).click();
     await page.getByText("Clone and download numbers, week 47").first().click();
     await page.getByText("Downloads rose and clones fell").waitFor();
+    await button("Copy text to a Circle").click();
+    await page.getByLabel("Destination Circle").selectOption("circle-demo");
+    await page.getByLabel("Text to share").fill("Selected total 42");
+    await button("Review audience and text").click();
+    await page.getByRole("dialog", { name: "Share with Research group?" }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === "Keep private");
+    await page.keyboard.press("Escape");
+    assert.equal(
+      calls.some((c) => c.method === "circles.drafts.publishReviewed"),
+      false,
+    );
+    await button("Review audience and text").click();
+    await button("Publish to Research group").click();
+    await page.getByText(/Confirmed deliveries · 1/).waitFor();
+    assert.deepEqual(
+      calls.filter((c) => c.method === "circles.drafts.publishReviewed").map((c) => c.params.text),
+      ["Selected total 42"],
+    );
+    await page.keyboard.press("Escape");
+    console.log("PASS private edit, audience check, cancel, re-review and one publication");
     await page.getByRole("textbox", { name: "Message Bitterbot" }).fill("Write a cleanup script");
     assert.ok(await page.getByRole("checkbox", { name: /Draft only/ }).isChecked());
     await button("Files").click();
@@ -268,6 +321,11 @@ export async function checkProtectedFlows(browser, gateway) {
     assert.deepEqual(schedules[0].params, schedules[1].params);
     assert.equal(schedules[0].params.delivery.mode, "none");
     console.log("PASS resume, work filters, private sample, schedule and retry");
+    await button("Memory").click();
+    await page.getByText(/^Learning review/).click();
+    await page.getByText(/Included in instructions/).waitFor();
+    await button("Report on Thursdays").click();
+    await page.waitForFunction(() => document.activeElement?.id === "practice-weekly");
     await page
       .getByRole("button", { name: /^Control Center/ })
       .first()
@@ -299,6 +357,10 @@ export async function checkProtectedFlows(browser, gateway) {
     await page.keyboard.press("Escape");
     assert.ok(!calls.some((c) => c.method === "mcp.update"));
     await nav("Skills");
+    await page.getByText("Source and version evidence").first().click();
+    await button("Check installed version").first().click();
+    await page.getByText(/3 of 4 verified outcomes/).waitFor();
+    console.log("PASS practice history, focus handoff and version-specific skill outcomes");
     await button("Trust settings").click();
     const modal = page.getByRole("dialog", { name: "Skill trust settings" });
     await modal.getByRole("combobox", { name: /Ingest policy/ }).waitFor();

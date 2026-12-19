@@ -110,6 +110,8 @@ export function createProjectMemoryTools(scope: ProjectTurn): AnyAgentTool[] {
           snippet: string;
           score: number;
           source: "project";
+          revision?: string;
+          addedAt: number;
         }[] = [];
         for (const file of scope.files) {
           const text = await read(file);
@@ -140,6 +142,8 @@ export function createProjectMemoryTools(scope: ProjectTurn): AnyAgentTool[] {
           const offset = Number.isFinite(position) ? Math.max(0, position - 150) : 0;
           results.push({
             path: handle(file),
+            revision: file.sha256,
+            addedAt: file.addedAt,
             name: file.name,
             startLine: (offset ? match : first) + 1,
             endLine: end,

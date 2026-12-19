@@ -23,8 +23,11 @@ const toastError = vi.hoisted(() => vi.fn());
 const toastSuccess = vi.hoisted(() => vi.fn());
 
 vi.mock("../../stores/gateway-store", () => ({
-  useGatewayStore: (selector: (state: unknown) => unknown) =>
-    selector({ request: requestMock, status: "connected" }),
+  useGatewayStore: Object.assign(
+    (selector: (state: unknown) => unknown) =>
+      selector({ request: requestMock, status: "connected" }),
+    { getState: () => ({ client: "same" }) },
+  ),
 }));
 vi.mock("sonner", () => ({ toast: { error: toastError, success: toastSuccess } }));
 
@@ -251,6 +254,8 @@ describe("PracticesSection", () => {
       ],
     };
     await user.selectOptions(select, "global");
+    expect(requestMock).not.toHaveBeenCalledWith("memory.setPracticeScope", expect.anything());
+    await user.click(await screen.findByRole("button", { name: "Apply scope" }));
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("memory.setPracticeScope", {
         id: "p-npm",
@@ -312,6 +317,8 @@ describe("PracticesSection", () => {
       'Where "Include npm downloads" applies',
     ) as HTMLSelectElement;
     await user.selectOptions(select, "job:cron_traffic1");
+    expect(requestMock).not.toHaveBeenCalledWith("memory.setPracticeScope", expect.anything());
+    await user.click(await screen.findByRole("button", { name: "Apply scope" }));
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("memory.setPracticeScope", {
         id: "p-npm",

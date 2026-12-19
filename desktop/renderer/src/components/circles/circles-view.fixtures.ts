@@ -29,7 +29,7 @@ export const CIRCLE = {
 };
 
 export function stubRpcs(enabled = true) {
-  requestMock.mockImplementation((method: string) => {
+  requestMock.mockImplementation((method: string, params?: unknown) => {
     switch (method) {
       case "circles.status":
         return Promise.resolve({ enabled, pubkey: "ed25519:self", displayName: "Bitterbot agent" });
@@ -132,6 +132,16 @@ export function stubRpcs(enabled = true) {
         return Promise.resolve({ delivered: ["ed25519:maya"], failed: [], cardId: "new" });
       case "circles.canvas.slice":
         return Promise.resolve({ delivered: ["ed25519:maya"], failed: [] });
+      case "circles.drafts.review":
+        return Promise.resolve({
+          ...(params as object),
+          name: "Thursday club",
+          members: [{ key: "bob", name: "Bob" }],
+          target: "Chat",
+          references: [],
+          token: "check",
+          expires: Date.now() + 300000,
+        });
       case "circles.drafts.list":
         return Promise.resolve({
           drafts: [

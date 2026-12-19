@@ -10,6 +10,7 @@ import { CircleRail } from "./CircleRail";
 import { CircleRightPane } from "./CircleRightPane";
 import { CirclesWelcome } from "./CirclesWelcome";
 import { InvitePanel } from "./InvitePanel";
+import { PublicationDialog } from "./PublicationDialog";
 import { StartCircleDialog } from "./StartCircleDialog";
 
 // A narrow workspace opens on chat. A wide one can show a second panel.
@@ -125,6 +126,7 @@ export function CirclesView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <PublicationDialog circleId={activeCircleId} />
       {notice && (
         <div
           role={noticeLevel === "error" ? "alert" : "status"}

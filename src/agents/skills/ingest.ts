@@ -1,11 +1,10 @@
+import { createHash } from "node:crypto";
 /**
  * Zero-Trust Skill Ingestion Pipeline
  *
  * Verifies, validates, and optionally ingests skills arriving via Gossipsub.
  * Policies: "auto" (accept if valid), "review" (quarantine), "deny" (reject all).
  */
-
-import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { BitterbotConfig } from "../../config/config.js";
@@ -50,6 +49,7 @@ import { SELF_LOOPBACK_REASON } from "./ingest-stats.js";
 import { peerStageCollision, stagePeerSkill } from "./peer-staging.js";
 import { bumpSkillsSnapshotVersion, getSkillsSnapshotVersion } from "./refresh.js";
 import { archiveVersion, resolveStorageRoots } from "./skill-storage.js";
+import { declarations } from "./version-review.js";
 
 const log = createSubsystemLogger("skills/ingest");
 
@@ -644,6 +644,7 @@ export async function readAcceptedEnvelope(skillPath: string): Promise<SkillEnve
 }
 
 export async function acceptIncomingSkill(params: {
+  expectedHash?: string;
   skillName: string;
   config: BitterbotConfig;
   workspaceDir?: string;
@@ -658,6 +659,15 @@ export async function acceptIncomingSkill(params: {
 
   try {
     const content = await fs.readFile(skillPath, "utf-8");
+    if (
+      params.expectedHash !== undefined &&
+      createHash("sha256").update(content).digest("hex") !== params.expectedHash
+    )
+      return {
+        ok: false,
+        action: "rejected",
+        reason: "The candidate changed. Review the new version.",
+      };
     if (content.includes(STRATEGY_PACKET_MARKER) || content.includes(LEARNING_PACKET_MARKER)) {
       return {
         ok: false,
@@ -917,6 +927,8 @@ async function assessRouting(envelopeName: string, skillMd: string): Promise<Rou
 }
 
 export type IncomingSkillSummary = {
+  reviewedHash?: string;
+  requested?: ReturnType<typeof declarations>;
   name: string;
   origin: IncomingSkillOrigin;
   author_peer_id?: string;
@@ -1081,6 +1093,12 @@ export async function listIncomingSkills(config: BitterbotConfig): Promise<Incom
         : (injectionScan?.matches as { length?: number } | undefined)?.length;
       skills.push({
         name: entry.name,
+        ...(decodedSkillMd
+          ? {
+              reviewedHash: createHash("sha256").update(decodedSkillMd).digest("hex"),
+              requested: declarations(decodedSkillMd),
+            }
+          : {}),
         origin,
         author_peer_id: envelope?.author_peer_id,
         timestamp: envelope?.timestamp,

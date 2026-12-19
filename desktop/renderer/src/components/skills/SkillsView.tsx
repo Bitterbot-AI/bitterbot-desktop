@@ -188,6 +188,81 @@ function MetricsLine({ metrics }: { metrics: SkillMetrics | undefined }) {
   );
 }
 
+type VersionReport = {
+  hash: string;
+  evidence: { runs: number; passed: number } | null;
+  declared: string[] | null;
+  previous?: { version: number; at: number; rollback: boolean; changes: string[] } | null;
+};
+function VersionEvidence({ skill }: { skill: SkillStatus }) {
+  const request = useGatewayStore((s) => s.request);
+  const supported = useGatewayStore((s) =>
+    s.hello?.features?.methods?.includes("skills.versionEvidence"),
+  );
+  const [state, setState] = useState<VersionReport | "busy" | "failed" | null>(null);
+  const inspect = async () => {
+    setState("busy");
+    try {
+      const result = await request<VersionReport>("skills.versionEvidence", { name: skill.name });
+      if (!result?.hash) throw new Error();
+      setState(result);
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <details className="my-2 text-xs [overflow-wrap:anywhere]">
+      <summary className="cursor-pointer">Source and version evidence</summary>
+      <p>
+        {skill.origin?.registry || skill.category || "Source unknown"} ·{" "}
+        {skill.origin?.version || "No version label"} · {skill.state}
+      </p>
+      {supported ? (
+        <button
+          onClick={() => void inspect()}
+          disabled={state === "busy"}
+          className="text-link py-2"
+        >
+          {state === "busy" ? "Checking…" : "Check installed version"}
+        </button>
+      ) : (
+        <p>Exact version results require gateway support and access.</p>
+      )}
+      {state === "failed" ? (
+        <p role="alert">Couldn’t verify this version. Check the installed skill and retry.</p>
+      ) : (
+        state &&
+        state !== "busy" && (
+          <div role="status">
+            <p>Checked SKILL.md · {state.hash}</p>
+            {state.previous ? (
+              <p>
+                {state.previous.rollback ? "Archived during rollback" : "Previous archive"} · v
+                {state.previous.version}{" "}
+                {state.previous.at ? new Date(state.previous.at).toLocaleString() : ""} ·{" "}
+                {state.previous.changes.join(", ") || "No changes to declared capabilities"}
+              </p>
+            ) : (
+              <p>Earlier local declarations unavailable.</p>
+            )}
+            <p>
+              {state.evidence
+                ? state.evidence.passed +
+                  " of " +
+                  state.evidence.runs +
+                  " verified outcomes passed in the default context"
+                : "Insufficient verified outcomes for these exact instructions."}
+            </p>
+            <p>
+              Declarations · {state.declared?.join(", ") || "None recorded"}. Trust and runtime
+              policy determine access.
+            </p>
+          </div>
+        )
+      )}
+    </details>
+  );
+}
 function SkillCard({
   skill,
   metrics,
@@ -267,6 +342,7 @@ function SkillCard({
         {skill.description && (
           <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{skill.description}</p>
         )}
+        <VersionEvidence skill={skill} />
         {skill.primaryEnv && <SkillApiKeyField skill={skill} />}
         {skill.requires?.bins && skill.requires.bins.length > 0 && (
           <div className="flex flex-wrap gap-1 mt-1">

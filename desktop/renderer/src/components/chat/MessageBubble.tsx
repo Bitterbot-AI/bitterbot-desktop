@@ -23,6 +23,7 @@ import { Dialog, DialogTitle, DialogDescription, DialogContent } from "../ui/dia
 import { Markdown } from "../ui/markdown";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ArtifactChip } from "./ArtifactChip";
+import { CopyToCircle } from "./CopyToCircle";
 import { DocumentCard } from "./DocumentCard";
 import { MemorySources } from "./MemorySources";
 
@@ -250,7 +251,14 @@ export const MessageBubble = memo(function MessageBubble({
           {message.toolCalls.map((tc, i) => {
             const sources = memorySources(tc);
             if (isAssistant && sources.length)
-              return <MemorySources key={tc.id ?? i} sources={sources} />;
+              return (
+                <MemorySources
+                  key={tc.id ?? i}
+                  sources={sources}
+                  answer={message.content}
+                  at={message.timestamp}
+                />
+              );
             // Render artifact chips for create_artifact tool calls
             const isArtifactTool = tc.name === "create_artifact" || tc.name === "create-artifact";
             if (isArtifactTool) {
@@ -396,6 +404,7 @@ function ReplyActions({ message }: { message: ChatMessage }) {
           <Copy className="size-4" strokeWidth={1.75} />
         )}
       </button>
+      <CopyToCircle text={message.content} />
       <Popover>
         <PopoverTrigger asChild>
           <button

@@ -25,6 +25,9 @@ export type EvidenceRecord = {
   origin: string;
   ladder: Ladder;
   ladderAt: number | null;
+  ladderBy?: string | null;
+  windowDays?: number;
+  gateHistory?: Array<{ at: number; action: string; verdict: string; score: number | null }>;
   canary: { startedAt: number; endedAt: number | null; reason: string } | null;
   modelDrift: { from: string; to: string; at: number } | null;
   reads: {
@@ -43,6 +46,8 @@ export type EvidenceRecord = {
     losses: number | null;
     trials: number | null;
     validatedAt: number | null;
+    tokens?: { incumbent: number; candidate: number } | null;
+    corpusVersion?: string | null;
   } | null;
   models: { validatedOn: string[]; readBy: string[] };
   publishedAt: number | null;
@@ -247,6 +252,42 @@ export function EvolutionPanel() {
                   {r.models.readBy.join(", ") || "none"}
                 </dd>
               </dl>
+              <details className="mt-2 text-xs [overflow-wrap:anywhere]">
+                <summary className="cursor-pointer">Learning history and evidence</summary>
+                <p className="mt-2">
+                  Last transition {formatAgo(r.ladderAt)}
+                  {r.ladderBy ? " · " + r.ladderBy : ""} · Published {formatAgo(r.publishedAt)}
+                </p>
+                <p>
+                  Validation sample {r.gate?.trials ?? "unknown"} · Corpus{" "}
+                  {r.gate?.corpusVersion ?? "unknown"} ·{" "}
+                  {r.gate?.tokens
+                    ? r.gate.tokens.incumbent +
+                      " → " +
+                      r.gate.tokens.candidate +
+                      " validation tokens"
+                    : "Token count unknown"}{" "}
+                  · Cost unavailable
+                </p>
+                {r.gateHistory?.length ? (
+                  <ol>
+                    {r.gateHistory.toReversed().map((e, i) => (
+                      <li key={i}>
+                        {new Date(e.at).toLocaleString()} · {e.action} ·{" "}
+                        {e.verdict || "outcome unknown"}
+                        {e.score != null ? " · " + e.score : ""}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p>No recorded experiment history.</p>
+                )}
+                <p>
+                  {r.reads.runs === 0 ? "Insufficient use evidence. " : ""}Reads cover the skill
+                  name{r.windowDays ? " over " + r.windowDays + " days" : ""}. A passing run cannot
+                  establish which change helped. Check the installed version for exact results.
+                </p>
+              </details>
             </li>
           ))}
         </ul>
