@@ -1,3 +1,4 @@
+import { checkOutcome, type CheckOutcome } from "../stores/operator-checks";
 /**
  * Gateway WebSocket client for the Bitterbot Control UI.
  *
@@ -96,6 +97,7 @@ export type GatewayClientOptions = {
   /** Default per-request timeout in ms. Override per-call via request() options. */
   defaultRequestTimeoutMs?: number;
   onHello?: (hello: GatewayHelloOk) => void;
+  onCheck?: (method: string, state: CheckOutcome, order: number, duration: number) => void;
   onEvent?: (evt: GatewayEventFrame) => void;
   onClose?: (info: { code: number; reason: string }) => void;
   onGap?: (info: { expected: number; received: number }) => void;
@@ -120,6 +122,7 @@ function nextId(): string {
 }
 
 export class GatewayClient {
+  private checkOrder = 0;
   private ws: WebSocket | null = null;
   private pending = new Map<string, Pending>();
   private closed = false;
@@ -180,6 +183,8 @@ export class GatewayClient {
       this.opts.onRequestError?.(err);
       return Promise.reject(err);
     }
+    const order = ++this.checkOrder;
+    const start = performance.now();
     const id = nextId();
     const frame = { type: "req", id, method, params };
     // Serialize before installing a pending request. A non-serializable
@@ -224,6 +229,21 @@ export class GatewayClient {
       if (pending?.timer) clearTimeout(pending.timer);
       this.pending.delete(id);
       pending?.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    if (this.opts.onCheck) {
+      const check = this.opts.onCheck;
+      void p
+        .then(
+          (v) => check(method, checkOutcome(v), order, performance.now() - start),
+          (err) =>
+            check(
+              method,
+              checkOutcome(null, err instanceof GatewayRequestError ? err : {}),
+              order,
+              performance.now() - start,
+            ),
+        )
+        .catch(() => {});
     }
     return p;
   }

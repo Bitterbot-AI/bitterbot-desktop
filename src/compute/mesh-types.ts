@@ -34,6 +34,9 @@ export type ComputeMeshSnapshot = {
       status: string;
       peerId: string;
       error?: string;
+      jobId?: string;
+      attempts?: number;
+      count?: number;
       cancelledRemoteStatus?: string;
     }>;
   }>;

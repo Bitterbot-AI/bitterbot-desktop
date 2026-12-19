@@ -117,7 +117,10 @@ export function MeshPanel({
       setBusy(false);
     }
   };
-  const peers = data?.peers ?? [];
+  const peers = (data?.peers ?? []).filter(
+    (peer) => peer.expiresAt == null || peer.expiresAt > Date.now(),
+  );
+  const expired = (data?.peers.length ?? 0) - peers.length;
   const selectedPeers = peers.filter((p) => selected.includes(p.peerId));
   const models = (selectedPeers[0]?.models ?? []).filter((m) =>
     selectedPeers.every((p) =>
@@ -244,13 +247,31 @@ export function MeshPanel({
           )}
         </section>
       )}
+      {expired > 0 && (
+        <p role="status" className="text-sm">
+          {expired} expired peer offers hidden. Existing grants remain until revoked.
+        </p>
+      )}
       <TabsContent value="peers" className="min-w-0 space-y-4">
         {data && (
           <PeerAccess
-            data={data}
+            data={{ ...data, peers }}
             disabled={disabled}
             discovery={Boolean(discovery)}
-            grant={(payload) => void run(() => request("soapbox.mesh.grant", payload))}
+            grant={(payload) => {
+              if (
+                !discovery ||
+                !peers.some(
+                  (p) =>
+                    p.peerId === payload.peerId &&
+                    (p.expiresAt == null || p.expiresAt > Date.now()),
+                )
+              ) {
+                setError("Peer information expired. Refresh before granting access.");
+                return;
+              }
+              void run(() => request("soapbox.mesh.grant", payload));
+            }}
             revoke={(peerId) => void run(() => request("soapbox.mesh.revoke", { peerId }))}
           />
         )}
@@ -284,6 +305,10 @@ export function MeshPanel({
             onSubmit={(e) => {
               e.preventDefault();
               if (!canSubmit) return;
+              if (selectedPeers.some((p) => p.expiresAt != null && p.expiresAt <= Date.now())) {
+                setError("A peer offer expired. Refresh before sending.");
+                return;
+              }
               const body = {
                 mode,
                 scope,
@@ -307,6 +332,28 @@ export function MeshPanel({
               Select operators you trust with these inputs. Each must have granted your peer ID the
               scope below. Inputs are sent over encrypted peer connections.
             </p>
+            <details className="text-sm [overflow-wrap:anywhere]">
+              <summary className="cursor-pointer">
+                Review destination and limits · {selected.length} peers
+              </summary>
+              <p>
+                {mode === "private" ? "Private pool" : "Collective project"} ·{" "}
+                {scope || "Choose a scope"}. Free distribution. Each operator receives its assigned
+                lines in readable form.
+              </p>
+              <p>
+                Up to {limit} lines and 32 KiB total. Each part requests one CPU thread and{" "}
+                {kind === "embeddings" ? "2,048 MiB with GPU" : "256 MiB"}. The gateway saves the
+                inputs and results for recovery. Remote deletion is unverified.
+              </p>
+              <ul>
+                {selected.map((id) => (
+                  <li key={id}>
+                    {id} · {unavailable.includes(id) ? "Unavailable" : "Selected"}
+                  </li>
+                ))}
+              </ul>
+            </details>
             <fieldset disabled={disabled} className="min-w-0 space-y-2">
               <legend className="text-sm">Execution peers</legend>
               {!available.length && (
@@ -473,6 +520,41 @@ export function MeshPanel({
                     ) : null}
                   </p>
                 )}
+                <details className="text-xs [overflow-wrap:anywhere]">
+                  <summary className="cursor-pointer py-1">
+                    Operator records · {b.shards.length} parts
+                  </summary>
+                  <p>
+                    Local batch {b.id}. A remote job ID identifies the request. Independent operator
+                    attestation is unavailable here.
+                  </p>
+                  {b.shards.length === 0 ? (
+                    <p>No part records available.</p>
+                  ) : (
+                    <ol>
+                      {b.shards.map((part, i) => (
+                        <li key={i} className="my-2">
+                          <p>
+                            Part {i + 1} · {part.status} · {part.count ?? "Unknown"} inputs ·{" "}
+                            {part.attempts ?? "Unknown"} attempts
+                          </p>
+                          <p>
+                            Operator {part.peerId} · Job {part.jobId ?? "unconfirmed"}
+                          </p>
+                          {part.cancelledRemoteStatus && (
+                            <p>Cancellation response · {part.cancelledRemoteStatus}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {b.status !== "succeeded" && b.shards.some((s) => s.status === "succeeded") && (
+                    <p>
+                      Partial work. Completed parts may remain with their operators. Check
+                      outstanding receipts before resubmitting.
+                    </p>
+                  )}
+                </details>
                 <progress
                   aria-label={`Progress ${b.id}`}
                   max={b.shards.length || 1}

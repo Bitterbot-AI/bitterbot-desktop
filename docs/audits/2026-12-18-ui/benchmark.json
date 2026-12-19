@@ -1,0 +1,252 @@
+{
+  "baseline": "d968e51e",
+  "candidate": "Phase 4 production renderer",
+  "platform": "Windows",
+  "method": "See phase-4.md. Each block contains five new browser contexts. Times in ms, transfer and heap in bytes.",
+  "blocks": [
+    {
+      "build": "main",
+      "browser": "159.0.8154.58",
+      "messages": 1000,
+      "samples": [
+        {
+          "cold": 3472,
+          "transfer": 992390,
+          "history": 3366,
+          "input": 122,
+          "heapBytes": 27429924,
+          "memory": 380,
+          "compute": 484
+        },
+        {
+          "cold": 504,
+          "transfer": 992390,
+          "history": 938,
+          "input": 29,
+          "heapBytes": 27140736,
+          "memory": 290,
+          "compute": 486
+        },
+        {
+          "cold": 433,
+          "transfer": 992390,
+          "history": 788,
+          "input": 162,
+          "heapBytes": 27391392,
+          "memory": 176,
+          "compute": 186
+        },
+        {
+          "cold": 339,
+          "transfer": 992390,
+          "history": 878,
+          "input": 9,
+          "heapBytes": 27519368,
+          "memory": 204,
+          "compute": 174
+        },
+        {
+          "cold": 341,
+          "transfer": 992390,
+          "history": 1213,
+          "input": 9,
+          "heapBytes": 27312756,
+          "memory": 235,
+          "compute": 199
+        }
+      ],
+      "p75": {
+        "cold": 504,
+        "transfer": 992390,
+        "history": 1213,
+        "input": 122,
+        "heapBytes": 27429924,
+        "memory": 290,
+        "compute": 484
+      }
+    },
+    {
+      "build": "candidate",
+      "browser": "159.0.8154.58",
+      "messages": 1000,
+      "samples": [
+        {
+          "cold": 1245,
+          "transfer": 1037820,
+          "history": 792,
+          "input": 9,
+          "heapBytes": 27801408,
+          "memory": 285,
+          "compute": 212
+        },
+        {
+          "cold": 337,
+          "transfer": 1037820,
+          "history": 923,
+          "input": 9,
+          "heapBytes": 28149148,
+          "memory": 237,
+          "compute": 253
+        },
+        {
+          "cold": 343,
+          "transfer": 1037820,
+          "history": 714,
+          "input": 9,
+          "heapBytes": 28043228,
+          "memory": 166,
+          "compute": 174
+        },
+        {
+          "cold": 348,
+          "transfer": 1037820,
+          "history": 743,
+          "input": 10,
+          "heapBytes": 28140992,
+          "memory": 204,
+          "compute": 187
+        },
+        {
+          "cold": 354,
+          "transfer": 1037820,
+          "history": 917,
+          "input": 8,
+          "heapBytes": 28148968,
+          "memory": 215,
+          "compute": 187
+        }
+      ],
+      "p75": {
+        "cold": 354,
+        "transfer": 1037820,
+        "history": 917,
+        "input": 9,
+        "heapBytes": 28148968,
+        "memory": 237,
+        "compute": 212
+      }
+    },
+    {
+      "build": "candidate",
+      "browser": "159.0.8154.58",
+      "messages": 1000,
+      "samples": [
+        {
+          "cold": 1496,
+          "transfer": 1037820,
+          "history": 826,
+          "input": 26,
+          "heapBytes": 27768868,
+          "memory": 152,
+          "compute": 173
+        },
+        {
+          "cold": 313,
+          "transfer": 1037820,
+          "history": 752,
+          "input": 11,
+          "heapBytes": 28146280,
+          "memory": 217,
+          "compute": 187
+        },
+        {
+          "cold": 314,
+          "transfer": 1037820,
+          "history": 637,
+          "input": 15,
+          "heapBytes": 27853180,
+          "memory": 208,
+          "compute": 199
+        },
+        {
+          "cold": 352,
+          "transfer": 1037820,
+          "history": 692,
+          "input": 10,
+          "heapBytes": 27986784,
+          "memory": 153,
+          "compute": 199
+        },
+        {
+          "cold": 317,
+          "transfer": 1037820,
+          "history": 876,
+          "input": 10,
+          "heapBytes": 28145244,
+          "memory": 241,
+          "compute": 174
+        }
+      ],
+      "p75": {
+        "cold": 352,
+        "transfer": 1037820,
+        "history": 826,
+        "input": 15,
+        "heapBytes": 28145244,
+        "memory": 217,
+        "compute": 199
+      }
+    },
+    {
+      "build": "main",
+      "browser": "159.0.8154.58",
+      "messages": 1000,
+      "samples": [
+        {
+          "cold": 1374,
+          "transfer": 992390,
+          "history": 1412,
+          "input": 23,
+          "heapBytes": 27158472,
+          "memory": 260,
+          "compute": 193
+        },
+        {
+          "cold": 326,
+          "transfer": 992390,
+          "history": 832,
+          "input": 9,
+          "heapBytes": 27416268,
+          "memory": 225,
+          "compute": 173
+        },
+        {
+          "cold": 353,
+          "transfer": 992390,
+          "history": 1032,
+          "input": 11,
+          "heapBytes": 27466048,
+          "memory": 264,
+          "compute": 214
+        },
+        {
+          "cold": 430,
+          "transfer": 992390,
+          "history": 949,
+          "input": 11,
+          "heapBytes": 27315160,
+          "memory": 232,
+          "compute": 187
+        },
+        {
+          "cold": 352,
+          "transfer": 992390,
+          "history": 911,
+          "input": 19,
+          "heapBytes": 27353160,
+          "memory": 224,
+          "compute": 174
+        }
+      ],
+      "p75": {
+        "cold": 430,
+        "transfer": 992390,
+        "history": 1032,
+        "input": 19,
+        "heapBytes": 27416268,
+        "memory": 260,
+        "compute": 193
+      }
+    }
+  ]
+}

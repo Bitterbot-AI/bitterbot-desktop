@@ -335,6 +335,17 @@ export async function checkProtectedFlows(browser, gateway) {
         .getByRole("navigation", { name: "Control Center" })
         .getByRole("button", { name, exact: true })
         .click();
+    await nav("Overview");
+    await button("Connection and checks").click();
+    const checks = page.getByRole("dialog", { name: "Overview checks" });
+    await checks.getByRole("button", { name: "Run read-only check" }).click();
+    await checks.getByText(/Received a new read/).waitFor();
+    await checks.getByText("Review support summary").click();
+    const exported = JSON.parse(await checks.locator("pre").innerText());
+    assert.equal(exported.checks[0].method, "health");
+    assert.deepEqual(Object.keys(exported).sort(), ["checks", "connected", "panel", "supported"]);
+    await page.keyboard.press("Escape");
+    console.log("PASS operator read, redacted support summary and keyboard return");
     await nav("Spend Grants");
     const allowance = page.getByLabel(/Allowance \(USD/);
     await allowance.fill("4");

@@ -105,6 +105,13 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+      if (
+        !useUIStore.getState().paletteOpen &&
+        (e.defaultPrevented || document.querySelector('[role="dialog"]'))
+      )
+        return;
+
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         const ui = useUIStore.getState();

@@ -20,6 +20,18 @@ const CLASS_LABEL: Record<string, string> = {
  * (PLAN-53 B5). One list, newest first, from the review store.
  */
 export function ActivityPanel() {
+  const epoch = useGatewayStore((s) => s.connectionEpoch);
+  const connected = useGatewayStore((s) => s.status === "connected");
+  // The socket can reconnect with reduced scopes while the same client stays mounted.
+  // Unmount every previous request, decision and open replay as a unit.
+  return connected ? (
+    <ConnectedActivity key={epoch} />
+  ) : (
+    <Empty text="Reconnect to check recent activity." />
+  );
+}
+
+function ConnectedActivity() {
   const history = useReviewStore((s) => s.history);
   const loaded = useReviewStore((s) => s.loaded);
   const unsupported = useReviewStore((s) => s.unsupported);
@@ -78,6 +90,9 @@ export function ActivityPanel() {
 export type SpendDecision = {
   id: string;
   ts: number;
+  sessionKey?: string;
+  purpose?: string;
+  rail?: string;
   origin: "wallet-tool" | "a2a" | "rpc" | "payout";
   payee: string;
   amountUsd: number;
@@ -148,6 +163,24 @@ function Payments() {
                 {new Date(d.ts).toLocaleString()} · from {ORIGIN[d.origin] ?? d.origin}
                 {d.txHash ? ` · ${d.txHash.slice(0, 14)}…` : ""}
               </p>
+              <details className="text-xs [overflow-wrap:anywhere]">
+                <summary className="cursor-pointer py-1">Decision and task</summary>
+                <p>
+                  {d.id} · {d.rail ?? "Rail unavailable"} · {d.verdict} · {d.reason}
+                </p>
+                <p>
+                  {d.purpose || "Task purpose unavailable"} ·{" "}
+                  {d.sessionKey || "No recorded conversation"}
+                </p>
+                {d.txHash && <p>Transaction · {d.txHash}</p>}
+                <p>
+                  {d.outcome === "sent"
+                    ? "Sent by the wallet. Verify final settlement separately."
+                    : d.outcome === "refused"
+                      ? "Payment blocked by policy."
+                      : "Check the wallet before retrying."}
+                </p>
+              </details>
             </li>
           );
         })}

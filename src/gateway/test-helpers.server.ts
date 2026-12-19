@@ -175,6 +175,31 @@ async function resetGatewayTestState(options: { uniqueConfigRoot: boolean }) {
 async function cleanupGatewayTestHome(options: { restoreEnv: boolean }) {
   vi.useRealTimers();
   resetLogger();
+  if (options.restoreEnv && tempHome) {
+    // Gateway services outlive individual sockets. Release the fixture databases
+    // before restoring HOME. Windows cannot unlink the open SQLite/WAL files.
+    const [{ stopEventJournal }, { stopTaskStore }] = await Promise.all([
+      import("../infra/event-journal.js"),
+      import("../tasks/store.js"),
+    ]);
+    stopEventJournal();
+    stopTaskStore();
+    const mainDb = path.join(tempHome, ".bitterbot", "memory", DEFAULT_AGENT_ID + ".sqlite");
+    if (
+      await fs.stat(mainDb).then(
+        () => true,
+        () => false,
+      )
+    ) {
+      const [{ MemoryIndexManager }, { loadConfig }] = await Promise.all([
+        import("../memory/manager.js"),
+        import("../config/config.js"),
+      ]);
+      const memory = MemoryIndexManager.peek({ cfg: loadConfig(), agentId: DEFAULT_AGENT_ID });
+      if (memory && path.resolve(memory.ownerDatabasePath()) === path.resolve(mainDb))
+        await memory.close();
+    }
+  }
   if (options.restoreEnv) {
     if (previousHome === undefined) {
       delete process.env.HOME;

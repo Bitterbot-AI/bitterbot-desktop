@@ -6,6 +6,7 @@ export type ConfigSnapshot = {
   raw?: string;
   config?: Record<string, unknown>;
   baseHash?: string;
+  hash?: string;
   path?: string;
   [key: string]: unknown;
 };
@@ -21,6 +22,9 @@ type ConfigState = {
   schema: ConfigSchema | null;
   rawMode: boolean;
   rawDraft: string;
+  form: Map<string, unknown>;
+  stale: boolean;
+  notice: string;
   loading: boolean;
   saving: boolean;
   error: string | null;
@@ -38,6 +42,9 @@ export const useConfigStore = create<ConfigState>((set) => ({
   schema: null,
   rawMode: false,
   rawDraft: "",
+  form: new Map(),
+  stale: false,
+  notice: "",
   loading: false,
   saving: false,
   error: null,

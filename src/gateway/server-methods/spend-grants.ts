@@ -131,9 +131,15 @@ export const spendGrantHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, r.error));
       return;
     }
+    const measuredAt = Date.now();
     const grants = r.store
       .listGrants({ includeInactive: params.includeInactive === true })
-      .map((s) => ({ ...s.grant.claims, revokedAt: s.revokedAt }));
+      .map((s) => ({
+        ...s.grant.claims,
+        revokedAt: s.revokedAt,
+        measuredAt,
+        consumedUsd: r.store.consumedInPeriodUsd(s.grant, measuredAt),
+      }));
     respond(true, { grants }, undefined);
   },
 

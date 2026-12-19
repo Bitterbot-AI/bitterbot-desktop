@@ -274,6 +274,8 @@ export function WorkspaceView() {
   // Keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.repeat) return;
+      if (document.querySelector('[role="dialog"]')) return;
       // Ctrl+P → Quick Open
       if ((e.ctrlKey || e.metaKey) && e.key === "p") {
         e.preventDefault();

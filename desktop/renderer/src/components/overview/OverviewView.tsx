@@ -9,6 +9,7 @@ import {
 } from "../../stores/overview-store";
 import { useUIStore } from "../../stores/ui-store";
 import { LoadError } from "../ui/load-error";
+import { DesktopUpdate } from "./DesktopUpdate";
 import { GatewayControls } from "./GatewayControls";
 import { GetStartedCard } from "./GetStartedCard";
 import { resolveOverviewStats } from "./overview-stats";
@@ -175,6 +176,7 @@ export function OverviewView() {
       <TemperamentCard />
 
       {/* Version & updates */}
+      <DesktopUpdate />
       <UpdateCard />
 
       {/* Connection Info */}

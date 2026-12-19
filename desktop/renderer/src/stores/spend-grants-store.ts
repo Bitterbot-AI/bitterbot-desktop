@@ -3,6 +3,8 @@ import { create } from "zustand";
 /** A stored spend grant (claims + revocation state) as returned by spendGrant.list. */
 export type SpendGrantRow = {
   grant_id: string;
+  measuredAt?: number;
+  consumedUsd?: number;
   owner_pubkey: string;
   scope: { allowed_payees: string[]; categories?: string[] };
   allowance: { amount: string; currency: string };

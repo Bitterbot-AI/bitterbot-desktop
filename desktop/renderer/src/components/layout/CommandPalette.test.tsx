@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "../../stores/chat-store";
@@ -25,6 +25,14 @@ beforeEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it("leaves shortcuts to composition and ignores held keys", () => {
+    render(<CommandPalette />);
+    fireEvent.keyDown(window, { ctrlKey: true, key: "k", isComposing: true });
+    expect(useUIStore.getState().paletteOpen).toBe(false);
+    fireEvent.keyDown(window, { ctrlKey: true, key: "k", repeat: true });
+    expect(useUIStore.getState().paletteOpen).toBe(false);
+  });
+
   it("opens on Ctrl+K and closes on the same keys", async () => {
     const user = userEvent.setup();
     render(<CommandPalette />);

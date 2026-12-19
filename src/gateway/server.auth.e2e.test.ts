@@ -118,6 +118,14 @@ describe("gateway server auth/connect", () => {
 
     test("closes silent handshakes after timeout", { timeout: 60_000 }, async () => {
       vi.useRealTimers();
+      // Start the gateway's lazy connection handlers before measuring a silent client.
+      // Loading the module graph on a cold Windows runner can block the event loop.
+      const probe = await openWs(port);
+      try {
+        expect((await connectReq(probe)).ok).toBe(true);
+      } finally {
+        probe.close();
+      }
       const prevHandshakeTimeout = process.env.BITTERBOT_TEST_HANDSHAKE_TIMEOUT_MS;
       process.env.BITTERBOT_TEST_HANDSHAKE_TIMEOUT_MS = "50";
       try {
@@ -464,6 +472,7 @@ describe("gateway server auth/connect", () => {
     beforeAll(async () => {
       prevToken = process.env.BITTERBOT_GATEWAY_TOKEN;
       process.env.BITTERBOT_GATEWAY_TOKEN = "secret";
+      testState.gatewayAuth = { mode: "token", token: "secret" };
       port = await getFreePort();
       server = await startGatewayServer(port);
     });
@@ -501,8 +510,30 @@ describe("gateway server auth/connect", () => {
       ws.close();
     });
 
-    test("rejects control ui without device identity by default", async () => {
+    test("accepts a directly connected loopback control ui with the correct shared credential", async () => {
       const ws = await openWs(port, { origin: originForPort(port) });
+      try {
+        const result = await connectReq(ws, {
+          token: "secret",
+          device: null,
+          client: {
+            id: GATEWAY_CLIENT_NAMES.CONTROL_UI,
+            version: "1.0.0",
+            platform: "web",
+            mode: GATEWAY_CLIENT_MODES.WEBCHAT,
+          },
+        });
+        expect(result.ok).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+    test("rejects a forwarded control ui without device identity by default", async () => {
+      // A direct loopback client is explicitly trusted. Forwarding must remove that exception.
+      const ws = await openWs(port, {
+        origin: originForPort(port),
+        "x-forwarded-for": "203.0.113.10",
+      });
       const res = await connectReq(ws, {
         token: "secret",
         device: null,

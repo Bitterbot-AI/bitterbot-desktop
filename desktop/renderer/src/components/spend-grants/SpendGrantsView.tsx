@@ -253,7 +253,28 @@ function GrantRow({
           )}
         </div>
         <p className="text-xs text-ink-secondary [overflow-wrap:anywhere]">to {payees}</p>
-        <p className="text-2xs text-ink-secondary">expires {fmtDate(grant.exp)}</p>
+        <p className="text-xs text-ink-secondary">
+          {grant.exp * 1000 <= Date.now() ? "Expired" : "Expires"} {fmtDate(grant.exp)}
+        </p>
+        <details className="text-xs [overflow-wrap:anywhere]">
+          <summary className="cursor-pointer py-1">Allowance and authority</summary>
+          <p>Grant · {grant.grant_id}</p>
+          {typeof grant.consumedUsd === "number" &&
+          Number.isFinite(grant.consumedUsd) &&
+          grant.measuredAt ? (
+            <p className="tabular-nums">
+              {fmtUsd(grant.consumedUsd)} counted in the period ·{" "}
+              {fmtUsd(Math.max(0, Number(grant.allowance.amount) - grant.consumedUsd))} unused at{" "}
+              {new Date(grant.measuredAt).toLocaleString()}
+            </p>
+          ) : (
+            <p>Period usage unavailable.</p>
+          )}
+          <p>
+            This limit can include reservations. The grant does not establish a wallet balance or
+            settled payment. Each request is checked again.
+          </p>
+        </details>
       </div>
       <button
         onClick={() => onRevoke(grant.grant_id)}

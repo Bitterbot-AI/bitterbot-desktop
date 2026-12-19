@@ -96,11 +96,18 @@ export function SettingsForm({
   schema,
   saving,
   onPatch,
+  edits,
+  onEdits,
 }: {
+  edits?: Map<string, unknown>;
+  onEdits?: (next: Map<string, unknown>) => void;
   snapshot: ConfigSnapshot;
   schema: ConfigSchema | null;
   saving: boolean;
-  onPatch: (patch: Record<string, unknown>, needsRestart: boolean) => Promise<boolean>;
+  onPatch: (
+    patch: Record<string, unknown>,
+    needsRestart: boolean,
+  ) => Promise<boolean | "scheduled" | "applied">;
 }) {
   const request = useGatewayStore((s) => s.request);
   const config = (snapshot.config ?? {}) as Record<string, unknown>;
@@ -119,7 +126,10 @@ export function SettingsForm({
 
   const [search, setSearch] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [dirty, setDirty] = useState<Map<string, unknown>>(new Map());
+  const [local, updateLocal] = useState<Map<string, unknown>>(new Map());
+  const dirty = edits ?? local;
+  const setDirty = onEdits ?? updateLocal;
+  const [restartError, setRestartError] = useState("");
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [addOpen, setAddOpen] = useState(false);
   const [addQuery, setAddQuery] = useState("");
@@ -267,7 +277,7 @@ export function SettingsForm({
     }
     const ok = await onPatch(buildPatchObject(dirty), dirtyNeedsRestart);
     if (ok) {
-      if (dirtyNeedsRestart) {
+      if (dirtyNeedsRestart && ok === true) {
         setRestartPending(true);
       }
       setDirty(new Map());
@@ -278,14 +288,44 @@ export function SettingsForm({
   const handleRestart = async () => {
     setRestarting(true);
     try {
+      setRestartError("");
       await request("system.restart", {});
+      setRestartPending(false);
     } catch {
-      /* the socket drops on restart — expected */
+      setRestartError("Restart unconfirmed. Reconnect and check Overview before retrying.");
+    } finally {
+      setRestarting(false);
     }
   };
 
   return (
     <div className="space-y-4" data-testid="settings-form">
+      {restartError && <p role="alert">{restartError}</p>}
+      {dirty.size > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer">
+            Review changes · {dirtyNeedsRestart ? "Restart possible" : "Live reload expected"}
+          </summary>
+          <ul>
+            {Array.from(dirty.keys(), (path) => (
+              <li className="break-all" key={path}>
+                {path} · {reloadKindForPath(path, reloadRules)}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setDirty(new Map());
+              setAdded(new Set());
+            }}
+            className="text-link py-2"
+          >
+            Discard form changes
+          </button>
+        </details>
+      )}
       {/* Sticky restart banner */}
       {restartPending && (
         <div className="sticky top-0 z-10 flex items-center gap-3 p-3 rounded-lg bg-warning/10 border border-warning/30 text-warning text-sm">

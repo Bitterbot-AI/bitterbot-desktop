@@ -22,6 +22,8 @@ export function FindInChat() {
   const selected = hits[index];
   useEffect(() => {
     const find = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.repeat) return;
+
       if (
         e.key.toLowerCase() !== "f" ||
         !(e.ctrlKey || e.metaKey) ||
