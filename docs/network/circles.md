@@ -54,8 +54,27 @@ Design docs: `docs/plans/PLAN-31-CIRCLES.md` (v1),
 
 Phases 9–12 cover responsive chat, private requests, shared tasks and returning
 to several circles. [Phase 12A, guest participation](./circles-guest-plan.md)
-comes before the next agent features. The current browser page verifies an
-invitation. Answering in a browser without a node is still planned.
+adds opt-in, single-question guest links. The existing member invite page
+still verifies an invitation before handing it to Bitterbot.
+
+### Ask someone outside the circle
+
+1. As the creator of an active circle, open **Work → Decision**. Enter a
+   question and at least two choices. Choose **Ask a guest** on the open poll.
+2. Review the shared text and audience. Create one link per person. The
+   default requires your approval. Privately send the link yourself.
+3. The guest opens the link and chooses **Request access**. Compare their
+   reference through a channel you trust, then choose **Approve access** in
+   the same decision. For a question safe to forward, you can instead turn
+   approval off and acknowledge that the first recipient may claim it.
+4. The guest chooses an option or passes and receives a verifiable receipt
+   after the host records the response. **Guest responses** stay separate
+   from the member vote. Guests cannot read the room or invoke an assistant.
+
+The pilot is off by default. Set `BITTERBOT_CIRCLES_GUEST_PORT` to an unused
+local port when starting the gateway to enable a separate loopback listener.
+Local links work on the host computer. Keep the gateway running. See the
+[operating notes](./circles-guest-plan.md) for limits and deployment gates.
 
 ## Start with useful work
 
@@ -559,9 +578,8 @@ guard**, the **mailbox anti-wedge quotas**, and the **15-member cap**.
 
 ## Not built yet
 
-The PARTICIPATING nodeless guest (guest tokens, escrowed votes/acks and
-briefing reads, §6b compliance pack — the PLAN-36 §4 v4 launch GATE; the
-live page is the canned floor), the PLAN-36 Phase 2 loop measurement gate
+Public guest hosting, the larger PLAN-36 guest scope (escrowed votes/acks,
+briefing reads and the §6b compliance pack), the PLAN-36 Phase 2 loop measurement gate
 (no funnel instrumentation exists, and the click denominator needs a
 privacy decision: the guest page deliberately has no analytics and the
 code rides the URL fragment), the `circles.ask` ANSWER leg (granted asks

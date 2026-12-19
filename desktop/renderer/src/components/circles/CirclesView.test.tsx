@@ -76,6 +76,70 @@ describe("CirclesView", () => {
     },
   );
 
+  it("requires a deliberate preview and separate consent to create a forwardable guest link", async () => {
+    stubRpcs();
+    const base = requestMock.getMockImplementation()!;
+    const view = {
+      host: true,
+      paused: false,
+      binding: "v1",
+      inviter: "Maya",
+      question: "Review?",
+      options: ["Thu", "Fri"],
+      count: 2,
+      answers: [],
+      tickets: [],
+    };
+    requestMock.mockImplementation((method: string, params?: { action?: string }) => {
+      if (method === "circles.status")
+        return Promise.resolve({
+          enabled: true,
+          workVersion: 1,
+          guestLinks: true,
+          pubkey: "ed25519:self",
+        });
+      if (method === "circles.guests")
+        return Promise.resolve(
+          params?.action === "issue"
+            ? {
+                local: true,
+                link: "http://127.0.0.1:19009/#example",
+                issuedId: "ticket",
+                view: {
+                  ...view,
+                  tickets: [{ id: "ticket", expires: Date.now() + 10000, state: "open" }],
+                },
+              }
+            : { view, local: true },
+        );
+      return base(method, params);
+    });
+    render(<CirclesView />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ask a guest" }));
+    const permit = await screen.findByLabelText(/Approve this guest/);
+    expect((permit as HTMLInputElement).checked).toBe(true);
+    expect(requestMock).not.toHaveBeenCalledWith(
+      "circles.guests",
+      expect.objectContaining({ action: "issue" }),
+    );
+    await userEvent.click(permit);
+    const create = screen.getByRole("button", { name: "Create single-use link" });
+    expect((create as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByLabelText(/safe to forward/));
+    await userEvent.click(create);
+    expect(await screen.findByLabelText("Single-use guest link")).toBeTruthy();
+    expect(requestMock).toHaveBeenCalledWith("circles.guests", {
+      circleId: "c1",
+      cardId: "d1",
+      action: "issue",
+      binding: "v1",
+      approval: false,
+      forwardable: true,
+    });
+    expect(requestMock).not.toHaveBeenCalledWith("circles.send", expect.anything());
+    await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(screen.queryByLabelText("Single-use guest link")).toBeNull());
+  });
   it("keeps a linked offer local when the gateway lacks support", async () => {
     stubRpcs();
     const base = requestMock.getMockImplementation()!;

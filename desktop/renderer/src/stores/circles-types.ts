@@ -134,6 +134,7 @@ export interface TabBalances {
 }
 
 export interface CirclesStatus {
+  guestLinks?: boolean;
   workVersion?: number;
   enabled: boolean;
   pubkey?: string;
@@ -160,6 +161,7 @@ export type TaskDetails = {
   remind: boolean;
 };
 export interface CanvasCard {
+  guestResponses?: number;
   revision?: string;
   contextRevision?: string;
   sourceEnvelopeId?: string;

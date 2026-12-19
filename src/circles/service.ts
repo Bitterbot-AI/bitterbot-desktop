@@ -90,6 +90,7 @@ import {
   type CircleEnvelope,
 } from "./envelope.js";
 import { saveSource, publicLink, unwrapWeb } from "./evidence.js";
+import { GuestDecisions } from "./guest-decisions.js";
 import {
   claimHistory,
   circleHistoryStatus,
@@ -448,6 +449,9 @@ export class CirclesService {
     };
   }
 
+  get guests() {
+    return new GuestDecisions(this, this.key, this.boxKeys);
+  }
   get boxPubkeyB64(): string {
     return this.boxKeys.publicKeyB64;
   }
@@ -1304,6 +1308,7 @@ export class CirclesService {
           // Roster posture (mockup pin 3): what our agent can do in this
           // circle, so friends' rosters answer "who and what can hear this".
           work_version: 1,
+          guest_answers: 1,
           agent_posture: this.selfAgentPosture(circle.circleId),
           // Stage 4: mesh dial hint, signed like everything else on the beat.
           peer_id: getLocalPeerId(),
@@ -1632,11 +1637,16 @@ export class CirclesService {
   async appendTabEvent(args: {
     circleId: string;
     input: TabEventInput;
+    beforeAppend?: () => void;
   }): Promise<SendReport & { eventId: string; seq: number }> {
     const circle = this.store.getCircle(args.circleId);
     if (!circle || circle.status !== "active") {
       throw new Error(`circle ${args.circleId} is not active`);
     }
+    const { handleCircleMethod } = await import("../gateway/a2a/circles.js");
+    // Revalidate the recipient set and decision after the last yield. The
+    // check, chain head read, local append and fan-out snapshot are synchronous.
+    args.beforeAppend?.();
     const body = buildChainedEventBody(this.db, {
       circleId: args.circleId,
       authorPubkey: this.pubkey,
@@ -1648,7 +1658,6 @@ export class CirclesService {
       body as unknown as Record<string, JsonValue>,
       this.key,
     );
-    const { handleCircleMethod } = await import("../gateway/a2a/circles.js");
     const local = handleCircleMethod("circle/event.append", { envelope }, this.db);
     if (!local.ok) {
       throw new Error(`tab append refused: ${local.error.message}`);

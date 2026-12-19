@@ -82,6 +82,7 @@ import {
 import { applyMergePatch } from "../../config/merge-patch.js";
 import { getMemorySearchManager } from "../../memory/index.js";
 import { renderQrPngBase64 } from "../../web/qr-image.js";
+import { guestOrigin } from "../circles-guest-server.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -140,7 +141,32 @@ async function getService(): Promise<
   return { ok: true, service: new CirclesService({ db, config, draftLlm }) };
 }
 
+export async function guestHost() {
+  const svc = await getService();
+  return svc.ok ? svc.service.guests : null;
+}
 export const circlesHandlers: GatewayRequestHandlers = {
+  "circles.guests": async ({ params, respond }) => {
+    try {
+      const { circleId, cardId } = params;
+      if (typeof circleId !== "string" || typeof cardId !== "string")
+        throw new Error("Choose a decision");
+      const host = await guestHost();
+      if (!host) throw new Error("Circles unavailable");
+      const origin = guestOrigin();
+      if (!origin && ["issue", "approve", "resume"].includes(String(params.action)))
+        throw new Error("Local guest links are disabled.");
+      const result = host.manage(circleId, cardId, params, origin ?? "");
+      const qrPngBase64 = result.link ? await renderQrPngBase64(result.link) : undefined;
+      respond(
+        true,
+        { ...result, qrPngBase64, local: origin?.startsWith("http://127.0.0.1:") },
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
   "circles.status": async ({ respond }) => {
     const config = loadConfig();
     if (config.circles?.enabled !== true) {
@@ -156,6 +182,7 @@ export const circlesHandlers: GatewayRequestHandlers = {
       true,
       {
         enabled: true,
+        guestLinks: !!guestOrigin(),
         workVersion: 1,
         pubkey: svc.service.pubkey,
         connectionCount: svc.service.connectionCount(),
@@ -790,9 +817,15 @@ export const circlesHandlers: GatewayRequestHandlers = {
       return;
     }
     const state = svc.service.canvasState(circleId);
+    const counts = state.cards.some((card) => card.cardType === "decision")
+      ? svc.service.guests.counts(circleId)
+      : undefined;
+    const cards = state.cards.map((card) =>
+      counts?.has(card.revision) ? { ...card, guestResponses: counts.get(card.revision) } : card,
+    );
     respond(
       true,
-      { cards: state.cards, removed: state.removed, history: svc.service.historyStatus(circleId) },
+      { cards, removed: state.removed, history: svc.service.historyStatus(circleId) },
       undefined,
     );
   },

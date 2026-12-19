@@ -4,6 +4,7 @@ import { generateKeyPair, pubkeyId, type KeyPair } from "../commerce/envelope.js
 import type { BitterbotConfig } from "../config/types.bitterbot.js";
 import { handleCircleMethod, resetCircleRateLimits } from "../gateway/a2a/circles.js";
 import { blobDigest, buildMailboxProof, handleMailboxMethod } from "../gateway/a2a/mailbox.js";
+import { startGuestServer } from "../gateway/circles-guest-server.js";
 import { DEFAULT_MEMBER_SCOPES, MAX_CIRCLE_MEMBERS } from "../memory/circles-store.js";
 import { ensureMemoryIndexSchema } from "../memory/memory-schema.js";
 import { runMigrations } from "../memory/migrations.js";
@@ -12,6 +13,7 @@ import { resolveTopicCircle } from "./circle-topic.js";
 import { setDisclosureGrant } from "./disclosure.js";
 import { makeCircleEnvelope } from "./envelope.js";
 import { checkEvidence, saveSource } from "./evidence.js";
+import { guestBrowser } from "./guest-test-helpers.js";
 import { createInvite, parseInviteCode } from "./invites.js";
 import { pendingJoinBackoffMs } from "./pending-join.js";
 import { decryptTopicFrame, parseEncryptedTopicFrame } from "./sender-keys.js";
@@ -112,6 +114,164 @@ describe("CirclesService end-to-end (two nodes)", () => {
     });
   });
 
+  const decision = {
+    cardId: "venue",
+    cardType: "decision",
+    title: "Where should we meet?",
+    text: "Hall\nGarden",
+  };
+  const origin = "http://127.0.0.1:19009";
+  async function setupGuest() {
+    const circleId = ana.createCircle({ name: "Secret name" });
+    await ana.putCanvasCard({ ...decision, circleId });
+    const g = ana.guests;
+    const view = g.inspect(circleId, "venue");
+    const issue = (approval = true) =>
+      g.manage(
+        circleId,
+        "venue",
+        { binding: view.binding, action: "issue", approval, forwardable: true },
+        origin,
+      ).link!;
+    return { g, circleId, view, issue };
+  }
+  it("claims once, waits for approval, validates the session and records one pass even across retries", async () => {
+    const { g, circleId, view, issue } = await setupGuest();
+    const link = issue();
+    const session = guestBrowser(link);
+    const claim = session("claim");
+    const waiting = await g.browser("claim", claim);
+    const reference = g.inspect(circleId, "venue").tickets[0]?.reference;
+    expect(waiting).toEqual({ state: "waiting", reference });
+    expect(() =>
+      g.manage(
+        circleId,
+        "venue",
+        { action: "approve", id: claim.id, binding: view.binding, reference: "wrong" },
+        origin,
+      ),
+    ).toThrow(/Review/);
+    await expect(g.browser("claim", guestBrowser(link)("claim"))).rejects.toThrow();
+    await expect(g.browser("answer", session("answer", view.binding, -1))).resolves.toMatchObject({
+      state: "waiting",
+    });
+    g.manage(
+      circleId,
+      "venue",
+      { action: "approve", id: claim.id, binding: view.binding, reference },
+      origin,
+    );
+    const ready = await ana.guests.browser("status", session("status"));
+    expect(ready).toMatchObject({ state: "ready", question: decision.title });
+    expect(JSON.stringify(ready)).not.toContain("Secret name");
+    expect(JSON.stringify(ready)).not.toContain(ana.pubkey);
+    const answer = session("answer", view.binding, -1, "Alex");
+    await expect(g.browser("answer", { ...answer, choice: 0 })).rejects.toThrow();
+    const [a, b] = await Promise.all([g.browser("answer", answer), g.browser("answer", answer)]);
+    expect(a).toMatchObject({ state: "received" });
+    expect(b).toEqual(a);
+    expect(await ana.guests.browser("status", session("status"))).toEqual(a);
+    expect(g.inspect(circleId, "venue").answers).toEqual([
+      expect.objectContaining({ name: "Alex", choice: -1 }),
+    ]);
+    expect(
+      g.manage(circleId, "venue", { action: "report", id: claim.id }, origin).view.answers[0],
+    ).toMatchObject({ hidden: true, reported: true, name: "" });
+    expect(ana.store.getMembers(circleId)).toHaveLength(1);
+    expect(ana.messages(circleId)).toHaveLength(0);
+    expect(ana.agentDrafts(circleId)).toHaveLength(0);
+  });
+  it("blocks unknown peers and delivers an encrypted guest response outside member votes", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Secret meeting" });
+    await bob.redeemInviteCode(code);
+    await ana.putCanvasCard({ ...decision, circleId });
+    const guest = ana.guests;
+    expect(guest.inspect(circleId, "venue").reason).toMatch(/compatible/);
+    await bob.heartbeat();
+    const view = guest.inspect(circleId, "venue");
+    expect(view.reason).toBeNull();
+    const args = { action: "issue", approval: false, forwardable: true, binding: view.binding };
+    expect(() => bob.guests.manage(circleId, "venue", args, origin)).toThrow(/creator/);
+    const session = guestBrowser(guest.manage(circleId, "venue", args, origin).link!);
+    await guest.browser("claim", session("claim"));
+    await guest.browser("answer", session("answer", view.binding, 0, "Guest Alex"));
+    expect(bob.guests.inspect(circleId, "venue").answers).toMatchObject([
+      { choice: 0, name: "Guest Alex" },
+    ]);
+    expect(bob.guests.counts(circleId).get(viewCardRevision())).toBe(1);
+    function viewCardRevision() {
+      return bob.canvasCards(circleId)[0]!.revision;
+    }
+    expect(bob.canvasCards(circleId)[0]?.slices).toHaveLength(0);
+    const row = bobDb
+      .prepare("SELECT body_json FROM circle_events WHERE event_type='guest.answer'")
+      .get();
+    expect(String(row?.body_json)).not.toContain("Guest Alex");
+  });
+  it("rejects forwarding without confirmation, expired, revoked and superseded questions", async () => {
+    const { g, circleId, view, issue } = await setupGuest();
+    expect(() =>
+      g.manage(
+        circleId,
+        "venue",
+        { action: "issue", approval: false, binding: view.binding },
+        origin,
+      ),
+    ).toThrow(/forward/);
+    const expired = guestBrowser(issue())("claim");
+    anaDb.prepare("UPDATE circle_guest_tickets SET expires=0 WHERE id=?").run(expired.id);
+    await expect(g.browser("claim", expired)).rejects.toThrow();
+    const revoked = guestBrowser(issue(false));
+    await g.browser("claim", revoked("claim"));
+    g.manage(circleId, "venue", { action: "revoke", id: revoked("claim").id }, origin);
+    await expect(g.browser("answer", revoked("answer", view.binding, 1))).rejects.toThrow();
+    const pending = guestBrowser(issue(false));
+    await g.browser("claim", pending("claim"));
+    await ana.putCanvasCard({ ...decision, circleId, title: "New question" });
+    await expect(g.browser("answer", pending("answer", view.binding, 0))).rejects.toThrow();
+    expect(() => issue()).toThrow(/updated/);
+  });
+  it("invalidates claims on a roster change and preserves revocation through a pause", async () => {
+    const { g, circleId, view, issue } = await setupGuest();
+    const killed = guestBrowser(issue(false));
+    g.pause(true);
+    g.pause(false);
+    await expect(g.browser("claim", killed("claim"))).rejects.toThrow();
+    const session = guestBrowser(issue(false));
+    await g.browser("claim", session("claim"));
+    const invite = ana.createInviteCode({ circleId });
+    await bob.redeemInviteCode(invite.code);
+    await expect(g.browser("answer", session("answer", view.binding, 0))).rejects.toThrow();
+  });
+  it("isolates the guest HTTP origin and does not redeem on GET", async () => {
+    const { g, circleId, view } = await setupGuest();
+    const server = await startGuestServer(0, async () => g);
+    try {
+      const link = g.manage(
+        circleId,
+        "venue",
+        { action: "issue", approval: false, forwardable: true, binding: view.binding },
+        server.origin,
+      ).link!;
+      const browser = guestBrowser(link);
+      const page = await fetch(link);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(await page.text()).not.toContain(decision.title);
+      expect(g.inspect(circleId, "venue").tickets[0]?.state).toBe("open");
+      const post = (path: string, source: string) =>
+        fetch(server.origin + "/" + path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", origin: source },
+          body: JSON.stringify(browser("claim")),
+        });
+      expect((await post("claim", "https://invalid.example")).status).toBe(403);
+      expect((await post("circles.send", server.origin)).status).toBe(404);
+      expect(await (await post("claim", server.origin)).json()).toMatchObject({ state: "ready" });
+    } finally {
+      server.close();
+    }
+  });
   it("protects an older owner from a silent assignment until their node supports offers", async () => {
     const { circleId, code } = ana.createInviteCode({ name: "Project" });
     await bob.redeemInviteCode(code);

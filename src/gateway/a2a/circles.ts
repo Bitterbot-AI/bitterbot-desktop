@@ -541,7 +541,7 @@ export function handleCirclePresence(
        last_status = excluded.last_status,
        agent_posture = COALESCE(excluded.agent_posture, circle_peer_presence.agent_posture)`,
   ).run(auth.envelope.author_pubkey, a2aUrl, boxPubkey, mailboxUrl, now, status, agentPosture);
-  observeWorkVersion(db, auth.envelope.author_pubkey, body.work_version, now);
+  observeWorkVersion(db, auth.envelope.author_pubkey, body.work_version, now, body.guest_answers);
   // Presence rides a SIGNED member envelope, so it also refreshes the
   // sender's transport endpoints in this circle (mailbox fallback needs
   // box_pubkey + mailbox_url on the member row).

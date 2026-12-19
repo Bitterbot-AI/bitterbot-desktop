@@ -7,6 +7,7 @@ import {
   type AssistantScope,
 } from "../../stores/circles-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { GuestDecision } from "./GuestDecision";
 import { OfferActions, taskStatus, isCommitted, snoozeKey, localDay } from "./TaskOffer";
 
 type Context = { card: CanvasCard; circle: Circle };
@@ -282,6 +283,7 @@ export function Poll({ circle, card, selfPubkey }: Context & { selfPubkey?: stri
           </div>
         );
       })}
+      <GuestDecision circle={circle} card={card} closed={closed} />
       {poll.agreedOptionId && (
         <p>
           Everyone agrees on {poll.options.find((o) => o.optionId === poll.agreedOptionId)?.label}

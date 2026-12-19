@@ -2,11 +2,25 @@ import type { DatabaseSync } from "node:sqlite";
 
 // A signed heartbeat is a compatibility hint only. Forget it on restart or
 // after a day, so an offline owner is never reported as definitely compatible.
-const versions = new WeakMap<DatabaseSync, Map<string, { version: number; seen: number }>>();
-export function observeWorkVersion(db: DatabaseSync, key: string, version: unknown, now: number) {
-  const peers = versions.get(db) ?? new Map<string, { version: number; seen: number }>();
-  peers.set(key, { version: version === 1 ? 1 : 0, seen: now });
+const versions = new WeakMap<
+  DatabaseSync,
+  Map<string, { version: number; seen: number; guests: boolean }>
+>();
+export function observeWorkVersion(
+  db: DatabaseSync,
+  key: string,
+  version: unknown,
+  now: number,
+  guests?: unknown,
+) {
+  const peers =
+    versions.get(db) ?? new Map<string, { version: number; seen: number; guests: boolean }>();
+  peers.set(key, { version: version === 1 ? 1 : 0, seen: now, guests: guests === 1 });
   versions.set(db, peers);
+}
+export function supportsGuestAnswers(db: DatabaseSync, key: string) {
+  const hint = versions.get(db)?.get(key);
+  return !!hint?.guests && Date.now() - hint.seen < 86400000;
 }
 export function peerWorkVersion(db: DatabaseSync, key: string) {
   const hint = versions.get(db)?.get(key);

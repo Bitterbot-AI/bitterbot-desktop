@@ -2,7 +2,16 @@
 
 **Goal** — Maya sends Alex one question. Alex opens a link on a phone, understands who will see the answer and contributes in under a minute. No download, account, node, model, wallet, contact sync or notification permission. Alex can pass and leave.
 
-This is a proposed release gate between [member collaboration](./circles.md) and phase 13. Browser participation requires new code and a privacy review. The existing page in `deploy/guest-page/` verifies a signed member invitation in the browser and hands it to Bitterbot. Keep that flow available.
+**Implementation status** — The local pilot now supports one answer or pass on an open decision. [Member invites](./circles.md) continue to use the existing verifier. Production hosting, a privacy review, assistive technology testing and the pilot with real groups remain outstanding.
+
+## Operating notes
+
+- The gateway starts a dedicated loopback server only when `BITTERBOT_CIRCLES_GUEST_PORT` is set. Local links work on that computer. For a future approved deployment, `BITTERBOT_CIRCLES_GUEST_ORIGIN` accepts a dedicated HTTPS origin. A trusted proxy must preserve its Host header and connect only to the guest listener. Do not expose the gateway, share the control UI origin, log bodies or query strings, or enable third-party scripts. This release does not provision a proxy, DNS or a public relay.
+- The circle creator uses the operator-write `circles.guests` RPC to preview, issue, approve or revoke. Approval is the default. Compare the browser-key reference with the intended guest outside Bitterbot. Names are self-reported. Other members need compatible signed heartbeats and recipient encryption keys. A solo circle works immediately.
+- The signed `cg1` link contains host identity, audience size, approval policy, expiry, origin and a single-use secret. The host keeps its digest. GET only serves the application. A deliberate claim binds the ticket to a browser key. The only browser requests are same-origin JSON POSTs to `/claim`, `/status` and `/answer`. The session key stays in that browser profile. Prefer a separate profile on a shared device. Choose **Forget this device** to remove its local record. Clearing storage during a claim requires a new link.
+- On receipt, the host checks the signature, active membership, exact audience, question, option order, expiry, approval and current compatibility. The host appends one signed `guest.answer` event with a sealed copy for each eligible member. The event sits outside votes, chat, assistant sources and member counts. A receipt confirms recording at the host. It does not guarantee peer delivery. Reopening the session checks for the same event. The guest can retry a pending choice after an outage.
+- The pilot allows 2–20 options, 20 outstanding links per decision, 100 issues per node per rolling day, 4 KiB per POST, 35 requests per ticket and 240 per listener per minute. App-level rate limits are local to the process. Pending links expire in 24 hours. Ticket records are pruned on subsequent issuance one day after expiry. Signed answers follow the shared ledger lifetime. Hiding or reporting a response is local. Blocking invalidates its session. A fresh browser identity cannot be identified as the same person.
+- **Guest access on this node → Pause and revoke all links** stops new claims and invalidates outstanding links across rooms. Resuming does not restore old links. Remove the port setting at restart to disable the listener entirely. Pausing first permanently revokes tickets. Existing responses stay readable. No new membership or unreviewed link sharing occurs.
 
 ## What ships in which order
 
@@ -17,7 +26,7 @@ This is a proposed release gate between [member collaboration](./circles.md) and
 | 14 · Named helpers | Ask a specific assistant with a per-request scope, budget and owner approval | Agent and gateway. Guest actions never address or invoke a helper. Continue to treat pasted mentions as ordinary text. |
 | 15 · Comparative beta | Complete a real collaboration from invitation to outcome | Research and QA. Compare member and guest cohorts separately against the original member journey and peer products. Repeat after two weeks. |
 
-Phases 9–12 have implementation work in this branch. The exit conditions include device, mixed-version and user studies that still require validation. Start guest design and threat review now. Hold expansion of assistant features until first participation succeeds.
+The exit conditions include device, mixed-version and user studies that still require validation. Hold expansion of assistant features until first participation succeeds.
 
 ## The first five screens
 

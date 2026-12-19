@@ -27,6 +27,13 @@ import type { JsonValue } from "../commerce/sku.js";
 import { normalizeSandboxInput, type SandboxEventInput } from "./sandbox.js";
 
 export type TabEventInput =
+  | {
+      type: "guest.answer";
+      cardId: string;
+      revision: string;
+      id: string;
+      boxes: Record<string, import("./box-crypto.js").SealedBlob>;
+    }
   | { type: "expense.add"; memo: string; amountCents: number; participants: string[] }
   | { type: "expense.reversal"; reverses: string }
   | { type: "note.add"; memo: string }
@@ -131,6 +138,14 @@ export function buildChainedEventBody(
 
 function normalizeInput(input: TabEventInput): { type: string } & Record<string, JsonValue> {
   switch (input.type) {
+    case "guest.answer":
+      return {
+        type: input.type,
+        card_id: input.cardId,
+        revision: input.revision,
+        invite: input.id,
+        boxes: input.boxes as unknown as JsonValue,
+      };
     case "expense.add": {
       if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
         throw new Error("amountCents must be a positive integer");
