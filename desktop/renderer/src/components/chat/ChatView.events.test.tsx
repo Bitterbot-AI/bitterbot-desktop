@@ -35,7 +35,7 @@ beforeEach(() => {
   });
   useChatStore.setState({ sessionKey: "main", activeRun: null, toolCalls: [], messages: [] });
   useCoworkStore.getState().clearTasks();
-  useArtifactStore.setState({ artifacts: new Map() });
+  useArtifactStore.setState({ artifacts: new Map(), activeArtifactId: null, panelMode: "tools" });
   useUIStore.setState({ toolPanelOpen: false });
 });
 afterEach(cleanup);
@@ -100,4 +100,73 @@ it("does not let late history or events from the old chat overwrite the new sele
   expect(useChatStore.getState().sessionKey).toBe("second");
   expect(useChatStore.getState().messages).toHaveLength(0);
   expect(useCoworkStore.getState().tasks.size).toBe(0);
+});
+
+it("opens the Computer pane on a preview the agent just made, and stays closed for other tools", async () => {
+  render(<ChatView />);
+  await act(async () => {});
+  const own = { runId: "own", sessionKey: "agent:main:main", ts: 100, seq: 1 };
+  emit("agent", { ...own, stream: "lifecycle", data: { phase: "start" } });
+  emit("agent", {
+    ...own,
+    stream: "tool",
+    data: { phase: "start", toolCallId: "t1", name: "exec" },
+  });
+  emit("agent", {
+    ...own,
+    stream: "tool",
+    data: { phase: "result", toolCallId: "t1", name: "exec", result: "ok" },
+  });
+  expect(useUIStore.getState().toolPanelOpen).toBe(false);
+
+  emit("agent", {
+    ...own,
+    stream: "tool",
+    data: { phase: "start", toolCallId: "t2", name: "create_artifact" },
+  });
+  expect(useUIStore.getState().toolPanelOpen).toBe(false);
+  emit("agent", {
+    ...own,
+    stream: "tool",
+    data: {
+      phase: "result",
+      toolCallId: "t2",
+      name: "create_artifact",
+      result: JSON.stringify({
+        ok: true,
+        artifactId: "galaxy",
+        type: "html",
+        title: "Spiral Galaxy",
+      }),
+    },
+  });
+  expect(useArtifactStore.getState().artifacts.get("galaxy")?.title).toBe("Spiral Galaxy");
+  expect(useArtifactStore.getState().activeArtifactId).toBe("galaxy");
+  expect(useArtifactStore.getState().panelMode).toBe("artifact");
+  expect(useUIStore.getState().toolPanelOpen).toBe(true);
+});
+
+it("does not open the pane when the preview tool failed", async () => {
+  render(<ChatView />);
+  await act(async () => {});
+  const own = { runId: "own", sessionKey: "agent:main:main", ts: 100, seq: 1 };
+  emit("agent", { ...own, stream: "lifecycle", data: { phase: "start" } });
+  emit("agent", {
+    ...own,
+    stream: "tool",
+    data: { phase: "start", toolCallId: "t1", name: "create_artifact" },
+  });
+  emit("agent", {
+    ...own,
+    stream: "tool",
+    data: {
+      phase: "result",
+      toolCallId: "t1",
+      name: "create_artifact",
+      result: "boom",
+      isError: true,
+    },
+  });
+  expect(useArtifactStore.getState().artifacts.size).toBe(0);
+  expect(useUIStore.getState().toolPanelOpen).toBe(false);
 });

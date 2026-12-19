@@ -2,6 +2,7 @@ import { Code, ExternalLink } from "lucide-react";
 import { useCallback } from "react";
 import { useArtifactStore } from "../../../stores/artifact-store";
 import { useUIStore } from "../../../stores/ui-store";
+import { artifactIdFor, artifactTypeOf } from "../ArtifactChip";
 import type { ToolViewProps } from "./ToolViewRegistry";
 
 /**
@@ -15,16 +16,30 @@ export function ArtifactToolView({ toolCall }: ToolViewProps) {
   const args = toolCall.args as Record<string, unknown> | undefined;
   const title = typeof args?.title === "string" ? args.title : "Artifact";
   const type = typeof args?.type === "string" ? args.type : "html";
-  const identifier = typeof args?.identifier === "string" ? args.identifier : "";
+  const identifier = artifactIdFor(typeof args?.identifier === "string" ? args.identifier : "");
 
   const isRunning = toolCall.status === "running";
 
   const handleOpenArtifact = useCallback(() => {
     if (identifier) {
+      // A call loaded from history was never put in the store; the pane shows
+      // nothing for an id it does not know.
+      const store = useArtifactStore.getState();
+      if (!store.artifacts.has(identifier)) {
+        const now = Date.now();
+        store.upsertArtifact({
+          id: identifier,
+          type: artifactTypeOf(type),
+          title,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
       openArtifact(identifier);
       setToolPanelOpen(true);
     }
-  }, [identifier, openArtifact, setToolPanelOpen]);
+  }, [identifier, type, title, openArtifact, setToolPanelOpen]);
 
   return (
     <div className="flex flex-col h-full">

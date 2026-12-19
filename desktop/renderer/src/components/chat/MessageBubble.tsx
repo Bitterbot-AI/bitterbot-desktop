@@ -11,7 +11,7 @@ import {
   Trophy,
   Wrench,
 } from "lucide-react";
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { splitDocuments } from "../../lib/documents";
 import { formatCost, formatTokens } from "../../lib/format";
 import { memorySources } from "../../lib/memory-sources";
@@ -21,7 +21,7 @@ import { useUIStore } from "../../stores/ui-store";
 import { Dialog, DialogTitle, DialogDescription, DialogContent } from "../ui/dialog";
 import { Markdown } from "../ui/markdown";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { ArtifactChip } from "./ArtifactChip";
+import { ArtifactChip, artifactIdFor, artifactTypeOf } from "./ArtifactChip";
 import { DocumentCard } from "./DocumentCard";
 import { MemorySources } from "./MemorySources";
 
@@ -255,8 +255,10 @@ export const MessageBubble = memo(function MessageBubble({
             if (isArtifactTool) {
               const args = tc.args as Record<string, unknown> | undefined;
               const identifier = typeof args?.identifier === "string" ? args.identifier : "";
+              const artifactId = artifactIdFor(identifier);
               // A mutable live URL can point at a newer version. Show the
-              // recorded source as inert text for historical turns.
+              // recorded source as inert text for historical turns, next to a
+              // chip that opens the preview as it is now.
               if (
                 message.id.startsWith("hist-") &&
                 typeof args?.content === "string" &&
@@ -264,14 +266,20 @@ export const MessageBubble = memo(function MessageBubble({
               ) {
                 const name = typeof args.title === "string" ? args.title : "Artifact";
                 return (
-                  <DocumentCard
-                    key={tc.id ?? i}
-                    doc={{ name: name + " (source).txt", text: args.content }}
-                  />
+                  <Fragment key={tc.id ?? i}>
+                    <DocumentCard doc={{ name: name + " (source).txt", text: args.content }} />
+                    {artifactId && tc.isSuccess !== false && (
+                      <ArtifactChip
+                        artifactId={artifactId}
+                        label="Open preview"
+                        fallback={{ type: artifactTypeOf(args.type), title: name }}
+                      />
+                    )}
+                  </Fragment>
                 );
               }
-              if (identifier && !message.id.startsWith("hist-")) {
-                return <ArtifactChip key={tc.id ?? i} artifactId={identifier} />;
+              if (artifactId && !message.id.startsWith("hist-")) {
+                return <ArtifactChip key={tc.id ?? i} artifactId={artifactId} />;
               }
             }
 
