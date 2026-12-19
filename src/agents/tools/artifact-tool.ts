@@ -201,7 +201,7 @@ export function createArtifactTool(): AnyAgentTool {
     label: "Artifact",
     name: "create_artifact",
     description:
-      "Create an interactive artifact (React component, HTML page, SVG graphic, Mermaid diagram, or JavaScript app) that will be rendered in a sandboxed preview panel. Use this when the user asks for interactive demos, visualizations, charts, games, calculators, or any visual/interactive content.",
+      "Create or update an interactive artifact (React, HTML, SVG, Mermaid or JavaScript) rendered in a sandboxed preview panel. Use for demos, visualizations, charts, games, calculators or any visual/interactive content. Reusing an identifier replaces that preview; the preview changes only when this tool is called.",
     parameters: ArtifactToolSchema,
     execute: async (toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -217,6 +217,10 @@ export function createArtifactTool(): AnyAgentTool {
       const filePath = path.join(artifactsDir, `${safeId}.html`);
       const html = wrapArtifactContent(type, title, content);
 
+      const updated = await fs
+        .access(filePath)
+        .then(() => true)
+        .catch(() => false);
       await fs.writeFile(filePath, html, "utf8");
 
       return jsonResult({
@@ -224,7 +228,10 @@ export function createArtifactTool(): AnyAgentTool {
         artifactId: safeId,
         type,
         title,
-        message: `Artifact "${title}" created successfully. It is now visible in the Artifact panel.`,
+        updated,
+        message: updated
+          ? `Artifact "${title}" updated. The Artifact panel now shows this version in place of the earlier one.`
+          : `Artifact "${title}" created successfully. It is now visible in the Artifact panel.`,
       });
     },
   };

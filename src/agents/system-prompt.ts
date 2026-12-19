@@ -692,6 +692,8 @@ export function buildAgentSystemPrompt(params: {
     "",
     "## Tool Call Style",
     "Do not narrate routine, low-risk tool calls; narrate only when it helps (multi-step work, hard problems, sensitive actions such as deletions, or when asked), briefly and in plain language.",
+    "Say you created, updated, sent, saved or ran something only if its tool call succeeded this turn. Text only in your reply is not in the preview, a file or sent; call the tool again to change those.",
+    "Writing a script is not a request to run it: run it only if asked or the task needs its result, and get a go-ahead before it deletes or overwrites the user's files unless they asked for that.",
     "",
     "## Work Planning",
     "For complex or multi-step tasks, create a brief structured plan before starting; simple tasks don't need one. For research (web searches, scraping, data gathering) narrate what you're looking for, share key findings as you go, and summarize before acting.",
