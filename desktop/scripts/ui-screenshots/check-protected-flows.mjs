@@ -130,7 +130,7 @@ export async function checkProtectedFlows(browser, gateway) {
       refuse(() => reject(socket, id));
       return true;
     }
-    if (["cron.add", "spendGrant.set", "mcp.update"].includes(method)) {
+    if (["cron.add", "cron.private", "spendGrant.set", "mcp.update"].includes(method)) {
       reject(socket, id);
       return true;
     }
@@ -192,9 +192,35 @@ export async function checkProtectedFlows(browser, gateway) {
     await button("Edit").click();
     assert.equal(await text.inputValue(), "first");
 
+    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await page.waitForTimeout(150);
+    assert.equal(await text.inputValue(), "first");
+    assert.equal(calls.filter((c) => c.method === "chat.send").length, 1);
+    data["cron.private"] = {};
+    data["cron.preview"] = { times: [1800000000000, 1800604800000, 1801209600000], tz: "UTC" };
+    data["cron.sample"] = { sample: "Synthetic private brief" };
+    data["chat.receipts"] = {
+      runs: [
+        {
+          sessionKey: "cron:demo-week",
+          runId: "week",
+          source: "schedule",
+          started: 1800000000000,
+          mode: "draft",
+          state: "reply",
+          errors: 0,
+          tools: 0,
+          seen: false,
+        },
+      ],
+    };
     delete data["chat.history"];
     await page.setViewportSize({ width: 1280, height: 820 });
     await go("/");
+    await page.getByRole("button", { name: /Recent work · 1/ }).click();
+    await page.getByRole("combobox", { name: /^source$/i }).selectOption("schedule");
+    await page.getByText(/0 tool results/).waitFor();
+    await page.getByRole("button", { name: /Recent work · 1/ }).click();
     await page.getByText("Clone and download numbers, week 47").first().click();
     await page.getByText("Downloads rose and clones fell").waitFor();
     await page.getByRole("textbox", { name: "Message Bitterbot" }).fill("Write a cleanup script");
@@ -225,10 +251,23 @@ export async function checkProtectedFlows(browser, gateway) {
     console.log("PASS review, stage, compare, save and restore");
     await button("Automations").click();
     const job = page.getByPlaceholder("Message text…");
+    await page.getByLabel("Private schedule preset").selectOption("0 9 * * 1");
+    await page.getByLabel("Time zone").fill("UTC");
     await job.fill("Draft report");
+    await page.getByText(/Next three in UTC/).waitFor();
+    await button("Test without sending").click();
+    await page.getByText(/Synthetic private brief/).waitFor();
+    assert.equal(calls.filter((c) => c.method === "cron.private").length, 0);
     await button("Add Job").click();
     await page.locator("#cron-error").waitFor();
     assert.equal(await job.inputValue(), "Draft report");
+    await button("Add Job").click();
+    await page.locator("#cron-error").waitFor();
+    const schedules = calls.filter((c) => c.method === "cron.private");
+    assert.equal(schedules.length, 2);
+    assert.deepEqual(schedules[0].params, schedules[1].params);
+    assert.equal(schedules[0].params.delivery.mode, "none");
+    console.log("PASS resume, work filters, private sample, schedule and retry");
     await page
       .getByRole("button", { name: /^Control Center/ })
       .first()

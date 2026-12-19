@@ -172,6 +172,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       return;
     }
     const request = p as {
+      draftOnly?: true;
       message: string;
       agentId?: string;
       to?: string;
@@ -535,6 +536,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    if (request.draftOnly && request.deliver) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Restricted turns cannot deliver."),
+      );
+      return;
+    }
     const wantsDelivery = request.deliver === true;
     const explicitTo =
       typeof request.replyTo === "string" && request.replyTo.trim()
@@ -593,7 +602,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // PLAN-22 P0.1: fail-closed pre-turn decision seam. Runs after the ack,
     // before dispatch; a no-op unless a decider is registered (Phase 3). Any
     // throw/timeout/malformed result degrades to the unmodified payload.
-    const draftOnly = scriptDraftRequested(message ?? "");
+    const draftOnly = request.draftOnly === true || scriptDraftRequested(message ?? "");
     const preTurn = draftOnly
       ? { message: message ?? "", extraSystemPrompt: undefined }
       : await applyPreTurnDecision(

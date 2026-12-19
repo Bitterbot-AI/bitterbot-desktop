@@ -172,6 +172,7 @@ export function ChatInput() {
           </button>
         )}
         <textarea
+          id="chat-compose"
           ref={textareaRef}
           value={text}
           onChange={(e) => {

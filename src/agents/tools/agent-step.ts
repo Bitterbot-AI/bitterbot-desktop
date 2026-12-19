@@ -6,6 +6,7 @@ import { inheritRunOwner } from "../run-owner-context.js";
 import { extractAssistantText, stripToolMessages } from "./sessions-helpers.js";
 
 export async function readLatestAssistantReply(params: {
+  notBefore?: number;
   sessionKey: string;
   limit?: number;
 }): Promise<string | undefined> {
@@ -22,6 +23,10 @@ export async function readLatestAssistantReply(params: {
     }
     if ((candidate as { role?: unknown }).role !== "assistant") {
       continue;
+    }
+    if (params.notBefore !== undefined) {
+      const timestamp = (candidate as { timestamp?: unknown }).timestamp;
+      if (typeof timestamp !== "number" || timestamp < params.notBefore) continue;
     }
     const text = extractAssistantText(candidate);
     if (!text?.trim()) {

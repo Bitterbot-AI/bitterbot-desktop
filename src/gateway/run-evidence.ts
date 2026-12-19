@@ -7,6 +7,8 @@ import { requireNodeSqlite } from "../memory/sqlite.js";
 // The local gateway has one owner. Only operator.admin sessions are indexed.
 // No message text, source material, tool arguments or addresses are retained.
 export type RunEvidence = {
+  source?: "schedule";
+  version?: string;
   sessionKey: string;
   sessionId: string;
   runId: string;

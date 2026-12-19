@@ -23,13 +23,16 @@ export function ReviewRequests({
 
   useEffect(() => (global ? undefined : listen()), [listen, global]);
   const sessions = useSessionsStore((s) => s.sessions);
-  const visible = pending.filter(
-    (action) =>
-      global ||
-      (sessionKey
-        ? action.sessionKey === sessionKey || Boolean(canonical && action.sessionKey === canonical)
-        : !action.sessionKey),
-  );
+  const visible = pending
+    .filter(
+      (action) =>
+        global ||
+        (sessionKey
+          ? action.sessionKey === sessionKey ||
+            Boolean(canonical && action.sessionKey === canonical)
+          : !action.sessionKey),
+    )
+    .sort((a, b) => a.expiresAt - b.expiresAt);
 
   if (visible.length === 0) {
     return null;

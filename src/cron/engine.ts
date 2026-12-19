@@ -4,6 +4,7 @@ import { applyBackoff, backoffDelayMs } from "./backoff.js";
 import { runIsolatedJob } from "./isolated-agent.js";
 import { forgetJobPractices } from "./job-practices.js";
 import { runMainSessionJob } from "./main-session.js";
+import { assertPrivateJob } from "./private-plan.js";
 import { computeNextRunAt, oneShotTime } from "./schedule.js";
 import {
   appendRun,
@@ -82,7 +83,7 @@ export class CronEngine {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private flushQueued = false;
-  private flushing = false;
+  private flushing?: Promise<void>;
   private dirty = false;
   private nowMs: () => number;
 
@@ -158,8 +159,34 @@ export class CronEngine {
     return this.paths;
   }
 
+  async createPrivate(job: CronJob) {
+    if (!job.privateVersion) throw Error("Private version required.");
+    assertPrivateJob(job);
+    const prior = this.getJob(job.jobId);
+    if (prior) {
+      assertPrivateJob(prior);
+      if (prior.privateVersion !== job.privateVersion)
+        throw Error("Request already used for a different job.");
+      await this.flush();
+      return prior;
+    }
+    try {
+      return await this.upsertJob(job);
+    } catch (e) {
+      this.jobs = this.jobs.filter((j) => j.jobId !== job.jobId || j.createdAt !== job.createdAt);
+      throw e;
+    }
+  }
+
   async upsertJob(job: CronJob): Promise<CronJob> {
     const existingIndex = this.jobs.findIndex((entry) => entry.jobId === job.jobId);
+    assertPrivateJob(job);
+    if (
+      existingIndex >= 0 &&
+      this.jobs[existingIndex].privateVersion &&
+      job.privateVersion !== this.jobs[existingIndex].privateVersion
+    )
+      throw Error("Cannot replace a private job. Use a new ID.");
     const wasOff = existingIndex >= 0 && !this.jobs[existingIndex].enabled;
     // Turning a job back on is a fresh start. Carrying the old failure count
     // over would put it on a long backoff and turn it off again at the very
@@ -281,6 +308,7 @@ export class CronEngine {
     }
     const run: CronRun = {
       ts: startedAt,
+      ...(job.privateVersion ? { version: job.privateVersion } : {}),
       jobId: job.jobId,
       status: outcome.status,
       durationMs: outcome.durationMs,
@@ -295,6 +323,7 @@ export class CronEngine {
   private async dispatch(job: CronJob): Promise<RunOutcome> {
     const started = this.nowMs();
     try {
+      assertPrivateJob(job);
       if (job.sessionTarget === "main") {
         const fn = this.opts.runners?.main ?? runMainSessionJob;
         await fn(job);
@@ -382,7 +411,7 @@ export class CronEngine {
     if (outcome) {
       this.emit({ kind: outcome, run, job: { ...job } });
     }
-    if (job.notify && this.opts.webhook) {
+    if (!job.privateVersion && job.notify && this.opts.webhook) {
       const cfg: CronWebhookConfig = {
         webhook: this.opts.webhook,
         webhookToken: this.opts.webhookToken,
@@ -499,19 +528,19 @@ export class CronEngine {
 
   private async flush(): Promise<void> {
     this.flushQueued = true;
-    if (this.flushing) {
-      return;
-    }
-    this.flushing = true;
-    try {
-      while (this.flushQueued) {
-        this.flushQueued = false;
-        await saveJobsFile(this.paths.jobsFile, { version: 1, jobs: this.jobs });
+    if (this.flushing) return this.flushing;
+    this.flushing = (async () => {
+      try {
+        while (this.flushQueued) {
+          this.flushQueued = false;
+          await saveJobsFile(this.paths.jobsFile, { version: 1, jobs: this.jobs });
+        }
+        this.dirty = false;
+      } finally {
+        this.flushing = undefined;
       }
-      this.dirty = false;
-    } finally {
-      this.flushing = false;
-    }
+    })();
+    return this.flushing;
   }
 }
 

@@ -20,12 +20,14 @@ import { isInjectedRunId, useChatStore, nextMsgId } from "../../stores/chat-stor
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useSessionRuns, forgetRun } from "../../stores/session-runs";
 import { useUIStore } from "../../stores/ui-store";
+import { ReturnToWork } from "../layout/WorkList";
 import { ChatHeader } from "./ChatHeader";
 import { ChatInput } from "./ChatInput";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { FindInChat } from "./FindInChat";
 import { MessageList } from "./MessageList";
 import { ReviewRequests } from "./ReviewRequests";
+import { Starters } from "./Starters";
 import { TaskSummary } from "./TaskSummary";
 
 const ARTIFACT_TOOL_NAMES = new Set(["create_artifact", "create-artifact"]);
@@ -290,6 +292,7 @@ export function ChatView() {
         </div>
       )}
       <ChatHeader key={"header:" + sessionKey} />
+      <ReturnToWork />
       <FindInChat key={"find:" + sessionKey + (passage?.through ?? "")} />
       {historyError && (
         <div
@@ -313,9 +316,12 @@ export function ChatView() {
       )}
       <div className={cn("flex min-h-0 flex-1 flex-col", empty && "justify-center pb-[12vh]")}>
         {empty ? (
-          <h2 className="px-5 pb-5 text-center text-2xl font-semibold text-ink md:text-greeting">
-            What are we working on?
-          </h2>
+          <>
+            <h2 className="px-5 pb-5 text-center text-2xl font-semibold text-ink md:text-greeting">
+              What are we working on?
+            </h2>
+            <Starters sessionKey={sessionKey} />
+          </>
         ) : (
           <MessageList key={"list:" + sessionKey + ":" + (passage?.through ?? "latest")} />
         )}

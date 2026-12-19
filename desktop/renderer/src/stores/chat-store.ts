@@ -158,6 +158,7 @@ export function nextMsgId(): string {
 export const useChatStore = create<ChatState>((set) => ({
   messages: [],
   historyRevision: 0,
+  task: undefined,
   refreshHistory: () => set((s) => ({ historyRevision: s.historyRevision + 1 })),
   pendingRunCosts: {},
   runMessages: {},

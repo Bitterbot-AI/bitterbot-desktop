@@ -2,6 +2,7 @@ import { loadConfig } from "../../config/config.js";
 import { CronEngine } from "../../cron/engine.js";
 import { readActiveJobPractices } from "../../cron/job-practices.js";
 import { applyJobPatch, buildJobFromParams, jobToWire } from "../../cron/normalize.js";
+import { privatePlan } from "../../cron/private-plan.js";
 import { getCronEngine, startCronEngine } from "../../cron/runtime.js";
 import { assertScheduleValid } from "../../cron/schedule.js";
 import { readRuns } from "../../cron/store.js";
@@ -68,6 +69,35 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
   },
 
+  "cron.preview": ({ params, respond }) => {
+    try {
+      const { times, tz } = privatePlan(params, true);
+      respond(true, { times, tz });
+    } catch (e) {
+      respond(false, undefined, badRequest(formatErr(e)));
+    }
+  },
+  "cron.sample": async ({ params, respond }) => {
+    try {
+      const { job } = privatePlan(params, true);
+      const { samplePrivateJob } = await import("../../cron/isolated-agent.js");
+      const sample = await samplePrivateJob(job);
+      if (!sample?.trim()) throw Error("No preview was returned.");
+      respond(true, { sample });
+    } catch (e) {
+      respond(false, undefined, badRequest(formatErr(e)));
+    }
+  },
+  "cron.private": async ({ params, respond }) => {
+    try {
+      const { job } = privatePlan(params);
+      const engine = await ensureEngine();
+      const stored = await engine.createPrivate(job);
+      respond(true, jobToWire(stored));
+    } catch (e) {
+      respond(false, undefined, badRequest(formatErr(e)));
+    }
+  },
   "cron.add": async ({ params, respond }) => {
     try {
       const engine = await ensureEngine();
@@ -90,6 +120,10 @@ export const cronHandlers: GatewayRequestHandlers = {
         return;
       }
       const patch = readPatch(params);
+      if (existing.privateVersion && Object.keys(patch).some((k) => k !== "enabled"))
+        throw Error(
+          "Private drafts can only be paused or resumed. Create a new version for other changes.",
+        );
       const next = applyJobPatch(existing, patch);
       assertScheduleValid(next.schedule);
       const saved = await engine.upsertJob(preserveDerived(existing, next));
@@ -114,6 +148,11 @@ export const cronHandlers: GatewayRequestHandlers = {
     try {
       const engine = await ensureEngine();
       const jobId = readJobId(params);
+      if (
+        params.expectedVersion !== undefined &&
+        params.expectedVersion !== engine.getJob(jobId)?.privateVersion
+      )
+        throw Error("Schedule has changed. Refresh before running.");
       const mode = params.mode === "due" ? "due" : "force";
       const run = await engine.runJob(jobId, mode);
       respond(true, run);

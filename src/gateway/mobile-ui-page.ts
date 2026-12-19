@@ -426,6 +426,7 @@ body::before {
     </div>
   </div>
 </div>
+<label style="font-size:14px;padding:6px 16px;display:flex;align-items:center;gap:8px"><input type="checkbox" id="draft-only" disabled><span id="draft-status">Draft only · checking gateway</span></label>
 <section id="outbox" aria-live="polite" aria-label="Unsent messages"></section>
 <div class="footer">
   <textarea aria-label="Message" id="input" rows="1" placeholder="Message Bitterbot"></textarea>
@@ -453,6 +454,10 @@ let ws = null;
 let rpcId = 0;
 const pending = new Map();
 let connected = false;
+const draftMode=document.getElementById("draft-only");
+let supportsDraft=false;
+let historyVersion=0;
+let activeSend=null;
 let lastKnownMsgCount = 0;
 
 // Live streaming state — keyed by run/seq so we can update a placeholder
@@ -720,9 +725,11 @@ function renderMessages(messages) {
 }
 
 async function refreshHistory() {
+  const ticket=++historyVersion;
   try {
     const resp = await rpc("chat.history", { sessionKey: SESSION_KEY, limit: 50 });
     const messages = resp?.messages ?? [];
+    if(ticket!==historyVersion||!connected||sending||streamBubble)return;
     renderMessages(messages);
     lastKnownMsgCount = messages.length;
   } catch {
@@ -734,8 +741,12 @@ async function refreshHistory() {
 function handleChatEvent(payload) {
   if (!payload || payload.sessionKey !== SESSION_KEY) return;
   const state = payload.state;
+  if(activeSend&&payload.runId&&payload.runId!==activeSend)return;
+  ++historyVersion;
+  if(state==="final"||state==="error"||state==="aborted")activeSend=null;
   const msg = payload.message;
-  if (!msg || msg.role !== "assistant") return;
+  if (state==="delta"&&(!msg||msg.role!=="assistant"))return;
+  if(state==="final"&&!msg){clearTyping();streamBubble=null;void refreshHistory();return;}
   const text = extractText(msg);
   if (state === "delta") {
     if (!streamBubble) {
@@ -743,7 +754,7 @@ function handleChatEvent(payload) {
       const { row, bubble } = appendMessage("agent", "");
       streamBubble = { row, bubble, text: "" };
     }
-    streamBubble.text = (streamBubble.text || "") + (text || "");
+    streamBubble.text = text || streamBubble.text;
     renderTextInto(streamBubble.bubble, streamBubble.text);
     document.getElementById("scroll").scrollTop = 1e9;
   } else if (state === "final") {
@@ -783,7 +794,7 @@ function extractText(message) {
 }
 
 let sending = false;
-function keepDraft(text, id, err) {
+function keepDraft(text, id, err, restricted) {
   // Keep this outside the transcript. A history refresh on reconnect replaces it.
   const card = document.createElement("div");
   card.className = "error-toast";
@@ -808,8 +819,9 @@ function keepDraft(text, id, err) {
     }
     if (retry.disabled) return;
     if (err?.refused) {
+      if(restricted&&!supportsDraft){status.textContent="Reconnect to a gateway with draft support.";return;}
       card.remove();
-      await send({ text, id });
+      await send({ text, id, restricted });
       return;
     }
     retry.disabled = true;
@@ -835,6 +847,7 @@ function keepDraft(text, id, err) {
       status.textContent = "Finish your current draft before editing this one.";
       return;
     }
+    if(restricted)draftMode.checked=true;
     input.value = text;
     input.dispatchEvent(new Event("input"));
     input.focus();
@@ -849,7 +862,10 @@ async function send(retry) {
   const btn = document.getElementById("send");
   const text = retry?.text ?? input.value.trim();
   if (!text || !connected || sending) return;
+  const restricted=retry?.restricted||draftMode.checked;
+  if(restricted&&!supportsDraft){setStatus("err","Draft only unavailable. Reconnect first.");return;}
   sending = true;
+  ++historyVersion;
   const id = retry?.id ?? ("m-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8));
   if (!retry) {
     input.value = "";
@@ -862,7 +878,8 @@ async function send(retry) {
   streamBubble = null;
 
   try {
-    await rpc("chat.send", {
+    activeSend=id;
+    await rpc(restricted?"chat.draft":"chat.send", {
       sessionKey: SESSION_KEY,
       message: text,
       idempotencyKey: id,
@@ -881,7 +898,8 @@ async function send(retry) {
     clearTyping();
     streamBubble = null;
     row.remove();
-    keepDraft(text, id, err);
+    activeSend=null;
+    keepDraft(text, id, err,restricted);
   } finally {
     sending = false;
     btn.disabled = !connected;
@@ -900,8 +918,11 @@ function connect() {
   ws.onopen = () => {
     const id = "m-connect";
     pending.set(id, {
-      resolve: () => {
+      resolve: (hello) => {
         connected = true;
+        supportsDraft=hello?.features?.methods?.includes("chat.draft")===true;
+        draftMode.disabled=!supportsDraft;
+        document.getElementById("draft-status").textContent=supportsDraft?"Draft only · no tools or delivery":"Draft only unavailable on this gateway";
         setStatus("ok", "Connected");
         document.getElementById("send").disabled = false;
         refreshHistory();
@@ -938,6 +959,7 @@ function connect() {
   };
   ws.onclose = () => {
     connected = false;
+    streamBubble=null;activeSend=null;
     for (const item of pending.values()) item.reject(new Error("Disconnected"));
     pending.clear();
     setStatus("err", "Disconnected");
@@ -951,7 +973,7 @@ function connect() {
 
 document.getElementById("send").addEventListener("click", () => send());
 document.getElementById("input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
+  if (e.key === "Enter" && !e.shiftKey&&!e.isComposing&&e.keyCode!==229) {
     e.preventDefault();
     send();
   }
@@ -967,12 +989,18 @@ document.getElementById("scroll").addEventListener("click", (e) => {
   const btn = e.target.closest(".suggestions button");
   if (!btn) return;
   const input = document.getElementById("input");
+  if(input.value){input.focus();return;}
   input.value = btn.dataset.prompt || btn.textContent || "";
   input.style.height = "auto";
   input.style.height = Math.min(input.scrollHeight, 120) + "px";
   input.focus();
 });
 
+function resume(){
+ if(connected&&ws?.readyState===WebSocket.OPEN&&!sending&&!streamBubble)void refreshHistory();
+}
+window.addEventListener("pageshow",resume);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)resume()});
 fetchSessionToken().then((t) => { TOKEN = t; connect(); });
 </script>
 </body>

@@ -134,6 +134,12 @@ export function jobToWire(job: CronJob): CronJobWire {
   const text = job.payload.kind === "systemEvent" ? job.payload.text : job.payload.message;
   return {
     id: job.jobId,
+    ...(job.privateVersion
+      ? {
+          privateVersion: job.privateVersion,
+          timeZone: job.schedule.kind === "cron" ? job.schedule.tz : undefined,
+        }
+      : {}),
     jobId: job.jobId,
     label: job.name,
     name: job.name,
