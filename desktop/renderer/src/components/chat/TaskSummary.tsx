@@ -90,13 +90,11 @@ export function TaskSummary({ task }: { task: TaskState }) {
     }
     setMark("Saving…");
     try {
-      const res = await useGatewayStore
-        .getState()
-        .request<{ ok: boolean }>("chat.receipt.mark", {
-          runId,
-          sessionKey: task.receiptKey,
-          mark: value,
-        });
+      const res = await useGatewayStore.getState().request<{ ok: boolean }>("chat.receipt.mark", {
+        runId,
+        sessionKey: task.receiptKey,
+        mark: value,
+      });
       if (!res?.ok) throw Error();
       if (value === "delete") update(runId, { receiptKey: undefined, feedback: undefined });
       else update(runId, { feedback: value });
