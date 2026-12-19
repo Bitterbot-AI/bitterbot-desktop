@@ -28,6 +28,15 @@ import { MessageList } from "./MessageList";
 import { ReviewRequests } from "./ReviewRequests";
 
 const ARTIFACT_TOOL_NAMES = new Set(["create_artifact", "create-artifact"]);
+
+/**
+ * A preview the agent just made is the point of the turn, so it opens the
+ * Computer pane on that preview. Other tool calls stay quiet.
+ */
+function showArtifact(artifactId: string) {
+  useArtifactStore.getState().openArtifact(artifactId);
+  useUIStore.getState().setToolPanelOpen(true);
+}
 export function ChatView() {
   const { acceptsEvent, canonical } = useChatScope();
   const client = useGatewayStore((s) => s.client);
@@ -234,6 +243,7 @@ export function ChatView() {
                 createdAt: Date.now(),
                 updatedAt: Date.now(),
               });
+              showArtifact(artifactId);
             }
           }
           break;
@@ -265,6 +275,7 @@ export function ChatView() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
+      showArtifact(artifactId);
     },
     [acceptsEvent, upsertArtifact],
   );

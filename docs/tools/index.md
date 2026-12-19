@@ -214,6 +214,8 @@ Every tool the agent can be given, with where it is documented. Which ones a giv
 
 `create_artifact` replaces a preview when it is called again with the same identifier, and its result says `updated: true`. A new identifier adds another preview. The side panel changes only when the tool runs, so a reply that describes a new version without calling the tool has not changed what the person sees.
 
+In the Control UI a preview opens in the Computer pane as soon as the tool succeeds. A reply loaded from history shows the source that turn recorded, as plain text, with an **Open preview** chip beside it that opens the preview as it is now, which may be a later version.
+
 ## Owner-only tools
 
 These are given to the agent only when the owner is the one talking. A group member, an approved contact or any other non-owner sender never gets them, whatever the tool policy says:
