@@ -52,3 +52,11 @@ it("drops corrupt and expired entries without losing current drafts", async () =
 it("does not create an anonymous backup", async () => {
   expect(await createDraftBackup("ws://local", "", localStorage)).toBeNull();
 });
+it("restores the restrictive mode together with a protected draft", async () => {
+  const a = await backup();
+  a.setEnabled(true);
+  await a.save("project", "Please revise", true);
+  expect(await (await backup()).load()).toEqual([
+    [expect.any(Number), "project", "Please revise", true],
+  ]);
+});

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { scriptDraftRequested } from "../agents/draft-policy.js";
 import { runEmbeddedPiAgent } from "../agents/embedded-runner/run.js";
 import { AGENT_LANE_NESTED } from "../agents/lanes.js";
 import { readLatestAssistantReply } from "../agents/tools/agent-step.js";
@@ -22,6 +23,7 @@ import { acquireTaskSlot, releaseTaskSlot } from "../tasks/active-task-tracker.j
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { type AnnouncePlan, resolveAnnouncePlan } from "./announce-plan.js";
 import { beginJobAnnouncement } from "./job-practices.js";
+import { assertPrivateJob } from "./private-plan.js";
 import { lateNoteFor } from "./schedule.js";
 import type { CronJob, CronPayloadAgentTurn } from "./types.js";
 
@@ -33,8 +35,12 @@ const DEFAULT_TURN_TIMEOUT_MS = 5 * 60_000;
 // Errors propagate to the engine which records the failure and applies the
 // retry/backoff policy.
 export async function runIsolatedJob(job: CronJob): Promise<void> {
+  assertPrivateJob(job);
   if (job.payload.kind !== "agentTurn") {
     throw new Error('isolated jobs require payload.kind = "agentTurn"');
+  }
+  if (scriptDraftRequested(job.payload.message) && job.delivery?.mode !== "none") {
+    throw new Error("Script drafts require private delivery. Set delivery to none.");
   }
   const sessionKey = `cron:${job.jobId}`;
   const cfg = loadConfig();
@@ -101,6 +107,8 @@ export async function runIsolatedJob(job: CronJob): Promise<void> {
       releaseTaskSlot(job.jobId);
     }
   }
+  if (job.privateVersion && !reply?.trim())
+    throw Error("No private draft was returned. Check the run session.");
   await finishIsolatedRun({ job, plan, reply, agentId, sessionKey, runStartedAt });
 }
 
@@ -239,6 +247,7 @@ function formatErr(err: unknown): string {
  * agent RPC bounced, and tasks sat in waiting_external forever.
  */
 export function buildIsolatedAgentTurnParams(args: {
+  draftOnly?: boolean;
   message: string;
   sessionKey: string;
   agentId: string;
@@ -250,6 +259,7 @@ export function buildIsolatedAgentTurnParams(args: {
 }): Record<string, unknown> {
   const params: Record<string, unknown> = {
     message: args.message,
+    ...(args.draftOnly ? { draftOnly: true } : {}),
     sessionKey: args.sessionKey,
     idempotencyKey: args.idempotencyKey,
     deliver: false,
@@ -295,6 +305,7 @@ async function invokeAgentTurn(args: {
       ? Math.min(payload.timeoutSeconds * 1_000, 30 * 60_000)
       : DEFAULT_TURN_TIMEOUT_MS;
   const params = buildIsolatedAgentTurnParams({
+    draftOnly: !!job.privateVersion,
     message,
     sessionKey,
     agentId,
@@ -304,6 +315,7 @@ async function invokeAgentTurn(args: {
     senderIsOwner: payload.senderIsOwner,
   });
 
+  const started = Date.now();
   const response = await callGateway<{ runId?: string }>({
     method: "agent",
     params,
@@ -319,7 +331,50 @@ async function invokeAgentTurn(args: {
     const detail = typeof wait?.error === "string" ? wait.error : (wait?.status ?? "unknown");
     throw new Error(`agent turn did not complete cleanly: ${detail}`);
   }
-  return readLatestAssistantReply({ sessionKey });
+  const answer = await readLatestAssistantReply({
+    sessionKey,
+    ...(job.privateVersion ? { notBefore: started } : {}),
+  });
+  if (job.privateVersion && answer && sessionKey === "cron:" + job.jobId) {
+    // Binding may have changed mid-turn. Never expose a project session as
+    // a personal draft, or make a missing receipt rerun a completed job.
+    try {
+      const { loadSessionEntry } = await import("../gateway/session-utils.js");
+      const { canonicalKey, entry } = loadSessionEntry(sessionKey);
+      if (!entry?.projectId && entry?.sessionId) {
+        const { beginEvidence, finishEvidence } = await import("../gateway/run-evidence.js");
+        if (
+          beginEvidence({
+            runId,
+            sessionKey: canonicalKey,
+            sessionId: entry.sessionId,
+            started,
+            mode: "draft",
+            state: "started",
+            tools: 0,
+            errors: 0,
+            images: 0,
+            source: "schedule",
+            version: job.privateVersion,
+          })
+        )
+          finishEvidence(runId, "reply");
+      }
+    } catch {
+      log.warn("Could not record the private run receipt.");
+    }
+  }
+  return answer;
+}
+
+export async function samplePrivateJob(job: CronJob) {
+  if (!job.privateVersion) throw Error("A private draft is required.");
+  assertPrivateJob(job);
+  return invokeAgentTurn({
+    job,
+    sessionKey: "cron:sample-" + crypto.randomUUID(),
+    agentId: resolveDefaultAgentId(loadConfig()),
+  });
 }
 
 function formatTurnMessage(job: CronJob, payload: CronPayloadAgentTurn): string {
@@ -395,6 +450,7 @@ export async function runIsolatedAgentTurn(args: {
       workspaceDir,
       config: cfg,
       prompt: job.payload.message,
+      ...(scriptDraftRequested(job.payload.message) ? { draftOnly: true, disableTools: true } : {}),
       model: job.payload.model,
       thinkLevel: job.payload.thinking as "off" | "minimal" | "low" | "medium" | "high" | undefined,
       timeoutMs,

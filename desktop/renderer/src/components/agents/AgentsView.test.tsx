@@ -11,7 +11,7 @@ function respond(method: string, params: { agentId: string }) {
   if (method === "agents.list") return { agents: [{ id: "first" }, { id: "second" }] };
   if (method === "agents.files.list") return { files: [file] };
   if (method === "agents.files.get")
-    return { file: { ...file, content: params.agentId + " content" } };
+    return { file: { ...file, revision: "base", content: params.agentId + " content" } };
   throw Error(method);
 }
 beforeEach(() => {
@@ -43,7 +43,7 @@ it("ignores files that arrive after switching agents", async () => {
 it("keeps an unsaved edit through failure and saves to the right agent on retry", async () => {
   let fail = true;
   request.mockImplementation(async (method: string, p: { agentId: string }) => {
-    if (method === "agents.files.set" && !fail) return { ok: true };
+    if (method === "agents.files.set" && !fail) return { ok: true, file: { revision: "new" } };
     return respond(method, p);
   });
   render(<AgentsView />);
@@ -60,6 +60,7 @@ it("keeps an unsaved edit through failure and saves to the right agent on retry"
     agentId: "first",
     name: file.name,
     content: "keep this edit",
+    expectedRevision: "base",
   });
 });
 it("never treats an unreadable file as an editable empty file", async () => {

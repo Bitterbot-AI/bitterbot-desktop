@@ -53,6 +53,7 @@ export const PollParamsSchema = Type.Object(
 
 export const AgentParamsSchema = Type.Object(
   {
+    draftOnly: Type.Optional(Type.Literal(true)),
     message: NonEmptyString,
     agentId: Type.Optional(NonEmptyString),
     to: Type.Optional(Type.String()),

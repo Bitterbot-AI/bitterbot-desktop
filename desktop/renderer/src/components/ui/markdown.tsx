@@ -165,7 +165,12 @@ const INITIAL_COMPONENTS: Partial<Components> = {
   },
   table: function Table({ children, ...props }: any) {
     return (
-      <div className="max-w-full overflow-x-auto">
+      <div
+        role="region"
+        aria-label="Message table"
+        tabIndex={0}
+        className="max-w-full overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <table className="w-full border-collapse my-3 text-sm" {...props}>
           {children}
         </table>

@@ -433,9 +433,16 @@ describe("practice counters and memory.mergeTaskTypes (PLAN-64 Phase 1b)", () =>
     practices.recordOffer(candidate.practice.id, { sessionId: "s1" });
     practices.suppress(candidate.practice.id);
     const payload = (await call(list, {})).payload as {
-      practices: Array<{ id: string; counts: Record<string, number> }>;
+      practices: Array<{
+        id: string;
+        recent: Array<{ kind: string; ts: number }>;
+        counts: Record<string, number>;
+      }>;
       counters: Record<string, number>;
     };
+    const recent = payload.practices.find((p) => p.id === active.practice.id)?.recent ?? [];
+    expect(recent.map((e) => e.kind).slice(0, 3)).toEqual(["repeat", "applied", "applied"]);
+    expect(Object.keys(recent[0] ?? {})).toEqual(["kind", "ts"]);
     expect(payload.counters).toEqual({
       applied: 2,
       repeats: 1,

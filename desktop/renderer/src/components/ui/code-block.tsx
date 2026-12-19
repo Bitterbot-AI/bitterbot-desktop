@@ -54,6 +54,9 @@ function CodeBlockCode({
         transformers: [
           {
             pre(node) {
+              node.properties.tabIndex = 0;
+              node.properties.role = "region";
+              node.properties.ariaLabel = "Code block";
               if (node.properties.style) {
                 node.properties.style = (node.properties.style as string).replace(
                   /background-color:[^;]+;?/g,
@@ -83,7 +86,12 @@ function CodeBlockCode({
     <div className={classNames} dangerouslySetInnerHTML={{ __html: highlightedHtml }} {...props} />
   ) : (
     <div className={classNames} {...props}>
-      <pre className="!overflow-x-auto !w-px !flex-grow !min-w-0 !box-border">
+      <pre
+        tabIndex={0}
+        role="region"
+        aria-label="Code block"
+        className="!overflow-x-auto !w-px !flex-grow !min-w-0 !box-border"
+      >
         <code>{code}</code>
       </pre>
     </div>

@@ -29,6 +29,7 @@ import { MemoryImportRefused, parseMemoryExport } from "../../memory/memory-impo
 import { OwnerEditRefused } from "../../memory/owner-controls.js";
 import { createPracticeEvidenceResolver } from "../../memory/practice-evidence.js";
 import { PRACTICE_STATUSES, type PracticeStatus } from "../../memory/practices.js";
+import { quietResult } from "../../memory/quiet-results.js";
 import { normalizeControlUiBasePath } from "../control-ui-shared.js";
 import { mintMemoryExportToken } from "../memory-export-http.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -63,6 +64,20 @@ function fail(respond: Parameters<GatewayRequestHandlers[string]>[0]["respond"],
 }
 
 export const memoryHandlers: GatewayRequestHandlers = {
+  "memory.quietResult": ({ params, respond }) => {
+    try {
+      if (typeof params.enabled !== "boolean") throw new Error("Choose mute or undo.");
+      const until = quietResult(
+        str(params.sessionKey),
+        str(params.path),
+        str(params.text),
+        params.enabled,
+      );
+      respond(true, { until }, undefined);
+    } catch (err) {
+      fail(respond, err);
+    }
+  },
   "memory.list": async ({ params, respond }) => {
     try {
       const m = await memoryManager(str(params.agentId));
@@ -331,6 +346,8 @@ export const memoryHandlers: GatewayRequestHandlers = {
           : undefined;
         practices.push({
           ...p,
+          // Keep session references, evidence payloads and prompts out of this timeline.
+          recent: store.events(p.id, 12).map(({ kind, ts }) => ({ kind, ts })),
           counts: counters.byPractice.get(p.id) ?? zero,
           // "repo stats", "project acme", the scheduled job's name, "everything".
           scopeLabel: jobScopeLabel(p.scope, jobs) ?? describePracticeScope(p.scope, taskLabel),

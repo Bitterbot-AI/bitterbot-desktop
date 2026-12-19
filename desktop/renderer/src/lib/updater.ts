@@ -11,13 +11,6 @@
 //
 // See research/TAURI-PRODUCTION-PLAN.md §4.
 
-// NOTE: these imports require @tauri-apps/plugin-updater and
-// @tauri-apps/plugin-process in desktop/package.json. Add them before
-// the first build:
-//   cd desktop && pnpm add @tauri-apps/plugin-updater @tauri-apps/plugin-process @tauri-apps/api
-// Until those are installed, this file won't typecheck. That's expected
-// until Phase 1 lands.
-
 type UpdateEvent =
   | { event: "Started"; data: { contentLength?: number } }
   | { event: "Progress"; data: { chunkLength: number } }
@@ -59,7 +52,7 @@ export function getStatus(): UpdateStatus {
   return current;
 }
 
-function isTauriRuntime(): boolean {
+export function isTauriRuntime(): boolean {
   // The Tauri 2 runtime exposes __TAURI_INTERNALS__ on window.
   return (
     typeof window !== "undefined" &&
@@ -68,18 +61,22 @@ function isTauriRuntime(): boolean {
 }
 
 export async function checkForUpdate(
-  options: { install?: boolean; relaunch?: boolean } = {},
+  options: { install?: boolean; relaunch?: boolean; expectedVersion?: string } = {},
 ): Promise<UpdateStatus> {
   if (!isTauriRuntime()) {
     return { state: "idle" };
   }
 
+  if (active) return current;
+  active = true;
+  let release: (() => Promise<void>) | undefined;
   try {
     emit({ state: "checking" });
     // Dynamic import so the browser-dev path never tries to load the
     // plugin (it would fail at module-init time).
     const { check } = await import("@tauri-apps/plugin-updater");
     const update = await check();
+    if (update) release = () => update.close();
     if (!update?.available) {
       emit({ state: "idle" });
       return { state: "idle" };
@@ -92,7 +89,7 @@ export async function checkForUpdate(
     };
     emit(available);
 
-    if (!options.install) {
+    if (!options.install || options.expectedVersion !== update.version) {
       return available;
     }
 
@@ -105,23 +102,31 @@ export async function checkForUpdate(
       } else if (ev.event === "Progress") {
         downloadedBytes += ev.data.chunkLength;
         emit({ state: "downloading", downloadedBytes, totalBytes });
-      } else if (ev.event === "Finished") {
-        emit({ state: "ready", version: update.version });
       }
     });
 
+    emit({ state: "ready", version: update.version });
     if (options.relaunch ?? true) {
       const { relaunch } = await import("@tauri-apps/plugin-process");
       await relaunch();
     }
 
     return { state: "ready", version: update.version };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+  } catch {
+    const message =
+      "Desktop update unconfirmed. Check the release source and signature before trying again.";
     emit({ state: "error", message });
     return { state: "error", message };
+  } finally {
+    try {
+      await release?.();
+    } catch {
+      /* the shell may have closed */
+    }
+    active = false;
   }
 }
+let active = false;
 
 let loopStarted = false;
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;

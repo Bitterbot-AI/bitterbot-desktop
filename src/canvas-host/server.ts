@@ -1,3 +1,4 @@
+import { createHash as artifactHash } from "node:crypto";
 import * as fsSync from "node:fs";
 import fs from "node:fs/promises";
 import http, { type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -367,7 +368,14 @@ export async function createCanvasHostHandler(
       if (mime === "text/html") {
         const html = data.toString("utf8");
         res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end(liveReload ? injectCanvasLiveReload(html) : html);
+        const revision =
+          /[\\/]artifacts[\\/]revisions[\\/][\w-]+[\\/]\d+[\\/]([a-f0-9]{64})\.html$/.exec(lower);
+        if (revision && artifactHash("sha256").update(data).digest("hex") !== revision[1]) {
+          res.statusCode = 409;
+          res.end("Saved revision does not match its digest.");
+          return true;
+        }
+        res.end(liveReload && !revision ? injectCanvasLiveReload(html) : html);
         return true;
       }
 

@@ -74,6 +74,11 @@ export function JobDetails({
             </pre>
           </section>
         )}
+        <p className="text-xs">
+          Execution · {job.status} · {job.attempts} attempts ·{" "}
+          {job.receipt != null ? "Receipt recorded" : "Receipt unavailable"}. Payment and refund
+          status are tracked separately.
+        </p>
         {job.receipt != null && (
           <details className="rounded-lg border border-line p-3 text-sm">
             <summary className="cursor-pointer font-medium">Execution receipt</summary>

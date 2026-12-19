@@ -5,6 +5,7 @@ import { useChatStore } from "../stores/chat-store";
 import { useGatewayStore } from "../stores/gateway-store";
 import { reconcileOutbox } from "../stores/outbox";
 import { useProjectsStore } from "../stores/projects-store";
+import { refreshReceipts } from "../stores/run-history";
 import { observeRun, reconcileRuns } from "../stores/session-runs";
 import { useSessionsStore } from "../stores/sessions-store";
 import { useGatewayEvent } from "./useGatewayEvent";
@@ -27,6 +28,7 @@ export function useSessionsSync(): void {
   );
   const client = useGatewayStore((s) => s.client);
   useEffect(watchJobFailures, [status, client]);
+  useGatewayEvent("cron", () => void refreshReceipts());
   useEffect(() => {
     if (status === "connected" && loadProjects && supportsProjects)
       void useProjectsStore.getState().fetchProjects();
@@ -38,7 +40,11 @@ export function useSessionsSync(): void {
     void reconcileRuns();
     void reconcileOutbox();
     void useSessionsStore.getState().refresh();
-    const timer = setInterval(() => void useSessionsStore.getState().refresh(), POLL_MS);
+    void refreshReceipts();
+    const timer = setInterval(() => {
+      void refreshReceipts();
+      void useSessionsStore.getState().refresh();
+    }, POLL_MS);
     return () => clearInterval(timer);
   }, [status, client]);
 

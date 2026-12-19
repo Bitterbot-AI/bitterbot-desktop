@@ -210,6 +210,36 @@ export function UsageView() {
         <p className="text-xs text-muted-foreground">Connect to the gateway to load usage.</p>
       )}
 
+      {summary && hasData && (
+        <details className="text-sm rounded-lg border p-3 tabular-nums">
+          <summary className="cursor-pointer">
+            Model pricing coverage ·{" "}
+            {summary.totals.unpricedCalls
+              ? summary.totals.unpricedCalls + " unpriced"
+              : "View sources"}
+          </summary>
+          <p className="mt-2">
+            {summary.totals.calls} calls · {summary.totals.reportedCalls ?? "Unknown"}{" "}
+            model-reported · {summary.totals.estimatedCalls ?? "Unknown"} estimated ·{" "}
+            {summary.totals.unpricedCalls ?? "Unknown"} unpriced
+          </p>
+          {summary.totals.computedCalls > 0 &&
+          Number.isFinite(summary.totals.costComputed) &&
+          Number.isFinite(summary.totals.costReportedOnComputed) ? (
+            <p>
+              For {summary.totals.computedCalls} calls with table pricing · $
+              {summary.totals.costComputed.toFixed(4)} computed · $
+              {summary.totals.costReportedOnComputed.toFixed(4)} recorded on the same calls.
+            </p>
+          ) : (
+            <p>Comparable table pricing unavailable.</p>
+          )}
+          <p>
+            These figures overlap. Unpriced calls have unknown cost. Confirm charges on the provider
+            invoice. Wallet transfers and compute credits are separate.
+          </p>
+        </details>
+      )}
       {summary && !hasData && <EmptyState ledgerSupported={ledgerSupported} />}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as UsageTab)}>

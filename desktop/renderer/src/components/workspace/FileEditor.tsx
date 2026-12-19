@@ -36,25 +36,9 @@ export function FileEditor({
         onExit();
         return;
       }
-      // Tab → insert 2 spaces
-      if (e.key === "Tab") {
-        e.preventDefault();
-        const ta = e.currentTarget;
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        const val = ta.value;
-        const newVal = val.substring(0, start) + "  " + val.substring(end);
-        onContentChange(newVal);
-        // Restore cursor position after React re-render
-        requestAnimationFrame(() => {
-          if (textareaRef.current) {
-            textareaRef.current.selectionStart = start + 2;
-            textareaRef.current.selectionEnd = start + 2;
-          }
-        });
-      }
+      // Tab and Shift+Tab move between the editor, comparison and save controls.
     },
-    [onSave, onExit, onContentChange],
+    [onSave, onExit],
   );
 
   // Focus textarea on mount
@@ -70,7 +54,7 @@ export function FileEditor({
       {/* Line numbers */}
       <div
         ref={lineNumbersRef}
-        className="flex-shrink-0 py-3 pl-2 pr-1 select-none text-right font-mono text-2xs leading-[1.45] text-muted-foreground overflow-hidden"
+        className="flex-shrink-0 py-3 pl-2 pr-1 select-none text-right font-mono text-sm leading-[1.45] text-muted-foreground overflow-hidden"
       >
         {Array.from({ length: actualLineCount }, (_, i) => (
           <div key={i}>{i + 1}</div>
@@ -78,13 +62,14 @@ export function FileEditor({
       </div>
       {/* Textarea */}
       <textarea
+        aria-label="Edit file content"
         ref={textareaRef}
         value={content}
         onChange={(e) => onContentChange(e.target.value)}
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
         spellCheck={false}
-        className="flex-1 py-3 pr-3 pl-1 font-mono text-2xs leading-[1.45] text-foreground bg-transparent border-none outline-none resize-none whitespace-pre overflow-auto caret-purple-400"
+        className="flex-1 py-3 pr-3 pl-1 font-mono text-sm leading-[1.45] text-foreground bg-transparent border-none focus-visible:ring-2 focus-visible:ring-inset resize-none whitespace-pre overflow-auto caret-purple-400"
       />
     </div>
   );

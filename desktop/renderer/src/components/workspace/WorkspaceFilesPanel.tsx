@@ -130,6 +130,8 @@ export function WorkspaceFilesPanel() {
   // Keyboard shortcuts when panel focused
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.repeat) return;
+      if (document.querySelector('[role="dialog"]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key === "s") {
         e.preventDefault();
         saveActiveFile();

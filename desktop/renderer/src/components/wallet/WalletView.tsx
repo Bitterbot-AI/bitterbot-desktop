@@ -23,6 +23,7 @@ import {
 } from "../../stores/wallet-store";
 import { EnableFlagButton } from "../config/EnableFlagButton";
 import { LoadError } from "../ui/load-error";
+import { Authorization } from "./Authorization";
 
 function fmtUsd(n: number): string {
   const sign = n < 0 ? "-" : "";
@@ -153,6 +154,7 @@ function LedgerRow({ e }: { e: LedgerEntry }) {
             {relativeTime(e.at)}
             {e.feeUsd ? ` · ${fmtUsd(e.feeUsd)} fee` : ""}
           </span>
+          {!inflow && <Authorization reference={e.ref} amount={e.amountUsd} />}
         </div>
       </div>
       <span

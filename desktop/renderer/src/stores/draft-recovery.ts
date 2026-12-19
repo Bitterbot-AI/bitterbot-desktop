@@ -22,7 +22,9 @@ export function setDraftRecovery(enabled: boolean) {
     useDraftRecovery.setState({ enabled });
     if (enabled) {
       for (const [session, text] of Object.entries(useDraftStore.getState().drafts))
-        void vault.save(session, text).catch(unavailable);
+        void vault
+          .save(session, text, useDraftStore.getState().draftOnly[session])
+          .catch(unavailable);
     }
   } catch {
     unavailable();
@@ -64,11 +66,12 @@ export function watchDraftRecovery() {
         const recovered = await vault.load();
         if (owner !== client || !vault.enabled()) return;
         let count = 0;
-        for (const [, session, text] of recovered) {
+        for (const [, session, text, draftOnly] of recovered) {
           const state = useDraftStore.getState();
           if (Object.hasOwn(state.drafts, session)) continue;
           restoring = true;
           try {
+            if (draftOnly) state.setDraftOnly(session, true);
             state.setDraft(session, text);
           } finally {
             restoring = false;
@@ -90,12 +93,17 @@ export function watchDraftRecovery() {
       !vault ||
       restoring ||
       owner !== useGatewayStore.getState().client ||
-      next.drafts === prev.drafts
+      (next.drafts === prev.drafts && next.draftOnly === prev.draftOnly)
     )
       return;
     for (const session of new Set([...Object.keys(prev.drafts), ...Object.keys(next.drafts)])) {
-      if (next.drafts[session] !== prev.drafts[session])
-        void vault.save(session, next.drafts[session] ?? "").catch(unavailable);
+      if (
+        next.drafts[session] !== prev.drafts[session] ||
+        next.draftOnly[session] !== prev.draftOnly[session]
+      )
+        void vault
+          .save(session, next.drafts[session] ?? "", next.draftOnly[session])
+          .catch(unavailable);
     }
   });
   const onStorage = (event: StorageEvent) => {

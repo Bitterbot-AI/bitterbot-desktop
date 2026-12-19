@@ -4,8 +4,8 @@ import { cn } from "../../lib/utils";
 
 interface ArtifactRendererProps {
   artifactId: string;
-  /** Base URL of the canvas host, e.g. "http://127.0.0.1:18793" */
-  canvasBaseUrl: string;
+  src: string;
+  verified: boolean;
   className?: string;
 }
 
@@ -14,17 +14,25 @@ interface ArtifactRendererProps {
  * The iframe uses `sandbox="allow-scripts allow-forms"` (no allow-same-origin)
  * to prevent the artifact from accessing the parent window.
  */
-export function ArtifactRenderer({ artifactId, canvasBaseUrl, className }: ArtifactRendererProps) {
+export function ArtifactRenderer({ artifactId, src, verified, className }: ArtifactRendererProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const src = `${canvasBaseUrl}/__bitterbot__/canvas/artifacts/${encodeURIComponent(artifactId)}.html`;
+  const [attempt, setAttempt] = useState(0);
 
   const handleMessage = useCallback((event: MessageEvent) => {
-    if (!event.data || typeof event.data !== "object") return;
+    if (
+      !iframeRef.current ||
+      event.source !== iframeRef.current.contentWindow ||
+      !event.data ||
+      typeof event.data !== "object"
+    )
+      return;
     const { type } = event.data;
+    if (type === "artifact-ready") setLoading(false);
     if (type === "artifact-error") {
+      setLoading(false);
       setError(`${event.data.error} (line ${event.data.line ?? "?"})`);
     }
   }, []);
@@ -35,20 +43,22 @@ export function ArtifactRenderer({ artifactId, canvasBaseUrl, className }: Artif
   }, [handleMessage]);
 
   const handleLoad = useCallback(() => {
-    setLoading(false);
-    setError(null);
-  }, []);
+    if (!verified) setLoading(false);
+  }, [verified]);
 
   const handleError = useCallback(() => {
     setLoading(false);
     setError("Failed to load artifact");
   }, []);
 
-  // Reset state when artifact changes
   useEffect(() => {
-    setLoading(true);
-    setError(null);
-  }, [artifactId]);
+    if (!loading) return;
+    const timeout = setTimeout(() => {
+      setError("Preview unavailable. The saved revision could not be loaded.");
+      setLoading(false);
+    }, 15000);
+    return () => clearTimeout(timeout);
+  }, [loading, attempt]);
 
   return (
     <div className={cn("relative w-full h-full bg-black/90 rounded-lg overflow-hidden", className)}>
@@ -64,11 +74,24 @@ export function ArtifactRenderer({ artifactId, canvasBaseUrl, className }: Artif
       {error && (
         <div className="absolute top-2 left-2 right-2 z-20 flex items-center gap-2 px-3 py-2 rounded-lg bg-danger/10 border border-danger/20">
           <AlertTriangle className="w-3.5 h-3.5 text-danger flex-shrink-0" />
-          <span className="text-xs text-danger truncate">{error}</span>
+          <span role="alert" className="text-xs text-danger">
+            {error}
+          </span>
+          <button
+            className="text-xs shrink-0"
+            onClick={() => {
+              setAttempt((n) => n + 1);
+              setLoading(true);
+              setError(null);
+            }}
+          >
+            Retry preview
+          </button>
         </div>
       )}
 
       <iframe
+        key={attempt}
         ref={iframeRef}
         src={src}
         // No allow-same-origin: artifacts are agent-written HTML served from the

@@ -251,7 +251,7 @@ export async function runPreparedReply(
   });
   const isGroupSession = sessionEntry?.chatType === "group" || sessionEntry?.chatType === "channel";
   const isMainSession = !isGroupSession && sessionKey === normalizeMainKey(sessionCfg?.mainKey);
-  if (!projectId)
+  if (!projectId && !opts?.draftOnly)
     prefixedBodyBase = await prependSystemEvents({
       cfg,
       sessionKey,
@@ -268,20 +268,21 @@ export async function runPreparedReply(
       : isNewSession && threadStarterBody
         ? `[Thread starter - for context]\n${threadStarterBody}`
         : undefined;
-  const skillResult = projectId
-    ? { sessionEntry, systemSent: currentSystemSent, skillsSnapshot: undefined }
-    : await ensureSkillSnapshot({
-        sessionEntry,
-        sessionStore,
-        sessionKey,
-        storePath,
-        sessionId,
-        isFirstTurnInSession,
-        workspaceDir,
-        cfg,
-        skillFilter: opts?.skillFilter,
-        agentId,
-      });
+  const skillResult =
+    projectId || opts?.draftOnly
+      ? { sessionEntry, systemSent: currentSystemSent, skillsSnapshot: undefined }
+      : await ensureSkillSnapshot({
+          sessionEntry,
+          sessionStore,
+          sessionKey,
+          storePath,
+          sessionId,
+          isFirstTurnInSession,
+          workspaceDir,
+          cfg,
+          skillFilter: opts?.skillFilter,
+          agentId,
+        });
   sessionEntry = skillResult.sessionEntry ?? sessionEntry;
   currentSystemSent = skillResult.systemSent;
   const skillsSnapshot = skillResult.skillsSnapshot;
@@ -365,6 +366,10 @@ export async function runPreparedReply(
   });
   const sessionLaneKey = resolveEmbeddedSessionLane(sessionKey ?? sessionIdFinal);
   const laneSize = getQueueSize(sessionLaneKey);
+  if (opts?.draftOnly && (laneSize > 0 || isEmbeddedPiRunActive(sessionIdFinal))) {
+    typing.cleanup();
+    throw new Error("Wait for this conversation to finish before starting a draft.");
+  }
   if (resolvedQueue.mode === "interrupt" && laneSize > 0) {
     const cleared = clearCommandLane(sessionLaneKey);
     const aborted = abortEmbeddedPiRun(sessionIdFinal);
@@ -373,7 +378,8 @@ export async function runPreparedReply(
   const queueKey = sessionKey ?? sessionIdFinal;
   const isActive = isEmbeddedPiRunActive(sessionIdFinal);
   const isStreaming = isEmbeddedPiRunStreaming(sessionIdFinal);
-  const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
+  const shouldSteer =
+    !opts?.draftOnly && (resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog");
   const shouldFollowup =
     resolvedQueue.mode === "followup" ||
     resolvedQueue.mode === "collect" ||
@@ -407,6 +413,7 @@ export async function runPreparedReply(
       sessionId: sessionIdFinal,
       sessionKey,
       projectId,
+      draftOnly: opts?.draftOnly,
       messageProvider: sessionCtx.Provider?.trim().toLowerCase() || undefined,
       agentAccountId: sessionCtx.AccountId,
       groupId: resolveGroupSessionKey(sessionCtx)?.id ?? undefined,

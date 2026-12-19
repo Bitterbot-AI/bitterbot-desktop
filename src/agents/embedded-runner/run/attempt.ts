@@ -40,6 +40,7 @@ import {
   resolveChannelMessageToolHints,
 } from "../../channel-tools.js";
 import { resolveBitterbotDocsPath } from "../../docs-path.js";
+import { DRAFT_PROMPT } from "../../draft-policy.js";
 import {
   isCloudCodeAssistFormatError,
   resolveBootstrapMaxChars,
@@ -239,6 +240,7 @@ function summarizeSessionContext(messages: AgentMessage[]): {
 export async function runEmbeddedAttempt(
   params: EmbeddedRunAttemptParams,
 ): Promise<EmbeddedRunAttemptResult> {
+  params.abortSignal?.throwIfAborted();
   const resolvedWorkspace = resolveUserPath(params.workspaceDir);
   const prevCwd = process.cwd();
   const runAbortController = new AbortController();
@@ -249,10 +251,11 @@ export async function runEmbeddedAttempt(
 
   const { resolveProjectTurn } = await import("../../project-turn.js");
   const project = await resolveProjectTurn(params);
-  if (!project) await fs.mkdir(resolvedWorkspace, { recursive: true });
+  const isolated = Boolean(project || params.draftOnly);
+  if (!isolated) await fs.mkdir(resolvedWorkspace, { recursive: true });
 
   const sandboxSessionKey = params.sessionKey?.trim() || params.sessionId;
-  if (!project && params.config?.skills?.collective?.enabled) {
+  if (!isolated && params.config?.skills?.collective?.enabled) {
     const { prepareCollectiveRunSnapshot, withCollectivePackageMounts } =
       await import("../../skills/collective/run-snapshot.js");
     const packageAgent = params.agentId ?? resolveDefaultAgentId(params.config);
@@ -273,7 +276,7 @@ export async function runEmbeddedAttempt(
     );
   }
   // Project turns expose no process, workspace, browser or shared container.
-  const sandbox = project
+  const sandbox = isolated
     ? null
     : await resolveSandboxContext({
         config: params.config,
@@ -285,13 +288,13 @@ export async function runEmbeddedAttempt(
       ? resolvedWorkspace
       : sandbox.workspaceDir
     : resolvedWorkspace;
-  if (!project) await fs.mkdir(effectiveWorkspace, { recursive: true });
+  if (!isolated) await fs.mkdir(effectiveWorkspace, { recursive: true });
 
   let restoreSkillEnv: (() => void) | undefined;
-  if (!project) process.chdir(effectiveWorkspace);
+  if (!isolated) process.chdir(effectiveWorkspace);
   try {
     const shouldLoadSkillEntries =
-      !project && (!params.skillsSnapshot || !params.skillsSnapshot.resolvedSkills);
+      !isolated && (!params.skillsSnapshot || !params.skillsSnapshot.resolvedSkills);
     const skillEntries = shouldLoadSkillEntries
       ? loadWorkspaceSkillEntries(effectiveWorkspace)
       : [];
@@ -304,7 +307,7 @@ export async function runEmbeddedAttempt(
     // separate follow-up. Re-enable here once per-call skill attribution
     // exists (PLAN-13 §B.5 follow-up).
     const capabilityEnforcer = undefined;
-    restoreSkillEnv = project
+    restoreSkillEnv = isolated
       ? undefined
       : params.skillsSnapshot
         ? applySkillEnvOverridesFromSnapshot({
@@ -320,7 +323,7 @@ export async function runEmbeddedAttempt(
     // a hash-bucketed share of runs; those runs are the monitor's control
     // cohort. Validation rollouts bypass the filter (the gate must see the
     // candidate). The exposure is journaled once per run.
-    const canaryPrompt = project
+    const canaryPrompt = isolated
       ? ""
       : applyCanaryExposure({
           prompt: resolveSkillsPromptForRun({
@@ -336,7 +339,7 @@ export async function runEmbeddedAttempt(
     // Experience-guided skill prior (default off): reorder the index from the
     // outcome-gated ledger and journal the decision. Validation rollouts
     // bypass it (the benchmark applies its own arm to the snapshot).
-    const skillsPrompt = project
+    const skillsPrompt = isolated
       ? ""
       : applySkillPriorForRun({
           prompt: canaryPrompt,
@@ -348,7 +351,7 @@ export async function runEmbeddedAttempt(
         });
 
     const sessionLabel = params.sessionKey ?? params.sessionId;
-    const { bootstrapFiles: resolvedBootstrapFiles, contextFiles: resolvedContextFiles } = project
+    const { bootstrapFiles: resolvedBootstrapFiles, contextFiles: resolvedContextFiles } = isolated
       ? { bootstrapFiles: [], contextFiles: [] }
       : await resolveBootstrapContextForRun({
           workspaceDir: effectiveWorkspace,
@@ -379,59 +382,60 @@ export async function runEmbeddedAttempt(
 
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const toolsRaw = params.disableTools
-      ? []
-      : createBitterbotCodingTools({
-          project,
-          exec: {
-            ...params.execOverrides,
-            elevated: params.bashElevated,
-          },
-          sandbox,
-          messageProvider: params.messageChannel ?? params.messageProvider,
-          agentAccountId: params.agentAccountId,
-          messageTo: params.messageTo,
-          messageThreadId: params.messageThreadId,
-          groupId: params.groupId,
-          groupChannel: params.groupChannel,
-          groupSpace: params.groupSpace,
-          spawnedBy: params.spawnedBy,
-          senderId: params.senderId,
-          senderName: params.senderName,
-          senderUsername: params.senderUsername,
-          senderE164: params.senderE164,
-          senderIsOwner: params.senderIsOwner,
-          sessionKey: params.sessionKey ?? params.sessionId,
-          sessionId: params.sessionId,
-          sessionFile: params.sessionFile,
-          isHeartbeat: params.isHeartbeat === true,
-          runId: params.runId,
-          agentDir,
-          workspaceDir: effectiveWorkspace,
-          config: params.config,
-          abortSignal: runAbortController.signal,
-          modelProvider: params.model.provider,
-          modelId: params.modelId,
-          modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),
-          currentChannelId: params.currentChannelId,
-          currentThreadTs: params.currentThreadTs,
-          replyToMode: params.replyToMode,
-          hasRepliedRef: params.hasRepliedRef,
-          modelHasVision,
-          requireExplicitMessageTarget:
-            params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
-          disableMessageTool: params.disableMessageTool,
-          toolCache:
-            params.config?.agents?.defaults?.toolCache?.enabled === false
-              ? undefined
-              : getGlobalToolCache({
-                  enabled: params.config?.agents?.defaults?.toolCache?.enabled ?? true,
-                  maxEntries: params.config?.agents?.defaults?.toolCache?.maxEntries,
-                  defaultTtlMs: params.config?.agents?.defaults?.toolCache?.defaultTtlMs,
-                  cacheableTools: params.config?.agents?.defaults?.toolCache?.cacheableTools,
-                }),
-          capabilityEnforcer,
-        });
+    const toolsRaw =
+      params.disableTools || params.draftOnly
+        ? []
+        : createBitterbotCodingTools({
+            project,
+            exec: {
+              ...params.execOverrides,
+              elevated: params.bashElevated,
+            },
+            sandbox,
+            messageProvider: params.messageChannel ?? params.messageProvider,
+            agentAccountId: params.agentAccountId,
+            messageTo: params.messageTo,
+            messageThreadId: params.messageThreadId,
+            groupId: params.groupId,
+            groupChannel: params.groupChannel,
+            groupSpace: params.groupSpace,
+            spawnedBy: params.spawnedBy,
+            senderId: params.senderId,
+            senderName: params.senderName,
+            senderUsername: params.senderUsername,
+            senderE164: params.senderE164,
+            senderIsOwner: params.senderIsOwner,
+            sessionKey: params.sessionKey ?? params.sessionId,
+            sessionId: params.sessionId,
+            sessionFile: params.sessionFile,
+            isHeartbeat: params.isHeartbeat === true,
+            runId: params.runId,
+            agentDir,
+            workspaceDir: effectiveWorkspace,
+            config: params.config,
+            abortSignal: runAbortController.signal,
+            modelProvider: params.model.provider,
+            modelId: params.modelId,
+            modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),
+            currentChannelId: params.currentChannelId,
+            currentThreadTs: params.currentThreadTs,
+            replyToMode: params.replyToMode,
+            hasRepliedRef: params.hasRepliedRef,
+            modelHasVision,
+            requireExplicitMessageTarget:
+              params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
+            disableMessageTool: params.disableMessageTool,
+            toolCache:
+              params.config?.agents?.defaults?.toolCache?.enabled === false
+                ? undefined
+                : getGlobalToolCache({
+                    enabled: params.config?.agents?.defaults?.toolCache?.enabled ?? true,
+                    maxEntries: params.config?.agents?.defaults?.toolCache?.maxEntries,
+                    defaultTtlMs: params.config?.agents?.defaults?.toolCache?.defaultTtlMs,
+                    cacheableTools: params.config?.agents?.defaults?.toolCache?.cacheableTools,
+                  }),
+            capabilityEnforcer,
+          });
     // PLAN-25: the active harness policy (config baseline + promoted evolution).
     // Behavior-neutral until a policy is promoted (no overrides, no fragments).
     // PLAN-64 Phase 6: a replay trial (validation session in a registered
@@ -441,7 +445,7 @@ export async function runEmbeddedAttempt(
         workspaceDir: resolvedWorkspace,
         sessionKey: params.sessionKey,
       }) ?? loadActiveHarnessPolicy(params.config);
-    const tools = project
+    const tools = isolated
       ? sanitizeToolsForGoogle({ tools: toolsRaw, provider: params.provider })
       : applyToolDescriptionOverrides(
           sanitizeToolsForGoogle({ tools: toolsRaw, provider: params.provider }),
@@ -552,7 +556,7 @@ export async function runEmbeddedAttempt(
     // skill text and get the same hermetic prompt (no recall steered by
     // that text, no canonical facts or session brief handed to it).
     const remoteTaskTurn =
-      Boolean(project) ||
+      isolated ||
       isA2aTaskSessionKey(params.sessionKey) ||
       isSkillEvolveValidationSessionKey(params.sessionKey);
     // PLAN-45 2.3: the node's OWN candidate is validated under the
@@ -704,7 +708,7 @@ export async function runEmbeddedAttempt(
       messageProvider: params.messageProvider,
     });
     const researchFindings =
-      project || guestTurn
+      isolated || guestTurn
         ? undefined
         : await resolveResearchFindingsBlock({
             config: params.config,
@@ -733,53 +737,55 @@ export async function runEmbeddedAttempt(
             agentId: sessionAgentId,
           });
 
-    const appendPrompt = project
-      ? project.prompt
-      : buildEmbeddedSystemPrompt({
-          workspaceDir: effectiveWorkspace,
-          defaultThinkLevel: params.thinkLevel,
-          reasoningLevel: params.reasoningLevel ?? "off",
-          extraSystemPrompt: guestPrompt
-            ? [params.extraSystemPrompt, guestPrompt].filter(Boolean).join("\n\n")
-            : params.extraSystemPrompt,
-          ownerNumbers: guestTurn ? undefined : params.ownerNumbers,
-          reasoningTagHint,
-          heartbeatPrompt: isDefaultAgent
-            ? resolveHeartbeatPrompt(params.config?.agents?.defaults?.heartbeat?.prompt)
-            : undefined,
-          skillsPrompt,
-          docsPath: docsPath ?? undefined,
-          ttsHint,
-          workspaceNotes,
-          reactionGuidance,
-          promptMode,
-          // PLAN-44 Phase 2 (adversarial H5): a validation session must see the
-          // skills index the runtime sees, or the gate measures a different
-          // selection problem than production.
-          skillsInMinimal: isSkillEvolveValidationSessionKey(params.sessionKey),
-          sessionContext: { group: /:(group|channel):/.test(params.sessionKey ?? "") },
-          runtimeInfo,
-          messageToolHints,
-          sandboxInfo,
-          tools,
-          modelAliasLines: buildModelAliasLines(params.config),
-          userTimezone,
-          userTime,
-          userTimeFormat,
-          contextFiles: promptContextFiles,
-          memoryCitationsMode: params.config?.memory?.citations,
-          endocrineState,
-          canonicalFacts,
-          practices,
-          researchFindings,
-          computeState,
-          selfState,
-          agentName,
-          guestTurn,
-        });
+    const appendPrompt = params.draftOnly
+      ? [DRAFT_PROMPT, project?.prompt].filter(Boolean).join("\n\n")
+      : project
+        ? project.prompt
+        : buildEmbeddedSystemPrompt({
+            workspaceDir: effectiveWorkspace,
+            defaultThinkLevel: params.thinkLevel,
+            reasoningLevel: params.reasoningLevel ?? "off",
+            extraSystemPrompt: guestPrompt
+              ? [params.extraSystemPrompt, guestPrompt].filter(Boolean).join("\n\n")
+              : params.extraSystemPrompt,
+            ownerNumbers: guestTurn ? undefined : params.ownerNumbers,
+            reasoningTagHint,
+            heartbeatPrompt: isDefaultAgent
+              ? resolveHeartbeatPrompt(params.config?.agents?.defaults?.heartbeat?.prompt)
+              : undefined,
+            skillsPrompt,
+            docsPath: docsPath ?? undefined,
+            ttsHint,
+            workspaceNotes,
+            reactionGuidance,
+            promptMode,
+            // PLAN-44 Phase 2 (adversarial H5): a validation session must see the
+            // skills index the runtime sees, or the gate measures a different
+            // selection problem than production.
+            skillsInMinimal: isSkillEvolveValidationSessionKey(params.sessionKey),
+            sessionContext: { group: /:(group|channel):/.test(params.sessionKey ?? "") },
+            runtimeInfo,
+            messageToolHints,
+            sandboxInfo,
+            tools,
+            modelAliasLines: buildModelAliasLines(params.config),
+            userTimezone,
+            userTime,
+            userTimeFormat,
+            contextFiles: promptContextFiles,
+            memoryCitationsMode: params.config?.memory?.citations,
+            endocrineState,
+            canonicalFacts,
+            practices,
+            researchFindings,
+            computeState,
+            selfState,
+            agentName,
+            guestTurn,
+          });
     // PLAN-25: append any evolved prompt fragments to the system prompt. Empty
     // string (and thus byte-identical prompt) until a policy is promoted.
-    const harnessFragments = project ? "" : renderPromptFragments(harnessPolicy);
+    const harnessFragments = isolated ? "" : renderPromptFragments(harnessPolicy);
     const effectiveAppendPrompt = harnessFragments
       ? `${appendPrompt}\n\n${harnessFragments}`
       : appendPrompt;
@@ -833,7 +839,7 @@ export async function runEmbeddedAttempt(
       await prewarmSessionFile(params.sessionFile);
       const agentCompaction = resolveAgentCompaction(params.config, sessionAgentId);
       sessionManager = guardSessionManager(openTranscript(params.sessionFile), {
-        disableHooks: Boolean(project),
+        disableHooks: isolated,
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         inputProvenance: params.inputProvenance,
@@ -850,7 +856,7 @@ export async function runEmbeddedAttempt(
       });
 
       // Get hook runner early so it's available when creating tools
-      const hookRunner = project ? undefined : getGlobalHookRunner();
+      const hookRunner = isolated ? undefined : getGlobalHookRunner();
 
       // Client tools (OpenResponses hosted tools) are recorded, not executed.
       let clientToolCallDetected: { name: string; params: Record<string, unknown> } | null = null;
@@ -867,12 +873,19 @@ export async function runEmbeddedAttempt(
         model: params.model,
         thinkingLevel: mapThinkingLevel(params.thinkLevel),
         systemPrompt: systemPromptText,
-        tools: [
-          ...toRuntimeTools(tools),
-          ...(!project && params.clientTools
-            ? toRuntimeClientTools(params.clientTools, onClientToolCall, clientToolHookContext)
-            : []),
-        ],
+        tools:
+          params.disableTools || params.draftOnly
+            ? []
+            : [
+                ...toRuntimeTools(tools),
+                ...(!isolated && params.clientTools
+                  ? toRuntimeClientTools(
+                      params.clientTools,
+                      onClientToolCall,
+                      clientToolHookContext,
+                    )
+                  : []),
+              ],
         store: sessionManager as unknown as SessionStore,
         resolveRequestAuth: (model) => modelRegistry.getApiKeyAndHeaders(model),
         findModel: (provider, modelId) => modelRegistry.find(provider, modelId),
@@ -1357,7 +1370,7 @@ export async function runEmbeddedAttempt(
           // This eliminates the need for an explicit "view" tool call by injecting
           // images directly into the prompt when the model supports it.
           // Also scans conversation history to enable follow-up questions about earlier images.
-          const imageResult = project
+          const imageResult = isolated
             ? { images: params.images ?? [], historyImagesByIndex: new Map() }
             : await detectAndLoadPromptImages({
                 prompt: effectivePrompt,
@@ -1661,6 +1674,6 @@ export async function runEmbeddedAttempt(
     }
   } finally {
     restoreSkillEnv?.();
-    if (!project) process.chdir(prevCwd);
+    if (!isolated) process.chdir(prevCwd);
   }
 }

@@ -5,6 +5,7 @@ import type { MemoryCitationsMode } from "../../config/types.memory.js";
 import { normalizeCanonicalScope } from "../../memory/canonical-facts.js";
 import type { HybridChannels } from "../../memory/hybrid.js";
 import { getMemorySearchManager } from "../../memory/index.js";
+import { resultIsQuiet } from "../../memory/quiet-results.js";
 import type { MemorySearchResult } from "../../memory/types.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -115,7 +116,9 @@ export function createMemorySearchTool(options: {
         const searchOpts = { maxResults, minScore, sessionKey: options.agentSessionKey };
         const rawResults = options.memoryGuest
           ? ((await manager.guestSearch?.(query, searchOpts)) ?? [])
-          : await manager.search(query, { ...searchOpts, caller: "memory_search" });
+          : (await manager.search(query, { ...searchOpts, caller: "memory_search" })).filter(
+              (hit) => !resultIsQuiet(options.agentSessionKey, hit),
+            );
         const decorated = decorateCitations(rawResults, includeCitations);
         // PLAN-58: per-channel diagnostics are model input, so their size is
         // a config decision ("ranks" by default); a guest never sees them.

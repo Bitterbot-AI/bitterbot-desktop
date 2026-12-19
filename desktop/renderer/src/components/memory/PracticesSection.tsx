@@ -21,6 +21,7 @@ export type PracticeRow = {
   scopeLabel?: string;
   savedAt?: number;
   evidence?: Array<{ ref: string; text: string | null }>;
+  recent?: Array<{ kind: string; ts: number }>;
   counts?: { applied: number; repeats: number; notFollowed?: number };
 };
 
@@ -119,6 +120,7 @@ export function PracticesSection() {
   const [newScope, setNewScope] = useState("global");
   const [mergeFrom, setMergeFrom] = useState<string | null>(null);
   const [mergeInto, setMergeInto] = useState("");
+  const [digest, setDigest] = useState(false);
   const [showPending, setShowPending] = useState(false);
 
   const load = useCallback(async () => {
@@ -223,6 +225,28 @@ export function PracticesSection() {
 
   const setScope = async (p: PracticeRow, scope: string) => {
     if (scope === p.scope) return;
+    const to = scopeOptions(p).find((o) => o.value === scope)?.label;
+    const client = useGatewayStore.getState().client;
+    if (
+      !to ||
+      !(await confirm({
+        title: "Change where this applies?",
+        description:
+          p.statement +
+          " · " +
+          describePracticeScope(p) +
+          " → " +
+          to +
+          ". " +
+          (scope === "global"
+            ? "Future requests in every eligible context may receive this instruction."
+            : "Other scopes will stop receiving this practice.") +
+          " Existing replies stay unchanged.",
+        actionLabel: "Apply scope",
+      })) ||
+      client !== useGatewayStore.getState().client
+    )
+      return;
     if (
       await change(
         // The label comes back from the gateway on the reload below.
@@ -342,6 +366,61 @@ export function PracticesSection() {
             </button>
           </form>
 
+          {sorted.length > 0 && (
+            <details
+              onToggle={(e) => setDigest(e.currentTarget.open)}
+              className="rounded-lg border p-3 text-sm"
+            >
+              <summary className="cursor-pointer">
+                Learning review · {sorted.filter((p) => p.counts?.repeats).length} repeated
+              </summary>
+              <p className="text-xs my-2">
+                Up to five recently saved practices. Inclusions count instructions sent to the
+                agent. They cannot prove the answer followed them. Per-practice cost is unavailable.
+              </p>
+              <ul>
+                {digest &&
+                  sorted
+                    .toSorted((a, b) => (b.savedAt ?? b.createdAt) - (a.savedAt ?? a.createdAt))
+                    .slice(0, 5)
+                    .map((p) => (
+                      <li key={p.id} className="text-xs py-1">
+                        <button
+                          className="text-link text-left break-words"
+                          onClick={() => document.getElementById("practice-" + p.id)?.focus()}
+                        >
+                          {p.statement}
+                        </button>
+                        <p>
+                          {describePracticeStatus(p.status)} · {describePracticeScope(p)} ·{" "}
+                          {p.counts && p.counts.applied > 0
+                            ? p.counts.applied + " inclusions · " + p.counts.repeats + " repeats"
+                            : "Insufficient use evidence"}{" "}
+                          · {(p.evidence ?? []).filter((e) => e.text).length} sources
+                        </p>
+                        {p.recent?.length ? (
+                          <ol aria-label="Most recent events first">
+                            {p.recent.slice(0, 6).map(({ kind, ts }, i) => (
+                              <li key={i}>
+                                {new Date(ts).toLocaleString()} ·{" "}
+                                {kind === "applied"
+                                  ? "Included in instructions"
+                                  : kind === "not_followed"
+                                    ? "No word match in answer"
+                                    : kind === "repeat"
+                                      ? "Repeated by you"
+                                      : kind}
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <p>Event order unavailable</p>
+                        )}
+                      </li>
+                    ))}
+              </ul>
+            </details>
+          )}
           {sorted.length === 0 ? (
             <div className="p-4 text-sm rounded-xl border border-border/20 bg-card/60 text-muted-foreground">
               No practices yet: one is saved when you tell your agent how to do a kind of task, or
@@ -358,6 +437,8 @@ export function PracticesSection() {
                 return (
                   <li
                     key={p.id}
+                    id={"practice-" + p.id}
+                    tabIndex={-1}
                     data-testid={`practice-${p.id}`}
                     className="rounded-xl border border-border/20 bg-card/60 p-3 space-y-1.5"
                   >

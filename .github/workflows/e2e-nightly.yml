@@ -47,3 +47,38 @@ jobs:
         env:
           BITTERBOT_E2E_WORKERS: "2"
         run: pnpm test:e2e -- --shard=${{ matrix.shard }}/4
+
+  desktop-screens:
+    name: Desktop screens and long conversations
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter bitterbot-control-ui build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Measure the synthetic 1000-message workload
+        run: node desktop/scripts/ui-screenshots/capture.mjs --no-build --benchmark --out ui-results/benchmark
+      - name: Exercise protected workflows
+        run: node desktop/scripts/ui-screenshots/capture.mjs --no-build --check --out ui-results/workflows
+      - name: Check every destination in six widths and both themes
+        env:
+          BITTERBOT_SCREEN_WIDTHS: "1440,1280,1024,820,390,320"
+        run: node desktop/scripts/ui-screenshots/capture.mjs --no-build --screens --out ui-results/screens
+      - name: Save synthetic captures and measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-desktop-screens
+          path: ui-results
+          if-no-files-found: ignore
+          retention-days: 7

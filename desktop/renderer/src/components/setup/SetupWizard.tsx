@@ -278,7 +278,10 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
         <header className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Set up Bitterbot</h1>
           <p className="text-sm text-muted-foreground">
-            Everything stays on this machine. You can change any of this later in Settings.
+            Your gateway stores your chats. With a remote gateway, your messages travel to that
+            host. Both local and cloud models receive the prompts, files and context used for a
+            reply. With a cloud model, that information goes to the provider. Check Control Center →
+            Models &amp; Keys.
           </p>
         </header>
 
@@ -333,7 +336,7 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
               </p>
             ) : null}
             {doneInfo.channelsNext ? (
-              <p className="text-sm">Next: open Channels in the sidebar to connect a chat app.</p>
+              <p className="text-sm">Open Control Center → Channels to connect a chat app.</p>
             ) : null}
             <Button asChild>
               <a href={controlUiHref}>Open the Control UI</a>

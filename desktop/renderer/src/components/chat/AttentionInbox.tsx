@@ -1,6 +1,7 @@
 import { openSession } from "../../lib/chat-nav";
 import { useAttention } from "../../stores/attention";
 import { useCronStore } from "../../stores/cron-store";
+import { markSeen, useRunHistory } from "../../stores/run-history";
 import { forgetRun } from "../../stores/session-runs";
 import { sessionTitle, useSessionsStore } from "../../stores/sessions-store";
 import { useUIStore } from "../../stores/ui-store";
@@ -35,6 +36,10 @@ export function AttentionInbox() {
                     ui.setActiveTab("cron");
                   } else if (item.session) {
                     openSession(item.session);
+                    const receipt =
+                      item.receipt ??
+                      useRunHistory.getState().runs.find((r) => r.runId === item.runId);
+                    if (receipt) void markSeen(receipt);
                     if (item.runId) forgetRun(item.session, item.runId);
                   }
                 }}
@@ -42,6 +47,7 @@ export function AttentionInbox() {
                 <span className="max-w-full truncate font-medium text-ink">{title}</span>
                 <span className="text-xs text-ink-secondary">
                   {item.label} ·{" "}
+                  {item.receipt ? new Date(item.receipt.started).toLocaleString() + " · " : ""}{" "}
                   <span className="text-link">{item.job ? "View history" : "Open chat"}</span>
                 </span>
               </button>

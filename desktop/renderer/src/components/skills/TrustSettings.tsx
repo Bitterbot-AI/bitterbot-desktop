@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../ui/dialog";
 
 type IngestPolicy = "auto" | "review" | "deny";
 type ScannerMode = "regex" | "off";
@@ -36,14 +37,27 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
   const [p2p, setP2p] = useState<P2pSettings>(DEFAULTS.p2p);
   const [agentskills, setAgentskills] = useState<AgentskillsSettings>(DEFAULTS.agentskills);
   const [hydrated, setHydrated] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [opener] = useState(() => document.activeElement);
+  const [dirty, setDirty] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const close = () => {
+    if (busy) return;
+    if (dirty) setDiscard(true);
+    else onClose();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setLoadFailed(false);
+    setHydrated(false);
     void (async () => {
       try {
         const res = (await request("config.get", {})) as { config?: Record<string, unknown> };
+        if (!res?.config || typeof res.config !== "object") throw new Error("Missing policy");
         const skillsCfg = (res?.config as { skills?: unknown })?.skills as
           | {
               p2p?: Partial<P2pSettings>;
@@ -68,16 +82,15 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
               DEFAULTS.agentskills.defaultTrust,
           });
         }
-      } catch {
-        // Use defaults if config.get unavailable.
-      } finally {
         if (!cancelled) setHydrated(true);
+      } catch {
+        if (!cancelled) setLoadFailed(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [request]);
+  }, [request, reload]);
 
   const submit = useCallback(async () => {
     setBusy(true);
@@ -93,31 +106,42 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
   }, [agentskills, onClose, p2p, request]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
     >
-      <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-xl border border-border/30 bg-card shadow-2xl">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-border/20">
-          <div>
-            <h2 className="text-lg font-semibold text-foreground">Skill trust settings</h2>
-            <p className="text-xs text-muted-foreground">
-              Controls how skills enter your network from peers and registries.
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            Close
-          </button>
+      <DialogContent
+        className="max-w-xl gap-0 p-0 flex flex-col overflow-hidden"
+        onCloseAutoFocus={(e) => {
+          if (opener instanceof HTMLElement) {
+            e.preventDefault();
+            opener.focus();
+          }
+        }}
+      >
+        <div className="pl-5 pr-12 py-3 border-b border-border/20">
+          <DialogTitle>Skill trust settings</DialogTitle>
+          <DialogDescription>
+            Choose how skills enter your network from peers and registries.
+          </DialogDescription>
         </div>
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {!hydrated ? (
+        <div
+          className="min-h-0 overflow-y-auto p-5 space-y-5"
+          onChange={() => {
+            setDirty(true);
+            setDiscard(false);
+          }}
+        >
+          {loadFailed ? (
+            <div role="alert" className="space-y-3 text-sm">
+              <p>Could not load the current trust settings. Changes are disabled.</p>
+              <button onClick={() => setReload((n) => n + 1)} className="underline">
+                Retry
+              </button>
+            </div>
+          ) : !hydrated ? (
             <div className="p-4 text-xs text-muted-foreground text-center">Loading…</div>
           ) : (
             <>
@@ -191,7 +215,7 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
                   label="Enabled"
                   hint="Allow importing skills from agentskills.io by slug or URL."
                 >
-                  <label className="inline-flex items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-2 text-xs">
                     <input
                       type="checkbox"
                       checked={agentskills.enabled}
@@ -201,7 +225,7 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
                       disabled={busy}
                     />
                     {agentskills.enabled ? "enabled" : "disabled"}
-                  </label>
+                  </span>
                 </Row>
                 <Row label="Default trust" hint="What an imported skill defaults to.">
                   <select
@@ -228,9 +252,20 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
           <div className="px-5 py-2 text-xs text-danger border-t border-border/10">{error}</div>
         )}
 
+        {discard && (
+          <div role="alert" className="px-5 py-2 text-sm">
+            Discard unsaved changes?
+            <div className="flex flex-wrap gap-4 py-2">
+              <button onClick={() => setDiscard(false)}>Keep editing</button>
+              <button disabled={busy} onClick={onClose}>
+                Discard changes
+              </button>
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border/20">
           <button
-            onClick={onClose}
+            onClick={close}
             disabled={busy}
             className="px-3 py-1.5 text-xs rounded-md border border-border/30 text-muted-foreground hover:text-foreground"
           >
@@ -248,8 +283,8 @@ export function TrustSettings({ onClose }: { onClose: () => void }) {
             {busy ? "Saving…" : "Save"}
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -272,12 +307,12 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3">
-      <div className="flex-1 min-w-0">
-        <div className="text-xs text-foreground">{label}</div>
-        {hint && <div className="text-2xs text-muted-foreground">{hint}</div>}
-      </div>
-      <div className="flex-shrink-0">{children}</div>
-    </div>
+    <label className="flex flex-col sm:flex-row items-start justify-between gap-2">
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm text-foreground">{label}</span>
+        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      </span>
+      <span className="max-w-full [&>select]:max-w-full">{children}</span>
+    </label>
   );
 }

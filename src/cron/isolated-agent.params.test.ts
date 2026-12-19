@@ -13,11 +13,13 @@ import { buildIsolatedAgentTurnParams } from "./isolated-agent.js";
 describe("isolated agent turn params", () => {
   it("validate against the gateway agent RPC schema", () => {
     const params = buildIsolatedAgentTurnParams({
+      draftOnly: true,
       message: "[long-horizon wakeup] Resume task task-abc.",
       sessionKey: "cron:isolated:job-1",
       agentId: "main",
       idempotencyKey: "11111111-1111-4111-8111-111111111111",
     });
+    expect(params.draftOnly).toBe(true);
     const valid = validateAgentParams(params);
     if (!valid) {
       throw new Error(`schema rejection: ${JSON.stringify(validateAgentParams.errors)}`);

@@ -74,6 +74,7 @@ export type RunEmbeddedPiAgentParams = {
   clientTools?: ClientToolDefinition[];
   /** Disable built-in tools for this run (LLM-only mode). */
   disableTools?: boolean;
+  draftOnly?: boolean;
   provider?: string;
   model?: string;
   authProfileId?: string;

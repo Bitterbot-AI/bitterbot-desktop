@@ -15,6 +15,7 @@ import {
   type TabBalances,
 } from "./circles-types";
 import { useGatewayStore } from "./gateway-store";
+import { reviewPublication, verifyAudience, type PublicationPreview } from "./publication";
 
 // Data shapes + pure helpers live in circles-types.ts (file-size split);
 // re-exported here so existing `from "../../stores/circles-store"` imports
@@ -404,18 +405,26 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
   publishDraft: async (circleId, draftId, text, destination, reviewedAudience) => {
     if (!text.trim()) return false;
     try {
-      const circle = get().circles.find((c) => c.circleId === circleId);
-      const release = {
+      const client = useGatewayStore.getState().client;
+      const current = () =>
+        client === useGatewayStore.getState().client && get().activeCircleId === circleId;
+      const terms = {
+        circleId,
         draftId,
         text: text.trim(),
-        ...(get().assistantByCircle[circleId]?.scopedReview
-          ? {
-              audience: reviewedAudience ?? circle?.members.map((m) => m.memberPubkey).sort() ?? [],
-            }
-          : {}),
+        ...(destination ? { destination } : {}),
       };
-      if (destination) await request("circles.assistant.share", { ...release, destination });
-      else await request("circles.drafts.publish", release);
+      const preview = await request<PublicationPreview>("circles.drafts.review", terms);
+      if (
+        !current() ||
+        preview.circleId !== circleId ||
+        preview.text !== terms.text ||
+        !preview.token
+      )
+        throw new Error("Review unavailable. Keep this draft private and refresh the circle.");
+      verifyAudience(preview, reviewedAudience);
+      if (!(await reviewPublication(preview)) || !current()) return false;
+      await request("circles.drafts.publishReviewed", { ...terms, token: preview.token });
       // A reply draft lands in messages; a slice draft lands on the canvas.
       await Promise.all([
         get().loadDrafts(circleId),

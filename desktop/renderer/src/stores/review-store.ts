@@ -20,6 +20,7 @@ export interface ReviewAction {
   preview: string;
   params: unknown;
   sessionKey: string | null;
+  runId?: string | null;
   agentId: string | null;
   createdAt: number;
   expiresAt: number;
@@ -65,6 +66,7 @@ export const useReviewStore = create<ReviewStore>((set, get) => ({
 
   load: async () => {
     const gateway = useGatewayStore.getState();
+    const previous = get().history;
     if (gateway.status !== "connected") {
       return;
     }
@@ -74,6 +76,7 @@ export const useReviewStore = create<ReviewStore>((set, get) => ({
         gateway.request<{ actions: unknown[] }>("review.list", { status: "all", limit: 100 }),
       ]);
       if (useGatewayStore.getState().client !== gateway.client) return;
+      if (get().history !== previous || useGatewayStore.getState().status !== "connected") return;
       set({
         pending: pendingRes.actions.filter(isAction),
         history: allRes.actions.filter(isAction),

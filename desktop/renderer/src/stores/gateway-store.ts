@@ -6,6 +6,8 @@ import {
   type GatewayHelloOk,
   type GatewayRequestError,
 } from "../lib/gateway-client";
+import { useConfigStore } from "./config-store";
+import { clearChecks, observe } from "./operator-checks";
 
 // Rapid-fire errors (same method + code within this window) collapse into
 // a single toast to avoid spamming the user when a whole view re-issues
@@ -157,6 +159,8 @@ export function clearStoredGatewayCredentials(): void {
 }
 
 interface GatewayState {
+  /** New after every authenticated connection, including in-place socket retries. */
+  connectionEpoch: number;
   status: ConnectionStatus;
   hello: GatewayHelloOk | null;
   error: string | null;
@@ -179,6 +183,7 @@ interface GatewayState {
 }
 
 export const useGatewayStore = create<GatewayState>((set, get) => ({
+  connectionEpoch: 0,
   status: "disconnected",
   hello: null,
   error: null,
@@ -200,7 +205,9 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
       existing.stop();
     }
 
-    set({ status: "connecting", error: null });
+    clearChecks();
+    useConfigStore.setState(useConfigStore.getInitialState());
+    set({ status: "connecting", error: null, hello: null });
 
     // No "local-dev-token" fallback: no server ever accepted it, so connecting with
     // it only produced a confusing auth failure instead of prompting for a token.
@@ -213,9 +220,18 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
       url,
       token,
       clientName: import.meta.env.VITE_GATEWAY_CLIENT_NAME ?? "bitterbot-control-ui",
+      onCheck: (method, state, order, duration) => {
+        if (get().client === client) observe(method, state, order, duration);
+      },
       onHello: (hello) => {
         if (get().client !== client) return;
-        set({ status: "connected", hello, error: null });
+        clearChecks();
+        set((s) => ({
+          status: "connected",
+          hello,
+          error: null,
+          connectionEpoch: s.connectionEpoch + 1,
+        }));
       },
       onEvent: (evt) => {
         if (get().client !== client) return;
@@ -259,6 +275,8 @@ export const useGatewayStore = create<GatewayState>((set, get) => ({
     if (client) {
       client.stop();
     }
+    clearChecks();
+    useConfigStore.setState(useConfigStore.getInitialState());
     set({ client: null, status: "disconnected", hello: null, error: null });
   },
 

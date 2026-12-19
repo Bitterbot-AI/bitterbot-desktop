@@ -44,15 +44,13 @@ export function AgentDraftCard({
   const [destination, setDestination] = useState<Destination>(
     draft.scope?.action === "research" && draft.scope.cardIds?.length === 1 ? "review" : "chat",
   );
-  const [review, setReview] = useState<{ text: string; audience: string } | null>(null);
-  const audience = JSON.stringify(circle.members.map((m) => m.memberPubkey).sort());
   const publish = async () => {
-    if (!review || busy || review.audience !== audience) return;
+    if (busy || !consent.finalText()) return;
     setBusy(true);
     await publishDraft(
       circle.circleId,
       draft.draftId,
-      review.text,
+      consent.finalText(),
       destination === "chat" ? undefined : destination,
       circle.members.map((m) => m.memberPubkey).sort(),
     );
@@ -65,38 +63,6 @@ export function AgentDraftCard({
     setBusy(false);
   };
 
-  if (review)
-    return (
-      <section className="rounded-xl border p-3 space-y-2 text-sm">
-        <strong>Share with {circle.name}</strong>
-        <p className="text-xs">
-          {circle.members.map((m) => (m.isSelf ? "You" : memberName(m))).join(", ")} ·{" "}
-          {destination === "chat"
-            ? "Chat · Agent reply"
-            : destination === "review"
-              ? "Review on the shared card"
-              : destination === "procedure"
-                ? "Shared procedure"
-                : "Shared canvas"}
-        </p>
-        <div className="bg-card rounded p-3 whitespace-pre-wrap break-words">{review.text}</div>
-        {review.audience !== audience && (
-          <p role="alert">The membership changed. Go back and review who can see this.</p>
-        )}
-        <div className="flex gap-2 flex-wrap">
-          <button disabled={busy} onClick={() => setReview(null)} className="p-2">
-            Back to draft
-          </button>
-          <button
-            disabled={busy || review.audience !== audience}
-            className="min-h-11 px-3 bg-circle-you text-circle-you-fg rounded-lg disabled:opacity-50"
-            onClick={() => void publish()}
-          >
-            Share with {circle.members.length} {circle.members.length === 1 ? "member" : "members"}
-          </button>
-        </div>
-      </section>
-    );
   return (
     <div className="mx-3 mb-1 rounded-lg border border-circle-agent/40 border-l-2 border-l-circle-agent bg-circle-agent-soft/50 p-2.5 space-y-1.5">
       <div className="flex items-center gap-1.5 text-xs">
@@ -173,7 +139,7 @@ export function AgentDraftCard({
               type="button"
               className="text-xs font-medium px-3 py-2 rounded-lg bg-circle-agent text-circle-agent-fg disabled:opacity-50"
               disabled={!consent.finalText() || busy}
-              onClick={() => setReview({ text: consent.finalText(), audience })}
+              onClick={() => void publish()}
             >
               Review before sharing
             </button>

@@ -80,6 +80,10 @@ export function P2pDashboard() {
         <h1 className="text-2xl font-semibold tracking-tight">P2P Network</h1>
         <P2pEnabledSwitch />
       </header>
+      <p className="mt-2 text-sm text-ink-secondary">
+        Peer counts describe network connections. Compute grants, shared resources and job receipts
+        are managed separately in Compute.
+      </p>
       <div className="mt-5 grid gap-4 @2xl:grid-cols-2">
         {error ? (
           <LoadError subject="network statistics" detail={error} retry={() => void fetchStats()} />

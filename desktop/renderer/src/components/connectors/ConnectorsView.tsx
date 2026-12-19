@@ -5,6 +5,7 @@ import { describeError } from "../../lib/describe-error";
 import { formatRelativeTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../ui/dialog";
 import { LoadError } from "../ui/load-error";
 
 export type ConnectorStatus = {
@@ -12,6 +13,8 @@ export type ConnectorStatus = {
   transport: "stdio" | "http";
   enabled: boolean;
   trustWrites: boolean;
+  target?: string;
+  reviewId?: string;
   state: "connected" | "connecting" | "error" | "off" | "needs-sign-in";
   error?: string;
   signInUrl?: string;
@@ -51,6 +54,9 @@ export function ConnectorsView() {
   const [servers, setServers] = useState<ConnectorStatus[]>([]);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<{ server: ConnectorStatus; opener: HTMLElement } | null>(
+    null,
+  );
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"http" | "stdio">("http");
   const [target, setTarget] = useState("");
@@ -250,16 +256,20 @@ export function ConnectorsView() {
                   <input
                     type="checkbox"
                     checked={c.trustWrites}
-                    onChange={(e) =>
-                      void run("Could not change the connector", () =>
-                        request("mcp.update", {
-                          name: c.name,
-                          patch: { trustWrites: e.target.checked },
-                        }),
-                      )
-                    }
+                    disabled={busy || (!c.trustWrites && !c.reviewId)}
+                    onChange={(e) => {
+                      if (e.target.checked) setReview({ server: c, opener: e.currentTarget });
+                      else
+                        void run("Could not revoke trust", () =>
+                          request("mcp.update", {
+                            name: c.name,
+                            patch: { trustWrites: false },
+                          }),
+                        );
+                    }}
                   />
                   Let this connector change things without asking
+                  {!c.reviewId && !c.trustWrites && " · Update the gateway to review access"}
                 </label>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
@@ -288,6 +298,58 @@ export function ConnectorsView() {
           </div>
         );
       })}
+      {review && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReview(null);
+          }}
+        >
+          <DialogContent
+            className="sm:max-w-md"
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              review.opener.focus();
+            }}
+          >
+            <DialogTitle>Allow future changes by {review.server.name}?</DialogTitle>
+            <DialogDescription className="break-all">
+              {review.server.transport === "stdio" ? "Local program" : "Remote host"} ·{" "}
+              {review.server.target}
+            </DialogDescription>
+            <p className="text-sm">
+              This skips approval for all changes, including tools added later. It stays on until
+              you clear this checkbox in Connectors.
+            </p>
+            <div className="text-sm break-all">
+              Current write tools ·{" "}
+              {review.server.tools
+                .filter((t) => !t.readOnly)
+                .map((t) => t.name)
+                .join(", ") || "None reported"}
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button onClick={() => setReview(null)}>Cancel</button>
+              <button
+                className="rounded-lg bg-brand text-brand-foreground px-3 py-2"
+                disabled={busy || status !== "connected"}
+                onClick={() => {
+                  setReview(null);
+                  void run("Review the connector again", () =>
+                    request("mcp.update", {
+                      name: review.server.name,
+                      reviewId: review.server.reviewId,
+                      patch: { trustWrites: true },
+                    }),
+                  );
+                }}
+              >
+                Allow future changes
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

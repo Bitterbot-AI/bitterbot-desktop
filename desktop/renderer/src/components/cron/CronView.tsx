@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { scriptDraftRequested } from "../../../../../src/agents/draft-policy";
 import { useGatewayEvent } from "../../hooks/useGatewayEvent";
+import { openSession } from "../../lib/chat-nav";
 import { describeError } from "../../lib/describe-error";
 import { formatDate, formatRelativeTime, formatDateTime } from "../../lib/format";
 import { cn } from "../../lib/utils";
@@ -39,10 +41,12 @@ export function taughtPractices(
 }
 
 function describeDelivery(job: CronJob): string {
+  if (job.privateVersion)
+    return "Private draft · " + job.timeZone + " · " + job.privateVersion.slice(0, 8);
   const delivery = job.delivery;
   if (delivery?.mode === "none") return "Result stays in the session";
   if (delivery?.channel && delivery.to) return `Sends to ${delivery.channel} ${delivery.to}`;
-  return "Sends to your most recent chat";
+  return "Dynamic destination · most recent chat at run time";
 }
 
 function CronJobCard({
@@ -55,7 +59,7 @@ function CronJobCard({
 }: {
   job: CronJob;
   onToggle: (id: string, enabled: boolean) => void;
-  onRun: (id: string) => void;
+  onRun: (id: string, expectedVersion?: string) => void;
   onRemove: (id: string, label: string) => void;
   onLoadRuns: (id: string) => void;
   runs: CronRunEntry[] | undefined;
@@ -166,11 +170,16 @@ function CronJobCard({
           )}
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {job.privateVersion && job.sessionKey && job.lastRunAt && (
+            <button className="text-sm underline" onClick={() => openSession(job.sessionKey!)}>
+              Open draft session
+            </button>
+          )}
           <button
-            onClick={() => onRun(job.id)}
+            onClick={() => onRun(job.id, job.privateVersion)}
             className="px-2 py-1 text-xs rounded bg-brand/10 text-brand hover:bg-brand/30 border border-brand/20"
           >
-            Run
+            {job.privateVersion ? "Run current" : "Run"}
           </button>
           <button
             onClick={() => onRemove(job.id, job.label ?? job.id)}
@@ -184,40 +193,186 @@ function CronJobCard({
   );
 }
 
-function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => void }) {
+export function AddCronForm({
+  onAdd,
+}: {
+  onAdd: (params: Record<string, unknown>) => Promise<void>;
+}) {
+  const version = useRef(0);
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [schedule, setSchedule] = useState("0 9 * * *");
   const [text, setText] = useState("");
-  const [deliverTo, setDeliverTo] = useState<"last" | "chat" | "none">("last");
+  const supports = useGatewayStore(
+    (s) => s.hello?.features?.methods?.includes("cron.private") === true,
+  );
+  const [deliverTo, setDeliverTo] = useState<"private" | "last" | "chat" | "none">(
+    supports ? "private" : "none",
+  );
+  const isPrivate = deliverTo === "private";
+  const request = useGatewayStore((s) => s.request);
+  const [tz, setTz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [sample, setSample] = useState("");
+  const [pending, setPending] = useState(false);
+  const [upcoming, setUpcoming] = useState("");
+  const key = useRef<{ signature: string; id: string } | null>(null);
+  useEffect(() => {
+    setUpcoming("");
+    if (!supports || !isPrivate) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void request<{ times: number[]; tz: string }>("cron.preview", {
+        text: "Preview",
+        schedule,
+        tz,
+      })
+        .then((res) => {
+          if (!active) return;
+          const fmt = new Intl.DateTimeFormat(undefined, {
+            timeZone: res.tz,
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          });
+          setUpcoming(
+            "Next three in " + res.tz + " · " + res.times.map((t) => fmt.format(t)).join(" · "),
+          );
+        })
+        .catch(() => {
+          if (active) setUpcoming("Check the time zone and cron schedule.");
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isPrivate, tz, schedule, supports, request]);
+  const testDraft = async () => {
+    if (!isPrivate || !supports || !text.trim() || pending) return;
+    const snapshot = version.current;
+    setPending(true);
+    setSample("");
+    setError(null);
+    try {
+      const res = await request<{ sample: string }>("cron.sample", {
+        text: text.trim(),
+        schedule,
+        tz,
+      });
+      if (version.current === snapshot) setSample(res.sample);
+    } catch (e) {
+      if (version.current === snapshot) setError(describeError(e));
+    } finally {
+      setPending(false);
+    }
+  };
   const [channel, setChannel] = useState("");
   const [recipient, setRecipient] = useState("");
+  const requiresPrivate =
+    (isPrivate && !supports) || (scriptDraftRequested(text) && !isPrivate && deliverTo !== "none");
   const chatIncomplete = deliverTo === "chat" && (!channel.trim() || !recipient.trim());
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || chatIncomplete) return;
-    onAdd({
-      label: label.trim() || undefined,
-      schedule,
-      text: text.trim(),
-      // "last" sends no delivery block: the gateway uses the most recent chat.
-      ...(deliverTo === "chat"
-        ? { delivery: { mode: "announce", channel: channel.trim(), to: recipient.trim() } }
-        : deliverTo === "none"
-          ? { delivery: { mode: "none" } }
-          : {}),
-    });
-    setLabel("");
-    setText("");
+    if (requiresPrivate || submitting.current || !text.trim() || !schedule.trim() || chatIncomplete)
+      return;
+    const snapshot = version.current;
+    submitting.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const signature = JSON.stringify([label.trim(), text.trim(), schedule, tz, deliverTo]);
+      if (isPrivate && key.current?.signature !== signature)
+        key.current = { signature, id: crypto.randomUUID() };
+      await onAdd({
+        ...(isPrivate ? { privateDraft: true, requestId: key.current!.id, tz } : {}),
+        label: label.trim() || undefined,
+        schedule,
+        text: text.trim(),
+        // "last" sends no delivery block: the gateway uses the most recent chat.
+        ...(deliverTo === "chat"
+          ? { delivery: { mode: "announce", channel: channel.trim(), to: recipient.trim() } }
+          : deliverTo === "none" || isPrivate
+            ? { delivery: { mode: "none" } }
+            : {}),
+      });
+      key.current = null;
+      if (version.current === snapshot) {
+        version.current++;
+        setSample("");
+        setLabel("");
+        setText("");
+      }
+    } catch (err) {
+      setError(
+        version.current === snapshot
+          ? describeError(err)
+          : "The previous job could not be saved. Your changes are still here.",
+      );
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-xl border border-line bg-card p-4 space-y-3">
+    <form
+      onChange={() => {
+        version.current++;
+        setSample("");
+        setError(null);
+      }}
+      onSubmit={handleSubmit}
+      className="rounded-xl border border-line bg-card p-4 space-y-3"
+    >
       <h3 className="text-sm font-medium text-foreground">Add a scheduled job</h3>
-      <div className="grid grid-cols-2 gap-3">
+      {supports && (
+        <div className="flex items-center gap-3 flex-wrap text-sm">
+          <label>
+            Private schedule{" "}
+            <select
+              aria-label="Private schedule preset"
+              className="bg-canvas border rounded p-1"
+              value={
+                isPrivate && ["0 9 * * *", "0 9 * * 1-5", "0 9 * * 1"].includes(schedule)
+                  ? schedule
+                  : ""
+              }
+              onChange={(e) => {
+                if (e.target.value) {
+                  setSchedule(e.target.value);
+                  setDeliverTo("private");
+                }
+              }}
+            >
+              <option value="">Custom</option>
+              <option value="0 9 * * *">Every day at 9 AM</option>
+              <option value="0 9 * * 1-5">Weekdays at 9 AM</option>
+              <option value="0 9 * * 1">Mondays at 9 AM</option>
+            </select>
+          </label>
+          {isPrivate && (
+            <label>
+              Time zone{" "}
+              <input
+                aria-label="Time zone"
+                className="bg-canvas border rounded px-2 py-1 max-w-full"
+                value={tz}
+                onChange={(e) => setTz(e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+      )}
+      <div className="grid sm:grid-cols-2 gap-3">
         <input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
+          aria-label="Job label"
           placeholder="Label (optional)"
           className={cn(
             "h-8 px-3 text-sm rounded-lg border bg-transparent",
@@ -227,6 +382,8 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
         <input
           value={schedule}
           onChange={(e) => setSchedule(e.target.value)}
+          aria-label="Cron schedule"
+          aria-describedby={error ? "cron-error" : undefined}
           placeholder="Cron schedule"
           className={cn(
             "h-8 px-3 text-sm font-mono rounded-lg border bg-transparent",
@@ -234,7 +391,13 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
           )}
         />
       </div>
+      {error && (
+        <p className="text-sm text-destructive" role="alert" id="cron-error">
+          {error}
+        </p>
+      )}
       <textarea
+        aria-label="Message"
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Message text…"
@@ -251,10 +414,13 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
         <select
           id="cron-deliver"
           value={deliverTo}
-          onChange={(e) => setDeliverTo(e.target.value as "last" | "chat" | "none")}
+          onChange={(e) => setDeliverTo(e.target.value as "private" | "last" | "chat" | "none")}
           className="h-8 px-2 rounded-lg border border-border/30 bg-transparent"
         >
-          <option value="last">my most recent chat</option>
+          {(supports || isPrivate) && (
+            <option value="private">a private draft session · tools off</option>
+          )}
+          <option value="last">most recent chat · dynamic</option>
           <option value="chat">a specific chat</option>
           <option value="none">nowhere (keep it in the session)</option>
         </select>
@@ -277,9 +443,51 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
           </>
         )}
       </div>
+      {isPrivate && supports ? (
+        <div className="space-y-2 text-sm">
+          <p aria-live="polite">{upcoming}</p>
+          <p>
+            Missed occurrences while offline are skipped. Failed runs can delay later runs. No
+            tools, channel delivery or notification webhook. The model receives your message. Cost
+            unknown.
+          </p>
+          <button
+            type="button"
+            className="underline disabled:opacity-50"
+            disabled={pending || saving || !text.trim()}
+            onClick={() => void testDraft()}
+          >
+            {pending ? "Preparing sample…" : "Test without sending"}
+          </button>
+          {sample && (
+            <div
+              role="status"
+              className="max-h-52 overflow-auto whitespace-pre-wrap break-words"
+              tabIndex={0}
+            >
+              Sample · Separate test session{String.fromCharCode(10)}
+              {sample}
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="text-sm">
+          Standard job · Standing tool permissions apply.{" "}
+          {deliverTo === "last"
+            ? "The destination can change before the next run."
+            : deliverTo === "none"
+              ? "The reply stays in the session. Tools may still act."
+              : "Check the channel and recipient before adding."}
+        </p>
+      )}
+      {requiresPrivate && (
+        <p role="alert" className="text-sm text-ink-secondary">
+          Script drafts stay private. Choose “nowhere” to keep the result in the session.
+        </p>
+      )}
       <button
         type="submit"
-        disabled={!text.trim() || chatIncomplete}
+        disabled={requiresPrivate || saving || !text.trim() || !schedule.trim() || chatIncomplete}
         className={cn(
           "px-4 py-1.5 text-xs rounded-lg font-medium",
           "bg-brand text-brand-foreground hover:bg-brand/90",
@@ -287,7 +495,7 @@ function AddCronForm({ onAdd }: { onAdd: (params: Record<string, unknown>) => vo
           "transition-colors",
         )}
       >
-        Add Job
+        {saving ? "Saving…" : "Add Job"}
       </button>
     </form>
   );
@@ -382,9 +590,13 @@ export function CronView() {
   );
 
   const handleRun = useCallback(
-    async (id: string) => {
+    async (id: string, expectedVersion?: string) => {
       try {
-        await request("cron.run", { id, mode: "force" });
+        await request("cron.run", {
+          id,
+          mode: "force",
+          ...(expectedVersion ? { expectedVersion } : {}),
+        });
         refresh();
       } catch (err) {
         toast.error("Run failed", {
@@ -419,14 +631,11 @@ export function CronView() {
 
   const handleAdd = useCallback(
     async (params: Record<string, unknown>) => {
-      try {
-        const res = (await request("cron.add", params)) as CronJob;
-        addJob(res);
-      } catch (err) {
-        toast.error("Add failed", {
-          description: describeError(err),
-        });
-      }
+      const { privateDraft, ...payload } = params;
+      const res = (await request(privateDraft ? "cron.private" : "cron.add", payload)) as CronJob;
+      if (!res?.id || (privateDraft && !res.privateVersion))
+        throw Error("No save receipt. Check existing jobs before retrying.");
+      addJob(res);
     },
     [request, addJob],
   );

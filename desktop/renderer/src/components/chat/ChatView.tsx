@@ -13,19 +13,23 @@ import {
   formatToolOutput,
 } from "../../lib/message-utils";
 import { cn } from "../../lib/utils";
-import { useArtifactStore, type ArtifactType } from "../../stores/artifact-store";
+import { readArtifact, useArtifactStore, type ArtifactType } from "../../stores/artifact-store";
 import { useAttachmentStore } from "../../stores/attachment-store";
 import { recordChatActivity } from "../../stores/chat-activity";
 import { isInjectedRunId, useChatStore, nextMsgId } from "../../stores/chat-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useSessionRuns, forgetRun } from "../../stores/session-runs";
 import { useUIStore } from "../../stores/ui-store";
+import { ReturnToWork } from "../layout/WorkList";
+import { artifactTypeOf } from "./ArtifactChip";
 import { ChatHeader } from "./ChatHeader";
 import { ChatInput } from "./ChatInput";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { FindInChat } from "./FindInChat";
 import { MessageList } from "./MessageList";
 import { ReviewRequests } from "./ReviewRequests";
+import { Starters } from "./Starters";
+import { TaskSummary } from "./TaskSummary";
 
 const ARTIFACT_TOOL_NAMES = new Set(["create_artifact", "create-artifact"]);
 
@@ -126,7 +130,11 @@ export function ChatView() {
           const state = useChatStore.getState();
           if (state.activeRun?.runId === evt.runId) {
             for (const call of state.toolCalls) {
-              if (call.name !== "memory_search" || call.status !== "completed" || !call.result)
+              if (
+                (call.name !== "memory_search" && !ARTIFACT_TOOL_NAMES.has(call.name)) ||
+                call.status !== "completed" ||
+                !call.result
+              )
                 continue;
               const match = toolCalls.find((t) => t.id === call.id && t.name === call.name);
               if (match) Object.assign(match, { result: call.result, isSuccess: true });
@@ -158,12 +166,14 @@ export function ChatView() {
           finalizeRun(evt.runId, {
             id: nextMsgId(),
             role: "assistant",
+            stopReason: "error",
             content: evt.errorMessage ?? "An error occurred.",
             timestamp: Date.now(),
           });
           break;
         }
         case "aborted": {
+          useChatStore.getState().updateTask(evt.runId, { status: "Stopped" });
           abortRun(evt.runId);
           break;
         }
@@ -190,6 +200,7 @@ export function ChatView() {
       switch (phase) {
         case "start": {
           addToolCall({
+            runId: evt.runId,
             id: toolCallId,
             name,
             args: data.args ?? {},
@@ -211,39 +222,38 @@ export function ChatView() {
           updateToolCallResult(toolCallId, result, isError ? "error" : "completed");
           // Detect create_artifact tool results and update artifact store
           if (!isError && ARTIFACT_TOOL_NAMES.has(name)) {
-            // Try to get artifact info from the result JSON or from stored tool call args
-            let artifactId = "";
-            let artifactType: ArtifactType = "html";
-            let artifactTitle = "Artifact";
-
-            // Try parsing the result JSON (the tool returns { artifactId, type, title })
-            try {
-              const parsed = JSON.parse(result);
-              if (typeof parsed?.artifactId === "string") artifactId = parsed.artifactId;
-              if (typeof parsed?.type === "string") artifactType = parsed.type as ArtifactType;
-              if (typeof parsed?.title === "string") artifactTitle = parsed.title;
-            } catch {
-              // Fall back to tool call args
-              const stored = useChatStore.getState().toolCalls.find((tc) => tc.id === toolCallId);
-              const args = (stored?.args ?? data.args) as Record<string, unknown> | undefined;
-              if (args) {
-                const identifier = typeof args.identifier === "string" ? args.identifier : "";
-                artifactId = identifier.replace(/[^a-zA-Z0-9_-]/g, "_");
-                if (typeof args.type === "string") artifactType = args.type as ArtifactType;
-                if (typeof args.title === "string") artifactTitle = args.title;
+            const saved = readArtifact(result);
+            if (saved) {
+              upsertArtifact(saved);
+              showArtifact(saved.id);
+            } else {
+              // Older gateways returned a live preview without revision evidence.
+              // Never infer a successful write from tool arguments.
+              try {
+                const legacy = JSON.parse(result);
+                if (
+                  legacy?.ok === true &&
+                  typeof legacy.artifactId === "string" &&
+                  /^[\w-]+$/.test(legacy.artifactId) &&
+                  legacy.version === undefined &&
+                  legacy.revision === undefined &&
+                  typeof legacy.title === "string" &&
+                  typeof legacy.type === "string"
+                ) {
+                  const now = Date.now();
+                  upsertArtifact({
+                    id: legacy.artifactId,
+                    title: legacy.title,
+                    type: artifactTypeOf(legacy.type),
+                    version: 1,
+                    createdAt: now,
+                    updatedAt: now,
+                  });
+                  showArtifact(legacy.artifactId);
+                }
+              } catch {
+                // Invalid responses stay in the tool log without opening a preview.
               }
-            }
-
-            if (artifactId) {
-              upsertArtifact({
-                id: artifactId,
-                type: artifactType,
-                title: artifactTitle,
-                version: 1,
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-              });
-              showArtifact(artifactId);
             }
           }
           break;
@@ -265,10 +275,14 @@ export function ChatView() {
       const title = typeof data.title === "string" ? data.title : "Artifact";
       const version = typeof data.version === "number" ? data.version : 1;
 
-      if (!artifactId) return;
+      if (!/^[\w-]+$/.test(artifactId) || !Number.isSafeInteger(version) || version < 1) return;
 
       upsertArtifact({
         id: artifactId,
+        revision:
+          typeof data.revision === "string" && /^[a-f0-9]{64}$/.test(data.revision)
+            ? data.revision
+            : undefined,
         type,
         title,
         version,
@@ -305,6 +319,7 @@ export function ChatView() {
   const hasMessages = useChatStore((s) => s.messages.length > 0);
   const operations = useChatStore((s) => s.toolCalls);
   const last = operations.at(-1);
+  const task = useChatStore((s) => s.task);
 
   // The composer keeps its place in this list whether the chat is empty or
   // not, so the first send moves it to the bottom without losing focus.
@@ -319,6 +334,7 @@ export function ChatView() {
         </div>
       )}
       <ChatHeader key={"header:" + sessionKey} />
+      <ReturnToWork />
       <FindInChat key={"find:" + sessionKey + (passage?.through ?? "")} />
       {historyError && (
         <div
@@ -342,14 +358,18 @@ export function ChatView() {
       )}
       <div className={cn("flex min-h-0 flex-1 flex-col", empty && "justify-center pb-[12vh]")}>
         {empty ? (
-          <h2 className="px-5 pb-5 text-center text-2xl font-semibold text-ink md:text-greeting">
-            What are we working on?
-          </h2>
+          <>
+            <h2 className="px-5 pb-5 text-center text-2xl font-semibold text-ink md:text-greeting">
+              What are we working on?
+            </h2>
+            <Starters sessionKey={sessionKey} />
+          </>
         ) : (
           <MessageList key={"list:" + sessionKey + ":" + (passage?.through ?? "latest")} />
         )}
         <ConnectionBanner />
-        {last && (
+        {task && !passage && <TaskSummary key={task.runId} task={task} />}
+        {!task && last && (
           <div className="mx-auto w-full max-w-[840px] px-5 pb-2">
             <button
               type="button"

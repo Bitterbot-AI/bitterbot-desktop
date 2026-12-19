@@ -296,3 +296,28 @@ it("blocks oversized batches and peers that stop accepting work", async () => {
   expect(screen.queryByText(/Remove unavailable peers/)).toBeNull();
   expect(fake.request.mock.calls.every(([method]) => method === "soapbox.mesh.status")).toBe(true);
 });
+
+it("hides expired peer offers and distinguishes partial results from confirmed work", async () => {
+  fake.request.mockReset().mockResolvedValue({
+    ...snapshot,
+    peers: [{ ...snapshot.peers[0], expiresAt: Date.now() - 1000 }],
+    batches: [
+      {
+        id: "partial",
+        kind: "sha256",
+        items: 2,
+        status: "failed",
+        shards: [
+          { status: "succeeded", peerId: peer, count: 1, jobId: "receipt-one" },
+          { status: "failed", peerId: "second", count: 1 },
+        ],
+      },
+    ],
+  });
+  openMesh();
+  expect(await screen.findByText(/expired peer offers hidden/)).toBeTruthy();
+  expect(screen.getByText(/Partial work/)).toBeTruthy();
+  expect(screen.getByText(/Job receipt-one/)).toBeTruthy();
+  expect(screen.getByText(/Job unconfirmed/)).toBeTruthy();
+  expect(fake.request.mock.calls.every(([m]) => m === "soapbox.mesh.status")).toBe(true);
+});

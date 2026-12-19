@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 /**
  * Holds the connections to MCP servers and their tool lists (PLAN-53 D2).
  *
@@ -5,7 +6,6 @@
  * tools cannot be discovered then. They are discovered here, on start and
  * whenever a server is added or refreshed, and kept for the tool factory.
  */
-
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -65,6 +65,17 @@ function summarize(tool: {
     readOnly: tool.annotations?.readOnlyHint === true,
     inputSchema: { type: "object", properties: {}, ...schema },
   };
+}
+
+// Keep credentials and arguments out of the UI, even for a local program.
+const reviewKey = randomBytes(32);
+export function connectorReviewId(
+  spec: McpServerSpec,
+  tools: { name: string; readOnly: boolean }[],
+) {
+  return createHmac("sha256", reviewKey)
+    .update(JSON.stringify([spec, tools.map((t) => [t.name, t.readOnly])]))
+    .digest("hex");
 }
 
 export class McpManager {
@@ -171,6 +182,9 @@ export class McpManager {
     return [...this.connections.values()].map((c) => ({
       name: c.spec.name,
       transport: c.spec.transport,
+      target:
+        c.spec.transport === "http" && c.spec.url ? new URL(c.spec.url).origin : c.spec.command,
+      reviewId: connectorReviewId(c.spec, c.tools),
       enabled: c.spec.enabled,
       trustWrites: c.spec.trustWrites === true,
       state: c.state,

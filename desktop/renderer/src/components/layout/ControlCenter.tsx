@@ -11,6 +11,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { OperatorChecks } from "./OperatorChecks";
 
 /**
  * The Control Center frame (PLAN-65): everything used to operate the agent,
@@ -84,6 +85,7 @@ export function ControlCenter({ children }: { children: ReactNode }) {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        <OperatorChecks tab={activeTab} key={activeTab} />
         <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
       </div>
     </div>

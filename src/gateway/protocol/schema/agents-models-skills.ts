@@ -121,6 +121,7 @@ export const AgentsFileEntrySchema = Type.Object(
     name: NonEmptyString,
     path: NonEmptyString,
     missing: Type.Boolean(),
+    revision: Type.Optional(NonEmptyString),
     size: Type.Optional(Type.Integer({ minimum: 0 })),
     updatedAtMs: Type.Optional(Type.Integer({ minimum: 0 })),
     content: Type.Optional(Type.String()),
@@ -165,6 +166,7 @@ export const AgentsFilesSetParamsSchema = Type.Object(
   {
     agentId: NonEmptyString,
     name: NonEmptyString,
+    expectedRevision: Type.Optional(NonEmptyString),
     content: Type.String(),
   },
   { additionalProperties: false },

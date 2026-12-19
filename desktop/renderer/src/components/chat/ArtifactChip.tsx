@@ -1,10 +1,11 @@
 import { Code, Image, BarChart3, GitBranch, FileCode } from "lucide-react";
 import { useCallback } from "react";
-import { useArtifactStore, type ArtifactType } from "../../stores/artifact-store";
+import { useArtifactStore, type Artifact, type ArtifactType } from "../../stores/artifact-store";
 import { useUIStore } from "../../stores/ui-store";
 
 interface ArtifactChipProps {
   artifactId: string;
+  saved?: Artifact;
   /**
    * What to show for a preview this page never saw being made, such as a turn
    * loaded from history. Without it the chip renders only for known previews.
@@ -45,23 +46,24 @@ function getArtifactIcon(type: string) {
  * Inline chip displayed in chat messages when an artifact is created or updated.
  * Clicking it opens the artifact in the right panel.
  */
-export function ArtifactChip({ artifactId, fallback, label }: ArtifactChipProps) {
+export function ArtifactChip({ artifactId, saved, fallback, label }: ArtifactChipProps) {
   const known = useArtifactStore((s) => s.artifacts.get(artifactId));
   const upsertArtifact = useArtifactStore((s) => s.upsertArtifact);
   const openArtifact = useArtifactStore((s) => s.openArtifact);
   const setToolPanelOpen = useUIStore((s) => s.setToolPanelOpen);
-  const artifact = known ?? fallback;
+  const artifact = saved ?? known ?? fallback;
 
   const handleClick = useCallback(() => {
-    if (!known && fallback) {
+    if (!saved && !known && fallback) {
       const now = Date.now();
       upsertArtifact({ id: artifactId, ...fallback, version: 1, createdAt: now, updatedAt: now });
     }
-    openArtifact(artifactId);
+    openArtifact(artifactId, saved);
     setToolPanelOpen(true);
-  }, [artifactId, known, fallback, upsertArtifact, openArtifact, setToolPanelOpen]);
+  }, [artifactId, saved, known, fallback, upsertArtifact, openArtifact, setToolPanelOpen]);
 
-  if (!artifact) return null;
+  if (!artifact)
+    return <span className="text-xs text-ink-secondary">No saved revision confirmed</span>;
 
   const Icon = getArtifactIcon(artifact.type);
 
@@ -74,7 +76,9 @@ export function ArtifactChip({ artifactId, fallback, label }: ArtifactChipProps)
     >
       <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
       <span className="max-w-[200px] truncate font-medium">{label ?? artifact.title}</span>
-      <span className="text-ink-muted">{artifact.type}</span>
+      <span className="text-ink-muted">
+        {saved ? `v${saved.version} · Saved` : "Live preview · version unverified"}
+      </span>
     </button>
   );
 }

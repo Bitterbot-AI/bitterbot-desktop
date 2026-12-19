@@ -48,7 +48,8 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   };
 });
 
-const { runIsolatedJob } = await import("./isolated-agent.js");
+const { privatePlan } = await import("./private-plan.js");
+const { runIsolatedJob, samplePrivateJob } = await import("./isolated-agent.js");
 
 function job(overrides: Partial<CronJob> = {}): CronJob {
   return {
@@ -81,6 +82,37 @@ beforeEach(() => {
 });
 
 describe("isolated cron run delivery", () => {
+  it("uses a separate tool-free sample session, suppresses notification, and rejects changed delivery", async () => {
+    const { job } = privatePlan({
+      requestId: "private-job-123",
+      text: "Report",
+      schedule: "0 9 * * 1",
+      tz: "UTC",
+      delivery: { mode: "announce" },
+    });
+    expect(await samplePrivateJob(job)).toMatch(/Three new/);
+    await runIsolatedJob(job);
+    const calls = mocks.callGateway.mock.calls.filter(([call]) => call.method === "agent");
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0].params.sessionKey).not.toBe(calls[1][0].params.sessionKey);
+    for (const [call] of calls)
+      expect(call.params).toMatchObject({ draftOnly: true, deliver: false });
+    await expect(
+      runIsolatedJob({ ...job, delivery: { mode: "announce", channel: "telegram", to: "demo" } }),
+    ).rejects.toThrow(/Private jobs/);
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.enqueueSystemEvent).not.toHaveBeenCalled();
+    expect(mocks.beginJobAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it("refuses a scheduled script draft with implicit delivery before invoking a model", async () => {
+    await expect(
+      runIsolatedJob(job({ payload: { kind: "agentTurn", message: "Write a cleanup script" } })),
+    ).rejects.toThrow(/private delivery/);
+    expect(mocks.callGateway).not.toHaveBeenCalled();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.enqueueSystemEvent).not.toHaveBeenCalled();
+  });
   it("fails before the turn when announce was asked for and there is no target", async () => {
     await expect(runIsolatedJob(job({ delivery: { mode: "announce" } }))).rejects.toThrow(
       /announce delivery has no usable target/,

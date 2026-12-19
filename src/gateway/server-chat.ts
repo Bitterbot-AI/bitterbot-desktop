@@ -3,6 +3,7 @@ import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
 import { type AgentEventPayload, getAgentRunContext } from "../infra/agent-events.js";
 import { resolveHeartbeatVisibility } from "../infra/heartbeat-visibility.js";
+import { noteTool, finishEvidence } from "./run-evidence.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { type ToolOutputLeases, toolOutputLeases } from "./tool-output-leases.js";
 import { formatForLog } from "./ws-log.js";
@@ -270,6 +271,10 @@ export function createAgentEventHandler({
   ) => {
     const text = chatRunState.buffers.get(clientRunId)?.trim() ?? "";
     const shouldSuppressSilent = isSilentReplyText(text, SILENT_REPLY_TOKEN);
+    finishEvidence(
+      clientRunId,
+      jobState === "error" ? "failed" : text && !shouldSuppressSilent ? "reply" : "check",
+    );
     chatRunState.buffers.delete(clientRunId);
     chatRunState.deltaSentAt.delete(clientRunId);
     if (jobState === "done") {
@@ -331,6 +336,8 @@ export function createAgentEventHandler({
     const chatLink = chatRunState.registry.peek(evt.runId);
     const sessionKey = chatLink?.sessionKey ?? resolveSessionKeyForRun(evt.runId);
     const clientRunId = chatLink?.clientRunId ?? evt.runId;
+    if (evt.stream === "tool" && evt.data?.phase === "result")
+      noteTool(clientRunId, evt.data.isError === true);
     const isAborted =
       chatRunState.abortedRuns.has(clientRunId) || chatRunState.abortedRuns.has(evt.runId);
     // Include sessionKey so Control UI can filter tool streams per session.

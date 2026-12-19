@@ -28,6 +28,7 @@ export type AgentRunContext = {
 };
 
 export type AgentCommandOpts = {
+  draftOnly?: boolean;
   message: string;
   /** Optional image attachments for multimodal messages. */
   images?: ImageContent[];

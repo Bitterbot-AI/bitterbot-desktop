@@ -287,6 +287,15 @@ type MailboxInner = {
   join?: unknown;
 };
 
+type Publication = {
+  circleId: string;
+  draftId: string;
+  text: string;
+  destination?: "canvas" | "procedure" | "review";
+};
+// RPC calls construct new services over the same database. Only a digest lives beyond preview.
+const reviews = new WeakMap<DatabaseSync, Map<string, { digest: string; expires: number }>>();
+
 export class CirclesService {
   private readonly db: DatabaseSync;
   private readonly config: BitterbotConfig;
@@ -2738,6 +2747,133 @@ export class CirclesService {
         updatedAt: Date.now(),
       },
     });
+  }
+
+  private publicationSnapshot(args: Publication) {
+    const { circleId, draftId, destination } = args;
+    // An operator can copy a completed answer as plain text. There is no RPC to
+    // read the source chat, attach project files or turn a study draft into one.
+    const handoff = /^copy-[0-9a-f-]{36}$/.test(draftId);
+    const existing = getAgentDraft(this.db, draftId);
+    if (handoff && (existing || destination || args.text.length > 4000))
+      throw new Error("Check the circle for an earlier copy or shorten the message.");
+    const draft: AgentDraft | null = handoff
+      ? {
+          circleId,
+          draftId,
+          status: "ready",
+          kind: "reply",
+          content: args.text,
+          summonEnvelopeId: null,
+          summonAuthorPubkey: null,
+          targetCardId: null,
+          targetSlot: null,
+          error: null,
+          createdAt: 0,
+          updatedAt: 0,
+        }
+      : existing;
+    const circle = this.store.getCircle(circleId);
+    if (
+      !draft ||
+      draft.circleId !== circleId ||
+      draft.status !== "ready" ||
+      draft.kind === "study" ||
+      draft.scope?.action === "match" ||
+      !circle ||
+      !this.store.isWritable(circleId) ||
+      !this.agentDraftsEnabled(circleId)
+    )
+      throw new Error("This private draft is unavailable for sharing.");
+    const text = args.text.trim();
+    if (!text || (destination && (text.length > 2000 || !draft.scope || draft.targetCardId)))
+      throw new Error("Check the text and destination.");
+    const names = this.petnames();
+    const members = this.store
+      .getMembers(circleId)
+      .map((m) => ({
+        name: names[m.memberPubkey] ?? m.displayName,
+        key: m.memberPubkey,
+        you: m.memberPubkey === this.pubkey,
+        joined: m.joinedAt,
+      }))
+      .toSorted((a, b) => a.key.localeCompare(b.key));
+    const ids = new Set([
+      ...(draft.scope?.cardIds ?? []),
+      ...(draft.targetCardId ? [draft.targetCardId] : []),
+    ]);
+    const cards = ids.size
+      ? computeCanvasCards(this.db, circleId).filter((c) => ids.has(c.cardId))
+      : [];
+    if (cards.length !== ids.size)
+      throw new Error("A referenced card has changed or was removed. Review a new draft.");
+    const references = [
+      ...ids,
+      ...(draft.scope?.messageIds ?? []),
+      ...(draft.scope?.sourceIds ?? []),
+      ...(draft.summonEnvelopeId ? [draft.summonEnvelopeId] : []),
+    ];
+    const target =
+      destination ??
+      (draft.targetCardId ? "Canvas · " + (draft.targetSlot ?? "proposal") : "Chat reply");
+    const preview = {
+      circleId,
+      name: circle.name,
+      members,
+      text,
+      target: handoff ? "Chat message" : target,
+      handoff,
+      references,
+      edited: text !== draft.content.trim(),
+      removedLines: draft.content
+        .split("\n")
+        .filter((line) => line.trim() && !text.includes(line.trim())).length,
+    };
+    const round =
+      draft.kind === SANDBOX_DRAFT_KIND
+        ? computeSandboxSessions(this.db, circleId).find((s) => s.cardId === draft.targetCardId)
+        : undefined;
+    const digest = crypto
+      .createHash("sha256")
+      .update(JSON.stringify([preview, destination, draft, circle.keyEpoch, cards, round]))
+      .digest("hex");
+    return { preview, digest };
+  }
+
+  reviewAgentDraft(args: Publication) {
+    const { preview, digest } = this.publicationSnapshot(args);
+    const tokens = reviews.get(this.db) ?? new Map<string, { digest: string; expires: number }>();
+    for (const [id, row] of tokens)
+      if (row.expires <= Date.now() || tokens.size >= 128) tokens.delete(id);
+    const token = crypto.randomUUID();
+    const expires = Date.now() + 300000;
+    tokens.set(token, { digest, expires });
+    reviews.set(this.db, tokens);
+    return { ...preview, token, expires };
+  }
+
+  async publishReviewed(args: Publication, token: string) {
+    const tokens = reviews.get(this.db);
+    const record = tokens?.get(token);
+    tokens?.delete(token);
+    if (
+      !record ||
+      record.expires <= Date.now() ||
+      record.digest !== this.publicationSnapshot(args).digest
+    )
+      throw new Error(
+        "This review expired or the draft, destination or audience changed. Review again.",
+      );
+    if (/^copy-[0-9a-f-]{36}$/.test(args.draftId)) {
+      const now = Date.now();
+      this.db
+        .prepare(
+          "INSERT INTO circle_agent_drafts (draft_id,circle_id,kind,status,content,created_at,updated_at) VALUES (?,?,'reply','ready',?,?,?)",
+        )
+        .run(args.draftId, args.circleId, args.text.trim(), now, now);
+    }
+    // No await between checking the snapshot and the existing atomic claim.
+    return this.publishAgentDraft(args);
   }
 
   /**

@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { GatewayClient } from "../../lib/gateway-client";
 import { useChatStore } from "../../stores/chat-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { useProjectsStore } from "../../stores/projects-store";
 import { MemorySources } from "./MemorySources";
 
 const source = {
@@ -25,6 +26,7 @@ const methods = [
   "memory.list",
   "memory.get",
   "memory.forgetPreview",
+  "memory.quietResult",
 ];
 const request = vi.fn();
 beforeEach(() => {
@@ -34,10 +36,12 @@ beforeEach(() => {
     if (method === "memory.list") return { memories: [memory], nextCursor: null };
     if (method === "memory.get") return memory;
     if (method === "memory.forgetPreview") return { planHash: "verified", counts: {} };
+    if (method === "memory.quietResult") return { until: null };
     if (method === "memory.forget") return { ok: true };
     throw new Error("unexpected " + method);
   });
   client.request = request;
+  useProjectsStore.setState({ activeProjectId: null });
   useChatStore.setState({ sessionKey: "report" });
   useGatewayStore.setState({
     client,
@@ -47,7 +51,12 @@ beforeEach(() => {
   });
 });
 it("shows project citations without personal memory controls", async () => {
-  render(<MemorySources sources={[{ ...source, source: "project", name: "weekly.md" }]} />);
+  useProjectsStore.setState({ activeProjectId: "test" });
+  render(
+    <MemorySources
+      sources={[{ ...source, path: "project/test/file", source: "project", name: "weekly.md" }]}
+    />,
+  );
   await userEvent.click(screen.getByText("1 project result"));
   expect(screen.getByText("weekly.md")).toBeTruthy();
   expect(screen.queryByText("Manage memories")).toBeNull();
@@ -103,6 +112,43 @@ it("hides change controls for a read-only device even if it advertises every met
     },
   });
   await open();
+  expect(screen.queryByText(source.snippet)).toBeNull();
   expect(screen.queryByText("Check saved memory")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("reports only an exact citation and mutes the specific search hit for this agent session", async () => {
+  const citation = "memory/notes.md#L9";
+  render(
+    <MemorySources
+      sources={[{ ...source, citation, revision: "v3", retention: "decay" }]}
+      answer={"Source: " + citation}
+    />,
+  );
+  await userEvent.click(screen.getByText("1 memory result"));
+  expect(screen.getByText("Explicit citation in this reply")).toBeTruthy();
+  expect(screen.getByText(/Version v3/)).toBeTruthy();
+  await userEvent.click(screen.getByText(/Mute this exact/));
+  expect(request).toHaveBeenCalledWith("memory.quietResult", {
+    sessionKey: "agent:work:report",
+    path: source.path,
+    text: source.snippet,
+    enabled: true,
+  });
+  await userEvent.click(await screen.findByText("Undo search mute"));
+  expect(request).toHaveBeenLastCalledWith(
+    "memory.quietResult",
+    expect.objectContaining({ enabled: false }),
+  );
+});
+it("withholds personal and unrelated project sources in a project chat", () => {
+  useProjectsStore.setState({ activeProjectId: "locked" });
+  render(
+    <MemorySources
+      sources={[source, { ...source, path: "project/other/file", source: "project" }]}
+    />,
+  );
+  expect(screen.queryByText(source.snippet)).toBeNull();
+  expect(screen.queryByText("Manage memories")).toBeNull();
   expect(request).not.toHaveBeenCalled();
 });

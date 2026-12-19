@@ -138,7 +138,9 @@ function getToolDisplayName(name: string): string {
 type NavigationMode = "live" | "manual";
 
 export function ToolCallPanel() {
-  const toolCalls = useChatStore((s) => s.toolCalls);
+  const allCalls = useChatStore((s) => s.toolCalls);
+  const runId = useChatStore((s) => s.task?.runId);
+  const toolCalls = runId ? allCalls.filter((call) => call.runId === runId) : allCalls;
   const setToolPanelOpen = useUIStore((s) => s.setToolPanelOpen);
   const { panelWidth: toolPanelWidth, overlay, full, maxWidth } = useWorkspaceLayout();
   const setToolPanelWidth = useUIStore((s) => s.setToolPanelWidth);

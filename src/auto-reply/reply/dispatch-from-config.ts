@@ -146,8 +146,14 @@ export async function dispatchReplyFromConfig(params: {
   }
 
   const inboundAudio = isInboundAudioContext(ctx);
-  const sessionTtsAuto = params.replyOptions?.projectId ? "off" : resolveSessionTtsAuto(ctx, cfg);
-  const hookRunner = params.replyOptions?.projectId ? undefined : getGlobalHookRunner();
+  const sessionTtsAuto =
+    params.replyOptions?.projectId || params.replyOptions?.draftOnly
+      ? "off"
+      : resolveSessionTtsAuto(ctx, cfg);
+  const hookRunner =
+    params.replyOptions?.projectId || params.replyOptions?.draftOnly
+      ? undefined
+      : getGlobalHookRunner();
   if (hookRunner?.hasHooks("message_received")) {
     const timestamp =
       typeof ctx.Timestamp === "number" && Number.isFinite(ctx.Timestamp)

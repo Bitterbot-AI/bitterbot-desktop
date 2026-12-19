@@ -29,7 +29,7 @@ export function P2pEnabledSwitch() {
   const load = useCallback(async () => {
     try {
       const snap = (await request("config.get", {})) as
-        | { baseHash?: string; config?: { p2p?: { enabled?: boolean } } }
+        | { baseHash?: string; hash?: string; config?: { p2p?: { enabled?: boolean } } }
         | undefined;
       if (!snap || typeof snap !== "object") {
         setError("config.get returned nothing");
@@ -39,7 +39,7 @@ export function P2pEnabledSwitch() {
       setState({
         // Unset means ON (src/config/defaults.ts applyP2pDefaults).
         enabled: snap.config?.p2p?.enabled !== false,
-        baseHash: snap.baseHash ?? "",
+        baseHash: snap.hash ?? snap.baseHash ?? "",
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read config");
@@ -63,6 +63,8 @@ export function P2pEnabledSwitch() {
         raw: JSON.stringify({ p2p: { enabled: checked } }),
         baseHash: state.baseHash,
       })) as PatchResponse | undefined;
+      if ((res as { ok?: boolean } | undefined)?.ok === false)
+        throw new Error("The gateway declined this change.");
       setState({ enabled: checked, baseHash: state.baseHash });
       if (res?.restart) {
         // The gateway is about to restart itself; the socket will drop and the

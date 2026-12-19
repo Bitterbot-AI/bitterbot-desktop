@@ -27,6 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { WorkList } from "./WorkList";
 
 /** Mirrors SESSION_LABEL_MAX_LENGTH on the gateway. */
 const TITLE_MAX_LENGTH = 64;
@@ -241,6 +242,7 @@ export function ConversationList(): JSX.Element | null {
 
   return (
     <div className="flex flex-col gap-5 px-3 pb-3">
+      <WorkList />
       <LocalDrafts sessions={sessions} />
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label}>

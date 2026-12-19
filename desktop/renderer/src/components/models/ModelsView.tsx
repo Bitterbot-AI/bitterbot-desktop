@@ -334,15 +334,27 @@ function ProviderRow({
                 key={profile.profileId}
                 className="flex items-center justify-between text-xs rounded border border-border/50 px-2 py-1"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono truncate">{profile.profileId}</span>
-                  <Badge variant="outline">{profile.type}</Badge>
-                  {profile.inCooldown && <Badge variant="destructive">cooldown</Badge>}
-                  {profile.disabledUntil && <Badge variant="destructive">disabled</Badge>}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span className="font-mono [overflow-wrap:anywhere]">{profile.profileId}</span>
+                    <Badge variant="outline">{profile.type}</Badge>
+                    {profile.inCooldown && <Badge variant="destructive">cooldown</Badge>}
+                    {profile.disabledUntil && (
+                      <Badge variant="destructive">
+                        Disabled until {new Date(profile.disabledUntil).toLocaleString()}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-muted-foreground mt-1">
+                    Last successful use ·{" "}
+                    {profile.lastUsed
+                      ? new Date(profile.lastUsed).toLocaleString()
+                      : "Not recorded"}
+                  </p>
                 </div>
                 <button
                   onClick={() => onDelete(profile.profileId)}
-                  className="text-muted-foreground hover:text-danger transition-colors p-1"
+                  className="text-muted-foreground hover:text-danger transition-colors flex items-center justify-center size-10 shrink-0"
                   title={`Delete ${profile.profileId}`}
                 >
                   <Trash2 className="h-3 w-3" />

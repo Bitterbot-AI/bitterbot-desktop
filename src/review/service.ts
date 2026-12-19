@@ -400,6 +400,9 @@ export class ReviewService {
     command: string;
     cwd?: string | null;
     host?: string | null;
+    resolvedPath?: string | null;
+    security?: string | null;
+    ask?: string | null;
     ctx: ReviewContext;
     ttlMs: number;
   }): ReviewAction {
@@ -407,6 +410,9 @@ export class ReviewService {
       command: input.command,
       ...(input.cwd ? { cwd: input.cwd } : {}),
       ...(input.host ? { host: input.host } : {}),
+      ...(input.resolvedPath ? { resolvedPath: input.resolvedPath } : {}),
+      ...(input.security ? { security: input.security } : {}),
+      ...(input.ask ? { ask: input.ask } : {}),
       approvalId: input.approvalId,
     };
     const { action, created } = this.deps.store.request({
@@ -551,6 +557,7 @@ export function publicView(action: ReviewAction) {
     preview: action.preview,
     params: action.params,
     sessionKey: action.sessionKey,
+    runId: action.runId,
     agentId: action.agentId,
     createdAt: action.createdAt,
     expiresAt: action.expiresAt,

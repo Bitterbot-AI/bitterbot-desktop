@@ -182,6 +182,9 @@ export async function runEmbeddedPiAgent(
 
   return enqueueSession(() =>
     enqueueGlobal(async () => {
+      // A cancellation can arrive while either lane is waiting. Do not
+      // initialize the workspace, credentials or hooks for a cancelled turn.
+      params.abortSignal?.throwIfAborted();
       const started = Date.now();
       const workspaceResolution = resolveRunWorkspaceDir({
         workspaceDir: params.workspaceDir,
@@ -207,7 +210,7 @@ export async function runEmbeddedPiAgent(
       // (not per failover attempt). The skill-evolution trace pipeline reads
       // it back as the trace's task header; origin/trust is derived from the
       // session key at read time.
-      if (!params.projectId)
+      if (!params.projectId && !params.draftOnly)
         emitUserTurnEvent({
           runId: params.runId,
           text: params.prompt,
@@ -466,7 +469,8 @@ export async function runEmbeddedPiAgent(
             skillsSnapshot: params.skillsSnapshot,
             prompt,
             images: params.images,
-            disableTools: params.disableTools,
+            disableTools: params.draftOnly || params.disableTools,
+            draftOnly: params.draftOnly,
             provider,
             modelId,
             model,
@@ -576,6 +580,7 @@ export async function runEmbeddedPiAgent(
             // already auto-compact.
             if (
               !params.projectId &&
+              !params.draftOnly &&
               !isCompactionFailure &&
               !hadAttemptLevelCompaction &&
               overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS

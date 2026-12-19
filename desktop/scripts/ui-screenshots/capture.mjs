@@ -9,7 +9,7 @@
 // It is not a pixel-diff gate.
 //
 //   node desktop/scripts/ui-screenshots/capture.mjs [--out <dir>] [--no-build]
-//        [--check | --screens] [--only <state,...>] [--theme light|dark]
+//        [--check | --screens | --benchmark] [--only <state,...>] [--theme light|dark]
 // --check exercises chat and file workflows at five sizes. --screens walks
 // the navigation with --only populated,empty,failure at 1280 and 390 px.
 // Set BITTERBOT_SCREEN_WIDTHS=1440,1024,820 for other screen widths.
@@ -80,6 +80,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--out") out.outDir = path.resolve(argv[++i]);
     else if (a === "--no-build") out.build = false;
+    else if (a === "--benchmark") out.benchmark = true;
     else if (a === "--screens") out.screens = true;
     else if (a === "--check") out.check = true;
     else if (a === "--only") out.only = new Set(argv[++i].split(",").map((s) => s.trim()));
@@ -347,6 +348,11 @@ async function main() {
   const gateway = await startFakeGateway(unanswered);
   const browser = await launchBrowser();
   try {
+    if (args.benchmark) {
+      const { benchmark } = await import("./benchmark.mjs");
+      await benchmark(browser, gateway, args.outDir);
+      return;
+    }
     if (args.screens) {
       const { checkScreens } = await import("./check-screens.mjs");
       await checkScreens(browser, gateway, args, unanswered);
@@ -355,6 +361,8 @@ async function main() {
     if (args.check) {
       const { checkWorkflows } = await import("./check-workflows.mjs");
       await checkWorkflows(browser, gateway, args.outDir, solidPng);
+      const { checkProtectedFlows } = await import("./check-protected-flows.mjs");
+      await checkProtectedFlows(browser, gateway);
       return;
     }
     for (const theme of args.themes) {

@@ -2,11 +2,32 @@ import { useState } from "react";
 import type { MemorySource } from "../../lib/memory-sources";
 import { useChatStore } from "../../stores/chat-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { useProjectsStore } from "../../stores/projects-store";
 import { useUIStore } from "../../stores/ui-store";
 import type { MemorySummary } from "../memory/MemoryView";
 import { useMemoryReview } from "../memory/useMemoryReview";
 
-export function MemorySources({ sources }: { sources: MemorySource[] }) {
+export function MemorySources({
+  sources,
+  answer = "",
+  at,
+}: {
+  sources: MemorySource[];
+  answer?: string;
+  at?: number;
+}) {
+  const hello = useGatewayStore((s) => s.hello);
+  const projectId = useProjectsStore((s) => s.activeProjectId);
+  const owner = hello?.auth
+    ? hello.auth.scopes?.includes("operator.admin")
+    : hello?.features?.methods?.includes("sessions.search");
+  const hidden =
+    !owner ||
+    sources.some((s) =>
+      projectId
+        ? s.source !== "project" || !s.path.startsWith("project/" + projectId + "/")
+        : s.source === "project",
+    );
   const project = sources.every((source) => source.source === "project");
   return (
     <details className="mb-2 min-w-0 max-w-full rounded-lg border border-line text-sm">
@@ -14,33 +35,44 @@ export function MemorySources({ sources }: { sources: MemorySource[] }) {
         {sources.length} {project ? "project" : "memory"}{" "}
         {sources.length === 1 ? "result" : "results"}
       </summary>
-      <p className="px-3 pb-2 text-xs text-ink-secondary">
-        {project
-          ? "These excerpts came from project files at the time of this reply."
-          : "Returned by memory search at the time of this reply. Changes affect future searches. This transcript stays the same."}
-      </p>
-      <ul>
-        {sources.map((source) => (
-          <SourceRow
-            key={JSON.stringify([source.path, source.line, source.snippet])}
-            source={source}
-          />
-        ))}
-      </ul>
-      {!project && (
-        <button
-          type="button"
-          onClick={() => useUIStore.getState().setActiveTab("memory")}
-          className="px-3 py-2 text-link"
-        >
-          Manage memories
-        </button>
+      {hidden ? (
+        <p className="p-3">
+          Source details require the original project and owner access. No current lookup was made.
+        </p>
+      ) : (
+        <>
+          <p className="px-3 pb-2 text-xs text-ink-secondary">
+            Retrieved{at ? " · " + new Date(at).toLocaleString() : ""} · Included in the recorded
+            search tool response. Later context trimming and influence on the answer are unknown.{" "}
+            {project
+              ? "These excerpts came from project files at the time of this reply."
+              : "Returned by memory search at the time of this reply. Changes affect future searches. This transcript stays the same."}
+          </p>
+          <ul>
+            {sources.map((source) => (
+              <SourceRow
+                key={JSON.stringify([source.path, source.line, source.snippet])}
+                source={source}
+                answer={answer}
+              />
+            ))}
+          </ul>
+          {!project && (
+            <button
+              type="button"
+              onClick={() => useUIStore.getState().setActiveTab("memory")}
+              className="px-3 py-2 text-link"
+            >
+              Manage memories
+            </button>
+          )}
+        </>
       )}
     </details>
   );
 }
 
-function SourceRow({ source }: { source: MemorySource }) {
+function SourceRow({ source, answer }: { source: MemorySource; answer: string }) {
   const client = useGatewayStore((s) => s.client);
   const hello = useGatewayStore((s) => s.hello);
   const session = useChatStore((s) => s.sessionKey);
@@ -59,9 +91,10 @@ function SourceRow({ source }: { source: MemorySource }) {
   const [current, setCurrent] = useState<(MemorySummary & { agentId?: string }) | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [notice, setNotice] = useState("");
   const action = "text-link disabled:opacity-50 hover:underline";
-  const run = async (mode: "inspect" | "edit" | "forget") => {
+  const run = async (mode: "inspect" | "edit" | "forget" | "mute") => {
     const gateway = useGatewayStore.getState();
     if (
       !client ||
@@ -83,6 +116,22 @@ function SourceRow({ source }: { source: MemorySource }) {
         useChatStore.getState().sessionKey !== session
       )
         throw new Error();
+      if (mode === "mute") {
+        if (
+          !agentId ||
+          client !== useGatewayStore.getState().client ||
+          useProjectsStore.getState().activeProjectId
+        )
+          throw new Error();
+        await client.request("memory.quietResult", {
+          sessionKey: resolved.key,
+          path: source.path,
+          text: source.snippet,
+          enabled: !muted,
+        });
+        setMuted(!muted);
+        return;
+      }
       const scope = agentId ? { agentId } : {};
       // A transcript can contain arbitrary IDs. Resolve only a unique, live,
       // owner-editable exact match, even on a second click after inspection.
@@ -151,7 +200,40 @@ function SourceRow({ source }: { source: MemorySource }) {
         {source.line ? " · Line " + source.line : ""}
         {source.superseded ? " · Superseded" : ""}
       </p>
+      <p className="text-xs text-muted-foreground">
+        {source.source} · {source.revision ? "Version " + source.revision : "Version unavailable"}
+        {source.updated
+          ? " · " +
+            (source.source === "project" ? "Added " : "Updated ") +
+            new Date(source.updated).toLocaleString()
+          : " · Freshness unknown"}{" "}
+        · Retention {source.retention ?? "unknown"}
+      </p>
       <p className="whitespace-pre-wrap">{source.snippet}</p>
+      <p className="text-xs">
+        {source.citation &&
+        (answer.includes("Source: " + source.citation + "\n") ||
+          answer.endsWith("Source: " + source.citation) ||
+          answer.includes("[" + source.citation + "]"))
+          ? "Explicit citation in this reply"
+          : "No exact citation verified in this reply"}
+      </p>
+      {canReview && hello?.features?.methods?.includes("memory.quietResult") && (
+        <div className="text-xs">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run("mute")}
+            className="text-link py-2"
+          >
+            {muted ? "Undo search mute" : "Mute this exact result for one hour"}
+          </button>
+          <p>
+            Only personal memory searches in this chat, until restart at most. Other recall and
+            saved facts stay available.
+          </p>
+        </div>
+      )}
       {notice && (
         <p role="status" className="text-xs text-ink-secondary">
           {notice}

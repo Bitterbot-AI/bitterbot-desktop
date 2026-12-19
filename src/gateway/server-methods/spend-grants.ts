@@ -62,15 +62,51 @@ export const spendGrantHandlers: GatewayRequestHandlers = {
     }
     try {
       const allowanceUsd = typeof params.allowanceUsd === "number" ? params.allowanceUsd : NaN;
-      if (!(allowanceUsd >= 0)) {
+      if (!(allowanceUsd > 0) || !Number.isFinite(allowanceUsd)) {
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "allowanceUsd (>= 0) required"),
+          errorShape(ErrorCodes.INVALID_REQUEST, "allowanceUsd (> 0) required"),
         );
         return;
       }
-      const payees = strList(params.payees) ?? ["*"];
+      const payees = strList(params.payees);
+      if (
+        !payees?.length ||
+        !Array.isArray(params.payees) ||
+        payees.length !== params.payees.length ||
+        payees.some(
+          (p) => !p || p.trim() !== p || (p.includes("*") && (p !== "*" || payees.length !== 1)),
+        )
+      ) {
+        throw new Error("Specify payees or a single explicit wildcard");
+      }
+      for (const [key, min] of [
+        ["periodSeconds", 1],
+        ["ttlMs", 1000],
+      ] as const) {
+        const value = params[key];
+        if (
+          value !== undefined &&
+          (typeof value !== "number" || !Number.isSafeInteger(value) || value < min)
+        ) {
+          throw new Error("Invalid " + key);
+        }
+      }
+      if (
+        params.perTxUsd !== undefined &&
+        (typeof params.perTxUsd !== "number" ||
+          !(params.perTxUsd > 0 && params.perTxUsd <= allowanceUsd))
+      ) {
+        throw new Error("Invalid transaction limit");
+      }
+      if (
+        params.categories !== undefined &&
+        (!Array.isArray(params.categories) ||
+          !params.categories.length ||
+          params.categories.some((c) => typeof c !== "string" || !c.trim()))
+      )
+        throw new Error("Invalid grant categories");
       const perTxUsd = typeof params.perTxUsd === "number" ? params.perTxUsd : undefined;
       const signer = await loadNodeCircleSigner();
       const grant = buildSpendGrant({
@@ -95,9 +131,15 @@ export const spendGrantHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, r.error));
       return;
     }
+    const measuredAt = Date.now();
     const grants = r.store
       .listGrants({ includeInactive: params.includeInactive === true })
-      .map((s) => ({ ...s.grant.claims, revokedAt: s.revokedAt }));
+      .map((s) => ({
+        ...s.grant.claims,
+        revokedAt: s.revokedAt,
+        measuredAt,
+        consumedUsd: r.store.consumedInPeriodUsd(s.grant, measuredAt),
+      }));
     respond(true, { grants }, undefined);
   },
 
@@ -146,6 +188,28 @@ export const spendGrantHandlers: GatewayRequestHandlers = {
         params.confirmation === "passkey" || params.confirmation === "typed"
           ? params.confirmation
           : undefined;
+      const pending = r.store.getApproval(approvalId);
+      if (!pending || pending.status !== "pending")
+        throw new Error("Spend request is no longer pending");
+      const threshold = loadConfig().a2a?.payment?.escalation?.stepUpThresholdUsd;
+      if (threshold && threshold > 0 && pending.amountUsd >= threshold && !confirmation) {
+        throw new Error("The current policy requires confirmation. Refresh the spend request.");
+      }
+      if (
+        (params.expectedPayee !== undefined && params.expectedPayee !== pending.payee) ||
+        (params.expectedAmountUsd !== undefined && params.expectedAmountUsd !== pending.amountUsd)
+      ) {
+        throw new Error("Spend terms changed. Review the request again.");
+      }
+      if (
+        params.ttlMs !== undefined &&
+        (typeof params.ttlMs !== "number" ||
+          !Number.isSafeInteger(params.ttlMs) ||
+          params.ttlMs < 1000 ||
+          params.ttlMs > 600000)
+      ) {
+        throw new Error("Invalid one-time approval lifetime");
+      }
       const grant = r.store.approve(
         approvalId,
         { ownerPubkey: signer.pubkey, signOwner: signer.signEd25519, verifyEd25519 },

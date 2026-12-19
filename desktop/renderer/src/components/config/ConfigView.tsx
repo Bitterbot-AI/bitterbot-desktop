@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { cn } from "../../lib/utils";
 import { useConfigStore, type ConfigSchema, type ConfigSnapshot } from "../../stores/config-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { useConfirm } from "../ui/confirm-dialog";
 import { LoadError } from "../ui/load-error";
 import { SettingsForm } from "./SettingsForm";
 
@@ -44,6 +45,7 @@ function ConfigRawView({
         </button>
       </div>
       <textarea
+        aria-label="Raw gateway settings"
         ref={textareaRef}
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
@@ -77,76 +79,123 @@ export function ConfigView() {
   const setSaving = useConfigStore((s) => s.setSaving);
   const setError = useConfigStore((s) => s.setError);
 
+  const [confirm, modal] = useConfirm();
+  const client = useGatewayStore((s) => s.client);
+  const methods = useGatewayStore((s) => s.hello?.features?.methods);
+  const edits = useConfigStore((s) => s.form);
+  const stale = useConfigStore((s) => s.stale);
+  const notice = useConfigStore((s) => s.notice);
+  const changed = rawDraft !== (snapshot?.raw ?? "");
+  const sequence = useRef(0);
   const refresh = useCallback(async () => {
     if (gwStatus !== "connected") return;
+    const seq = ++sequence.current;
+    const valid = () => seq === sequence.current && client === useGatewayStore.getState().client;
     setLoading(true);
     try {
       const res = (await request("config.get", {})) as ConfigSnapshot;
-      setSnapshot(res);
-      if (res.raw) setRawDraft(res.raw);
+      if (!valid()) return;
+      const prev = useConfigStore.getState();
+      const baseHash = res.hash ?? res.baseHash;
+      if (prev.snapshot && (prev.form.size || prev.rawDraft !== (prev.snapshot.raw ?? ""))) {
+        useConfigStore.setState({ stale: prev.snapshot.baseHash !== baseHash });
+      } else {
+        setSnapshot({ ...res, baseHash });
+        setRawDraft(res.raw ?? "");
+        useConfigStore.setState({ stale: false });
+      }
       setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load config");
+    } catch {
+      if (valid()) setError("Configuration unavailable. Existing edits have been kept.");
     } finally {
-      setLoading(false);
+      if (valid()) setLoading(false);
     }
     // The schema (uiHints + reload rules) drives the form; fetched once per
     // connect — it only changes when plugins/channels change (p0-15: this
     // wires the store's previously-empty schema slot).
     try {
       const schemaRes = (await request("config.schema", {})) as ConfigSchema;
-      setSchema(schemaRes);
+      if (valid()) setSchema(schemaRes);
     } catch {
       /* form falls back to fewer rows; raw mode unaffected */
     }
-  }, [gwStatus, request, setSnapshot, setRawDraft, setLoading, setError, setSchema]);
+  }, [client, gwStatus, request, setSnapshot, setRawDraft, setLoading, setError, setSchema]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  const handleSave = useCallback(
-    async (raw: string, baseHash: string) => {
-      setSaving(true);
-      try {
-        const res = (await request("config.apply", {
-          raw,
-          baseHash,
-        })) as { ok?: boolean };
-        if (res?.ok) {
-          refresh();
-        }
-        setError(null);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Save failed");
-      } finally {
-        setSaving(false);
-      }
-    },
-    [request, setSaving, setError, refresh],
-  );
-
-  const handlePatch = useCallback(
-    async (patch: Record<string, unknown>): Promise<boolean> => {
-      setSaving(true);
-      try {
-        const res = (await request("config.patch", {
-          raw: JSON.stringify(patch),
-          baseHash: snapshot?.baseHash ?? "",
-        })) as { ok?: boolean };
-        setError(null);
-        await refresh();
-        return Boolean(res?.ok ?? true);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Save failed");
-        return false;
-      } finally {
-        setSaving(false);
-      }
-    },
-    [request, snapshot?.baseHash, refresh, setSaving, setError],
-  );
-
+  const submit = async (
+    method: "config.apply" | "config.patch",
+    raw: string,
+    baseHash: string,
+    needsRestart: boolean,
+  ): Promise<false | "scheduled" | "applied"> => {
+    if (
+      stale ||
+      saving ||
+      !client ||
+      gwStatus !== "connected" ||
+      loading ||
+      client !== useGatewayStore.getState().client ||
+      (methods && !methods.includes(method))
+    )
+      return false;
+    if (snapshot?.exists && !baseHash) {
+      setError("Missing configuration revision. Refresh before saving.");
+      return false;
+    }
+    if (
+      needsRestart &&
+      !(await confirm({
+        title: "Apply settings and allow a restart?",
+        description:
+          "The gateway may disconnect active clients and interrupt running work. Check Overview after reconnecting.",
+        actionLabel: "Apply settings",
+      }))
+    )
+      return false;
+    if (
+      client !== useGatewayStore.getState().client ||
+      useConfigStore.getState().snapshot !== snapshot ||
+      useConfigStore.getState().stale
+    )
+      return false;
+    setSaving(true);
+    try {
+      const res = await client.request<{ ok?: boolean; restart?: unknown }>(method, {
+        raw,
+        baseHash,
+      });
+      if (client !== useGatewayStore.getState().client) return false;
+      if (!res?.ok) throw new Error();
+      const restart = Boolean(res.restart);
+      useConfigStore.setState({
+        notice: restart
+          ? "Saved. Restart scheduled. Verify gateway health after reconnecting."
+          : "Saved. Check the refreshed values and service status.",
+        snapshot: null,
+        rawDraft: "",
+        form: new Map(),
+        error: null,
+      });
+      await refresh();
+      return restart ? "scheduled" : "applied";
+    } catch {
+      if (client === useGatewayStore.getState().client)
+        setError("Save unconfirmed. Refresh to check the revision. Your edits are still here.");
+      return false;
+    } finally {
+      if (client === useGatewayStore.getState().client) setSaving(false);
+    }
+  };
+  const disabled =
+    (rawMode && snapshot?.exists && typeof snapshot.raw !== "string") ||
+    stale ||
+    saving ||
+    loading ||
+    gwStatus !== "connected" ||
+    Boolean(methods && !methods.includes(rawMode ? "config.apply" : "config.patch"));
   return (
     <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto p-4 md:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -159,6 +208,7 @@ export function ConfigView() {
         <div className="flex items-center gap-2">
           <div className="flex rounded-lg overflow-hidden border border-border/20">
             <button
+              disabled={changed || saving}
               onClick={() => setRawMode(false)}
               className={cn(
                 "px-3 py-1 text-xs transition-colors",
@@ -168,6 +218,7 @@ export function ConfigView() {
               Form
             </button>
             <button
+              disabled={edits.size > 0 || saving}
               onClick={() => setRawMode(true)}
               className={cn(
                 "px-3 py-1 text-xs transition-colors",
@@ -179,7 +230,7 @@ export function ConfigView() {
           </div>
           <button
             onClick={refresh}
-            disabled={loading}
+            disabled={loading || saving}
             className={cn(
               "px-3 py-1.5 text-xs rounded-lg",
               "bg-brand/10 text-brand hover:bg-brand/30",
@@ -192,29 +243,82 @@ export function ConfigView() {
         </div>
       </div>
 
+      {modal}
+      {notice && (
+        <p role="status" className="text-sm">
+          {notice}
+        </p>
+      )}
+      {stale && (
+        <p role="alert" className="text-sm">
+          Settings changed elsewhere. Your edits are preserved on their original revision. Copy them
+          before discarding and refreshing.
+        </p>
+      )}
+      {methods && !methods.includes(rawMode ? "config.apply" : "config.patch") && (
+        <p>Editing is unavailable with the current gateway permissions.</p>
+      )}
       {error && <LoadError subject="settings" detail={error} retry={refresh} />}
 
       {!snapshot?.valid && snapshot?.exists && (
         <div className="p-3 rounded-lg bg-warning/10 border border-warning/20 text-warning text-sm">
-          Config file exists but is invalid. Use Raw mode to fix it.
+          The gateway could not validate the file. Repair it on the host if redacted text is
+          unavailable.
         </div>
       )}
 
-      {snapshot &&
-        (rawMode ? (
-          <ConfigRawView
-            draft={rawDraft}
-            onDraftChange={setRawDraft}
-            onSave={handleSave}
-            onRevert={() => {
-              if (snapshot.raw) setRawDraft(snapshot.raw);
-            }}
-            saving={saving}
-            baseHash={snapshot.baseHash ?? ""}
-          />
-        ) : (
-          <SettingsForm snapshot={snapshot} schema={schema} saving={saving} onPatch={handlePatch} />
-        ))}
+      {snapshot && (
+        <fieldset disabled={disabled} className="min-w-0">
+          {rawMode ? (
+            <ConfigRawView
+              draft={rawDraft}
+              onDraftChange={setRawDraft}
+              onSave={(raw, base) => void submit("config.apply", raw, base, true)}
+              onRevert={() => {
+                setRawDraft(snapshot.raw ?? "");
+              }}
+              saving={saving}
+              baseHash={snapshot.baseHash ?? ""}
+            />
+          ) : (
+            <SettingsForm
+              snapshot={snapshot}
+              schema={schema}
+              saving={saving}
+              edits={edits}
+              onEdits={(form) => useConfigStore.setState({ form })}
+              onPatch={(patch, restart) =>
+                submit("config.patch", JSON.stringify(patch), snapshot.baseHash ?? "", restart)
+              }
+            />
+          )}
+        </fieldset>
+      )}
+      {stale && (
+        <button
+          className="text-link py-2"
+          onClick={async () => {
+            if (
+              await confirm({
+                title: "Discard these unsaved edits?",
+                description: "Refresh with the latest saved settings.",
+                actionLabel: "Discard edits",
+                destructive: true,
+              })
+            ) {
+              useConfigStore.setState({
+                snapshot: null,
+                form: new Map(),
+                rawDraft: "",
+                stale: false,
+              });
+              void refresh();
+            }
+          }}
+        >
+          Discard edits and refresh
+        </button>
+      )}
     </div>
   );
 }

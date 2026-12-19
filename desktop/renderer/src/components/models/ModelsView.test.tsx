@@ -32,6 +32,7 @@ const providers = [
         profileId: "anthropic:default",
         type: "api_key",
         inCooldown: true,
+        lastUsed: 1728800000000,
       },
     ],
     envPresent: true,
@@ -92,6 +93,9 @@ describe("ModelsView", () => {
     });
     expect(screen.getByText("profile:anthropic:default")).toBeTruthy();
     expect(screen.getByText("cooldown")).toBeTruthy();
+    expect(
+      screen.getByText("Last successful use · " + new Date(1728800000000).toLocaleString()),
+    ).toBeTruthy();
     expect(screen.getByText("no key")).toBeTruthy();
     // Shadowing warning: the profile wins while an env var is also set.
     expect(screen.getByText(/shadowing env: ANTHROPIC_API_KEY/)).toBeTruthy();

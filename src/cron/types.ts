@@ -59,6 +59,7 @@ export type CronDelivery = {
 };
 
 export type CronJob = {
+  privateVersion?: string;
   jobId: string;
   name?: string;
   description?: string;
@@ -95,6 +96,7 @@ export type CronJob = {
 export type CronRunStatus = "ok" | "error" | "skipped";
 
 export type CronRun = {
+  version?: string;
   ts: number;
   jobId: string;
   status: CronRunStatus;
@@ -107,6 +109,8 @@ export type CronRun = {
 // old/legacy field names (`id`, `label`, `schedule` as a string, `text`).
 // The RPC layer is responsible for converting between this and CronJob.
 export type CronJobWire = {
+  privateVersion?: string;
+  timeZone?: string;
   id: string;
   label?: string;
   schedule: string;

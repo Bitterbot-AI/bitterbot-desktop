@@ -23,6 +23,9 @@ export function mirrorCommandRequested(record: {
     command: string;
     cwd?: string | null;
     host?: string | null;
+    resolvedPath?: string | null;
+    security?: string | null;
+    ask?: string | null;
     agentId?: string | null;
     sessionKey?: string | null;
   };
@@ -35,6 +38,9 @@ export function mirrorCommandRequested(record: {
       command: record.request.command,
       cwd: record.request.cwd,
       host: record.request.host,
+      resolvedPath: record.request.resolvedPath,
+      security: record.request.security,
+      ask: record.request.ask,
       ctx: {
         sessionKey: record.request.sessionKey ?? undefined,
         agentId: record.request.agentId ?? undefined,

@@ -39,7 +39,7 @@ it("groups interrupted work without counting the same lost send twice", () => {
     },
     [job, { ...job, id: "healthy", lastRunStatus: "ok" }],
   );
-  expect(visible.map((x) => x.id)).toEqual(["delivery:r", "run:done", "run:err", "job:job"]);
+  expect(visible.map((x) => x.id)).toEqual(["delivery:r", "run:err", "job:job", "run:done"]);
   expect(JSON.stringify(visible)).not.toContain("secret");
 });
 it("keeps a newer successful event when the initial list arrives late", async () => {

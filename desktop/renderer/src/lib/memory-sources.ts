@@ -7,6 +7,10 @@ export interface MemorySource {
   line?: number;
   superseded: boolean;
   source: string;
+  citation?: string;
+  revision?: string;
+  updated?: number;
+  retention?: string;
 }
 
 // These are recorded search hits, never inferred citations or instructions.
@@ -40,7 +44,28 @@ export function memorySources(call: ToolCallItem): MemorySource[] {
       const key = JSON.stringify([hit.path, hit.startLine, snippet]);
       if (!snippet || seen.has(key)) continue;
       seen.add(key);
+      const crystal = hit.source === "memory" ? hit.crystal : undefined;
+      const policy = crystal?.governance?.lifespanPolicy;
+      const updated = hit.source === "project" ? hit.addedAt : crystal?.updatedAt;
+      const revision =
+        hit.source === "project" &&
+        typeof hit.revision === "string" &&
+        /^[a-f0-9]{64}$/i.test(hit.revision)
+          ? hit.revision
+          : Number.isSafeInteger(crystal?.version)
+            ? "v" + crystal.version
+            : undefined;
       sources.push({
+        ...(revision ? { revision } : {}),
+        ...(Number.isSafeInteger(updated) && updated > 0 && updated < 8640000000000000
+          ? { updated }
+          : {}),
+        ...(["permanent", "ttl", "decay"].includes(policy) ? { retention: policy } : {}),
+        ...(typeof hit.citation === "string" &&
+        hit.citation.length <= 1100 &&
+        hit.citation.startsWith(hit.path + "#L")
+          ? { citation: hit.citation }
+          : {}),
         path: hit.path,
         ...(hit.source === "project" && typeof hit.name === "string"
           ? { name: hit.name.slice(0, 256) }

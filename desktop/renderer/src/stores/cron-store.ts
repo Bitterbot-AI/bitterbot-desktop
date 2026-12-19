@@ -1,6 +1,8 @@
 import { create } from "zustand";
 
 export type CronJob = {
+  privateVersion?: string;
+  timeZone?: string;
   id: string;
   label?: string;
   schedule: string;
@@ -80,5 +82,5 @@ export const useCronStore = create<CronState>((set) => ({
       jobs: s.jobs.map((job) => (job.id === id ? { ...job, ...patch } : job)),
     })),
   removeJob: (id) => set((s) => ({ jobs: s.jobs.filter((job) => job.id !== id) })),
-  addJob: (job) => set((s) => ({ jobs: [...s.jobs, job] })),
+  addJob: (job) => set((s) => ({ jobs: [...s.jobs.filter((j) => j.id !== job.id), job] })),
 }));

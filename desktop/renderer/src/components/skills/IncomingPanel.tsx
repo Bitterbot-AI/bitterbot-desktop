@@ -28,6 +28,9 @@ type IncomingSkill = {
   routing?: { hold: boolean; summary: string };
   provenance?: Record<string, unknown>;
   contentHash?: string;
+  reviewedHash?: string;
+  comparison?: "defaults" | "local" | "ambiguous";
+  changes?: string[] | null;
   expiresAt?: number;
 };
 
@@ -218,19 +221,27 @@ export function IncomingPanel({
   }, [subscribe, refresh]);
 
   const accept = useCallback(
-    async (name: string) => {
+    async ({ name, reviewedHash, changes }: IncomingSkill) => {
       if (
         !(await confirmDialog({
           title: `Accept "${name}" for local validation?`,
           description:
-            "Bitterbot will re-test this skill on its own task suite before it goes live. It stays out of the agent's index until it passes, then serves as a canary.",
+            "Bitterbot will re-test this skill on its own task suite before it goes live. It stays out of the agent's index until it passes, then serves as a canary. " +
+            (changes?.length
+              ? "Declared access changes · " + changes.join(", ")
+              : changes
+                ? "No declared changes."
+                : "Permission comparison unavailable."),
           actionLabel: "Accept",
         }))
       )
         return;
       setBusy(name);
       try {
-        await request("skills.incoming.accept", { skillName: name });
+        await request("skills.incoming.accept", {
+          skillName: name,
+          ...(reviewedHash ? { expectedHash: reviewedHash } : {}),
+        });
       } catch (err) {
         toast.error("Accept failed", {
           description: describeError(err),
@@ -391,6 +402,23 @@ export function IncomingPanel({
             )}
             <div className="text-2xs text-muted-foreground space-y-0.5 font-mono">
               <div>{sourceLine(item)}</div>
+              <details className="[overflow-wrap:anywhere]">
+                <summary className="cursor-pointer">Review access and adoption</summary>
+                <p>
+                  Quarantined · Acceptance starts local validation. A successful candidate can enter
+                  a limited rollout.
+                </p>
+                <p>
+                  {item.changes
+                    ? "Compared with " +
+                      (item.comparison === "local" ? "same-name local declarations" : "defaults") +
+                      " · " +
+                      (item.changes.join(", ") || "No declared changes")
+                    : "Declaration comparison unavailable"}
+                </p>
+                <p>Defaults depend on trust policy. Check scoped access separately.</p>
+                {item.reviewedHash && <p>Proposed SKILL.md · {item.reviewedHash}</p>}
+              </details>
               <div>Added: {formatTimestamp(item.timestamp)}</div>
               {item.contentHash && (
                 <div title={item.contentHash}>Hash: {item.contentHash.slice(0, 16)}…</div>
@@ -411,7 +439,7 @@ export function IncomingPanel({
             )}
             <div className="flex flex-wrap gap-2 pt-1">
               <button
-                onClick={() => accept(item.name)}
+                onClick={() => accept(item)}
                 disabled={itemBusy}
                 className={cn(
                   "px-3 py-1.5 text-xs rounded-md border transition-colors",

@@ -82,6 +82,49 @@ async function setup(engine: RuntimeEngine, name: string, script: ScriptedModel)
 describe("review: a stopped run does not act", () => {
   // Verified during review: engine "pi" fails this the same way.
   for (const engine of ["bitterbot"] as const) {
+    it("keeps draft turns tool-free even when the model attempts to write", async () => {
+      const script = new ScriptedModel([
+        {
+          kind: "tools",
+          calls: [
+            { id: "proposed", name: "write", args: { path: "sentinel.txt", content: "modified" } },
+          ],
+        },
+        { kind: "text", text: "Draft in chat." },
+        { kind: "text", text: "Revised draft." },
+        { kind: "text", text: "Explanation." },
+      ]);
+      const { base, workspaceDir } = await setup(engine, "draft", script);
+      const sentinel = path.join(workspaceDir, "sentinel.txt");
+      await fs.writeFile(sentinel, "unchanged");
+      const files = await fs.readdir(workspaceDir);
+      try {
+        for (const [turn, prompt] of [
+          "Write a cleanup script",
+          "Revise the script",
+          "Explain the script",
+        ].entries()) {
+          await runEmbeddedPiAgent({
+            ...base,
+            prompt,
+            runId: "draft-" + turn,
+            draftOnly: true,
+            timeoutMs: 30000,
+            enqueue: immediateEnqueue,
+          });
+          expect(await fs.readFile(sentinel, "utf8")).toBe("unchanged");
+          expect(await fs.readdir(workspaceDir)).toEqual(files);
+        }
+        expect(script.calls.length).toBeGreaterThanOrEqual(3);
+        for (const call of script.calls) {
+          expect(call.tools).toEqual([]);
+          expect(call.systemPrompt).toContain("Draft only.");
+        }
+      } finally {
+        script.dispose();
+      }
+    }, 120000);
+
     it(`${engine}: a run whose abort signal is already aborted calls no model and runs no tool`, async () => {
       const script = new ScriptedModel([
         {

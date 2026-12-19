@@ -17,7 +17,7 @@ key fingerprint, expiry), then offers three paths:
   single-instance; `desktop/renderer/src/lib/deep-link.ts` routes it to the
   invite panel's verified prefill — never an auto-join). Works from the
   first desktop build that ships it; browser-only Control UI users use copy.
-- **Copy invite code** — paste into the app's People tab (the path that
+- **Copy invite code** — paste into the app's Circles view (the path that
   always works, app or browser).
 - **Get Bitterbot** — install.
 
@@ -26,7 +26,8 @@ The page **verifies the invite envelope's Ed25519 signature in-browser**
 inline port is cross-checked against the Node implementation by
 `src/circles/guest-page-verify.test.ts`). An invalid signature is a hard
 failure — no copy/deep-link actions render. Browsers without Ed25519
-WebCrypto get an honest "couldn't check in this browser" row instead. The
+WebCrypto display a verification warning and leave joining disabled.
+Expired links lose both actions, including while the page is open. The
 app is still the real trust gate: Bitterbot re-verifies before it dials
 anyone (`src/circles/invites.ts` `parseInviteCode`). The page is fully
 self-contained: no external requests, fonts, or analytics.

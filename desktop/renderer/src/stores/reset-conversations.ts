@@ -9,6 +9,7 @@ import { useModelsStore } from "./models-store";
 import { useOutbox } from "./outbox";
 import { useProjectsStore } from "./projects-store";
 import { useReviewStore } from "./review-store";
+import { useRunHistory } from "./run-history";
 import { useSessionRuns } from "./session-runs";
 import { useSessionsStore } from "./sessions-store";
 import { useWorkspaceStore } from "./workspace-store";
@@ -17,6 +18,7 @@ import { useWorkspaceStore } from "./workspace-store";
 export function watchConversationOwner() {
   return useGatewayStore.subscribe(({ client }, previous) => {
     if (!previous.client || previous.client === client) return;
+    useRunHistory.setState(useRunHistory.getInitialState());
     useSessionRuns.setState(useSessionRuns.getInitialState());
     useCronStore.setState(useCronStore.getInitialState());
     useWorkspaceStore.getState().reset();

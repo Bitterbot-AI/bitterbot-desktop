@@ -53,6 +53,23 @@ describe("accept/reject credit the peer (F6)", () => {
       .catch(() => {});
   });
 
+  it("keeps an edited candidate out of staging after an outdated human review", async () => {
+    await stageQuarantined(path.join(tmp, "skills-incoming"), ACCEPT_NAME, "PUBKEY_AAA");
+    const result = await acceptIncomingSkill({
+      skillName: ACCEPT_NAME,
+      config: cfg,
+      workspaceDir: tmp,
+      expectedHash: "stale",
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      action: "rejected",
+      reason: expect.stringContaining("changed"),
+    });
+    await expect(
+      fs.stat(path.join(tmp, "skills-incoming", ACCEPT_NAME, "SKILL.md")),
+    ).resolves.toBeTruthy();
+  });
   it("accept records a positive ingestion for the envelope author", async () => {
     await stageQuarantined(path.join(tmp, "skills-incoming"), ACCEPT_NAME, "PUBKEY_AAA");
     const recordIngestionResult = vi.fn();

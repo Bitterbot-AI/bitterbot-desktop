@@ -526,6 +526,36 @@ export function ComputeView() {
                         </p>
                       </>
                     )}
+                    <details className="text-sm rounded-lg border p-3 [overflow-wrap:anywhere]">
+                      <summary className="cursor-pointer">Where these inputs go</summary>
+                      <p>
+                        {mode === "paid"
+                          ? usdc
+                            ? "Escrow on Base Sepolia · " +
+                              (selectedOperator || "Choose an operator") +
+                              " · maximum " +
+                              costLimit +
+                              " test USDC. Confirm the quote separately."
+                            : "Eligible paid operator · limit " +
+                              (costLimit || "unset") +
+                              " non-redeemable credits."
+                          : (mode === "private" ? "Pool members · " : "Project operators · ") +
+                            (selectedScope || "Select a scope") +
+                            " · free job."}
+                      </p>
+                      <p>
+                        The coordinator and selected worker can read each input.{" "}
+                        {workload === "sha256"
+                          ? "The original lines leave this device for hashing."
+                          : "Embedding requests include the model identifier and digest."}{" "}
+                        No remote deletion time is verified.
+                      </p>
+                      <p>
+                        One CPU thread · {workload === "embeddings" ? "1,024 MiB" : "256 MiB"} ·{" "}
+                        {workload === "embeddings" && gpu ? "GPU required" : "No GPU requirement"}.
+                        Revoking peer access does not recall copies.
+                      </p>
+                    </details>
                     <label className="block text-sm">
                       Inputs · one per line
                       <textarea

@@ -26,11 +26,13 @@ export function EnableFlagButton({
     setBusy(true);
     setError(null);
     try {
-      const snap = (await request("config.get", {})) as { baseHash?: string };
-      await request("config.patch", {
+      const snap = (await request("config.get", {})) as { baseHash?: string; hash?: string };
+      const response = await request<{ ok?: boolean }>("config.patch", {
         raw: JSON.stringify(patch),
-        baseHash: snap.baseHash ?? "",
+        baseHash: snap.hash ?? snap.baseHash ?? "",
       });
+      if (response?.ok === false)
+        throw new Error("Change declined. Check settings before retrying.");
       onDone?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update config");

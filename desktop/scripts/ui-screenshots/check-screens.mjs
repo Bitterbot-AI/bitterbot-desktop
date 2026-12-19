@@ -144,7 +144,7 @@ async function exercise(page, root, label) {
     case "Circles": {
       const box = root.getByLabel("Message the circle", { exact: true });
       await box.fill("A draft for review");
-      for (const name of [/^members$/i, /^canvas$/i, /^chat$/i]) {
+      for (const name of [/^members$/i, /^work$/i, /^chat$/i]) {
         const tab = root.getByRole("button", { name });
         await tab.click();
         assert.equal(await tab.getAttribute("aria-pressed"), "true");

@@ -26,6 +26,8 @@ export type McpToolSummary = {
 export type McpServerStatus = {
   name: string;
   transport: McpServerSpec["transport"];
+  reviewId?: string;
+  target?: string;
   enabled: boolean;
   trustWrites: boolean;
   state: "connected" | "connecting" | "error" | "off" | "needs-sign-in";

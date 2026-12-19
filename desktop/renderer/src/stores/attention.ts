@@ -3,12 +3,25 @@ import { useCronStore, cronJobHealth, type CronJob } from "./cron-store";
 import { useGatewayStore } from "./gateway-store";
 import { useOutbox, type Attempt } from "./outbox";
 import { useReviewStore } from "./review-store";
-import { useSessionRuns } from "./session-runs";
+import { type Receipt, useRunHistory } from "./run-history";
+import { localKey, useSessionRuns } from "./session-runs";
 
 type Runs = ReturnType<typeof useSessionRuns.getState>["byChat"];
-export function attentionItems(attempts: Attempt[], runs: Runs, jobs: CronJob[]) {
-  const items: { id: string; label: string; session?: string; job?: CronJob; runId?: string }[] =
-    [];
+export function attentionItems(
+  attempts: Attempt[],
+  runs: Runs,
+  jobs: CronJob[],
+  receipts: Receipt[] = [],
+) {
+  const items: {
+    id: string;
+    label: string;
+    session?: string;
+    job?: CronJob;
+    runId?: string;
+    receipt?: Receipt;
+    ready?: boolean;
+  }[] = [];
   const seen = new Set<string>();
   for (const attempt of attempts) {
     if (attempt.status === "sending") continue;
@@ -26,7 +39,9 @@ export function attentionItems(attempts: Attempt[], runs: Runs, jobs: CronJob[])
   }
   for (const [session, run] of Object.entries(runs)) {
     if (seen.has(run.id) || run.status === "Working" || run.status === "Stopped") continue;
+    seen.add(run.id);
     items.push({
+      ready: run.status === "Finished",
       id: "run:" + run.id,
       session,
       runId: run.id,
@@ -43,7 +58,26 @@ export function attentionItems(attempts: Attempt[], runs: Runs, jobs: CronJob[])
     if (health.tone === "bad" || health.tone === "warn")
       items.push({ id: "job:" + job.id, job, label: health.text });
   }
-  return items;
+  for (const r of receipts) {
+    if (seen.has(r.runId) || r.seen || r.state === "started" || r.state === "stopped") continue;
+    seen.add(r.runId);
+    items.push({
+      id: "run:" + r.runId,
+      session: localKey(r.sessionKey),
+      runId: r.runId,
+      receipt: r,
+      ready: r.state === "reply",
+      label:
+        r.state === "reply"
+          ? r.mode === "standard"
+            ? "Reply ready"
+            : "Draft ready"
+          : r.state === "failed"
+            ? "Run failed"
+            : "Interrupted · check history",
+    });
+  }
+  return items.sort((a, b) => Number(!!a.ready) - Number(!!b.ready));
 }
 
 export function useAttention() {
@@ -51,7 +85,11 @@ export function useAttention() {
   const attempts = useOutbox((s) => s.attempts);
   const runs = useSessionRuns((s) => s.byChat);
   const jobs = useCronStore((s) => s.jobs);
-  const items = useMemo(() => attentionItems(attempts, runs, jobs), [attempts, runs, jobs]);
+  const receipts = useRunHistory((s) => s.runs);
+  const items = useMemo(
+    () => attentionItems(attempts, runs, jobs, receipts),
+    [attempts, runs, jobs, receipts],
+  );
   return { items, count: approvals + items.length };
 }
 

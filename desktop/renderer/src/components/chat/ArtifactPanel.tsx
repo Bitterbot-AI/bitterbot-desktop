@@ -1,8 +1,10 @@
 import { Code, Copy, Download, ExternalLink, X } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
-import { useArtifactStore } from "../../stores/artifact-store";
+import { artifactUrl as getUrl, readArtifact, useArtifactStore } from "../../stores/artifact-store";
+import { useChatStore } from "../../stores/chat-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { CompareText } from "../workspace/FileChanges";
 import { ArtifactRenderer } from "./ArtifactRenderer";
 
 interface ArtifactPanelProps {
@@ -17,7 +19,22 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
   const artifacts = useArtifactStore((s) => s.artifacts);
   const hello = useGatewayStore((s) => s.hello);
 
-  const artifact = activeArtifactId ? artifacts.get(activeArtifactId) : undefined;
+  const pinned = useArtifactStore((s) => s.pinned);
+  const latest = activeArtifactId ? artifacts.get(activeArtifactId) : undefined;
+  const artifact = pinned ?? latest;
+  const prior = useArtifactStore((s) =>
+    activeArtifactId ? s.previous?.get(activeArtifactId) : undefined,
+  );
+  const lastMessage = useChatStore((s) => s.messages.at(-1));
+  const unconfirmed =
+    artifact &&
+    lastMessage?.role === "assistant" &&
+    !lastMessage.toolCalls?.some((call) => {
+      if (call.isSuccess === false || !["create_artifact", "create-artifact"].includes(call.name))
+        return false;
+      const proof = readArtifact(call.result);
+      return proof?.id === artifact.id;
+    });
 
   // Derive canvas host URL from gateway connection
   const canvasBaseUrl = useMemo(() => {
@@ -50,9 +67,7 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
     return "http://127.0.0.1:19001";
   }, [hello?.ts]);
 
-  const artifactUrl = activeArtifactId
-    ? `${canvasBaseUrl}/__bitterbot__/canvas/artifacts/${encodeURIComponent(activeArtifactId)}.html`
-    : null;
+  const artifactUrl = artifact ? getUrl(canvasBaseUrl, artifact) : null;
 
   const handleCopyLink = useCallback(() => {
     if (artifactUrl) {
@@ -62,7 +77,7 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
 
   const handleOpenExternal = useCallback(() => {
     if (artifactUrl) {
-      window.open(artifactUrl, "_blank");
+      window.open(artifactUrl, "_blank", "noopener,noreferrer");
     }
   }, [artifactUrl]);
 
@@ -70,10 +85,10 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
     if (artifactUrl) {
       const a = document.createElement("a");
       a.href = artifactUrl;
-      a.download = `${activeArtifactId ?? "artifact"}.html`;
+      a.download = `${activeArtifactId ?? "artifact"}-v${artifact?.version}.html`;
       a.click();
     }
-  }, [artifactUrl, activeArtifactId]);
+  }, [artifactUrl, activeArtifactId, artifact?.version]);
 
   if (!activeArtifactId || !artifact) {
     return (
@@ -100,14 +115,42 @@ export function ArtifactPanel({ onClose }: ArtifactPanelProps) {
         <span className="text-badge text-muted-foreground/60 uppercase tracking-wider">
           {artifact.type}
         </span>
-        {artifact.version > 1 && (
-          <span className="text-badge text-muted-foreground/50">v{artifact.version}</span>
+        <span className="text-xs text-ink-secondary">
+          {artifact.revision ? `v${artifact.version} · Saved` : "Live preview · version unverified"}
+        </span>
+        {pinned && latest && latest.version > pinned.version && (
+          <button
+            className="text-xs"
+            onClick={() => useArtifactStore.getState().openArtifact(latest.id)}
+          >
+            Open latest v{latest.version}
+          </button>
         )}
       </div>
 
+      {unconfirmed && (
+        <p role="status" className="text-xs text-ink-secondary px-3 py-2">
+          No new save for this artifact was confirmed in the last reply.
+        </p>
+      )}
+      {prior?.revision && artifact.revision && prior.version < artifact.version && (
+        <CompareArtifact
+          key={artifactUrl}
+          from={getUrl(canvasBaseUrl, prior)}
+          to={artifactUrl!}
+          label={"Compare v" + prior.version + " and v" + artifact.version}
+        />
+      )}
       {/* Artifact iframe */}
       <div className="flex-1 overflow-hidden">
-        <ArtifactRenderer artifactId={activeArtifactId} canvasBaseUrl={canvasBaseUrl} />
+        {artifactUrl && (
+          <ArtifactRenderer
+            key={artifactUrl}
+            artifactId={activeArtifactId}
+            src={artifactUrl}
+            verified={!!artifact.revision}
+          />
+        )}
       </div>
 
       {/* Action bar */}
@@ -141,5 +184,50 @@ function ActionButton({
       <Icon className="w-3 h-3" />
       <span>{label}</span>
     </button>
+  );
+}
+
+function CompareArtifact({ from, to, label }: { from: string; to: string; label: string }) {
+  const [load, setLoad] = useState(false);
+  const [pair, setPair] = useState<string[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!load) return;
+    const controller = new AbortController();
+    void Promise.all(
+      [from, to].map(async (url) => {
+        const response = await fetch(url, { redirect: "error", signal: controller.signal });
+        if (!response.ok) throw Error("Preview unavailable");
+        return response.text();
+      }),
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setPair(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setFailed(true);
+          setLoad(false);
+        }
+      });
+    return () => controller.abort();
+  }, [from, to, load]);
+  return (
+    <div className="px-3 text-sm max-h-[45%] overflow-auto">
+      {pair ? (
+        <CompareText before={pair[0]} after={pair[1]} label="View saved HTML differences" />
+      ) : (
+        <button
+          className="underline py-2"
+          disabled={load}
+          onClick={() => {
+            setFailed(false);
+            setLoad(true);
+          }}
+        >
+          {load ? "Loading saved versions…" : failed ? "Couldn’t load both versions. Retry" : label}
+        </button>
+      )}
+    </div>
   );
 }

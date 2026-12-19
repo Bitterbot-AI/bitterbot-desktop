@@ -41,6 +41,7 @@ import {
   validateAgentsUpdateParams,
 } from "../protocol/index.js";
 import { listAgentsForGateway } from "../session-utils.js";
+import { revisionOf, saveLocalFile } from "./file-revisions.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 // Biological identity model: GENOME.md (immutable core) + MEMORY.md (emergent identity via dream engine).
@@ -430,7 +431,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
         {
           agentId,
           workspace: workspaceDir,
-          file: { name, path: filePath, missing: true },
+          file: { name, path: filePath, missing: true, revision: "missing" },
         },
         undefined,
       );
@@ -449,6 +450,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
           size: meta.size,
           updatedAtMs: meta.updatedAtMs,
           content,
+          revision: revisionOf(content),
         },
       },
       undefined,
@@ -476,17 +478,28 @@ export const agentsHandlers: GatewayRequestHandlers = {
     await fs.mkdir(workspaceDir, { recursive: true });
     const filePath = path.join(workspaceDir, name);
     const content = String(params.content ?? "");
-    if (name === DEFAULT_GENOME_FILENAME) {
-      // Told to the Genome guard BEFORE the write: a tool call in flight
-      // right now must find content the user saved, not undo it.
-      noteGenomeWrittenByUser(filePath, content);
+    try {
+      await saveLocalFile({
+        root: workspaceDir,
+        target: filePath,
+        content,
+        expected: params.expectedRevision,
+        beforeWrite: () => {
+          if (name === DEFAULT_GENOME_FILENAME) noteGenomeWrittenByUser(filePath, content);
+          if (name === DEFAULT_MEMORY_FILENAME) noteMemoryWrittenByUser(filePath, content);
+        },
+      });
+    } catch (err) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          err instanceof Error && !("code" in err) ? err.message : "Cannot save this file.",
+        ),
+      );
+      return;
     }
-    if (name === DEFAULT_MEMORY_FILENAME) {
-      // PLAN-55: the owner editing MEMORY.md (owner blocks included) is kept
-      // by the memory owner guard, even with a tool call in flight.
-      noteMemoryWrittenByUser(filePath, content);
-    }
-    await fs.writeFile(filePath, content, "utf-8");
     const meta = await statFile(filePath);
     respond(
       true,
@@ -501,6 +514,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
           size: meta?.size,
           updatedAtMs: meta?.updatedAtMs,
           content,
+          revision: revisionOf(content),
         },
       },
       undefined,

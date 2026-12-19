@@ -217,7 +217,7 @@ export class SpendGrantStore {
   }
 
   /** Spend recorded against a grant in the period containing `now` (unix ms). */
-  private consumedInPeriodUsd(grant: SpendGrant, nowMs: number): number {
+  consumedInPeriodUsd(grant: SpendGrant, nowMs: number): number {
     const usage = this.db
       .prepare(`SELECT amount_usd, at_ms FROM spend_grant_usage WHERE grant_id = ?`)
       .all(grant.claims.grant_id) as unknown as Array<{ amount_usd: number; at_ms: number }>;

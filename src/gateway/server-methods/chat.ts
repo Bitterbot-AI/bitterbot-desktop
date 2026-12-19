@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { scriptDraftRequested } from "../../agents/draft-policy.js";
 import { GENERATED_NOTE_FIELD } from "../../agents/generated-note.js";
 import { resolveThinkingDefault } from "../../agents/model-selection.js";
 import { getProject } from "../../agents/projects.js";
@@ -37,6 +38,7 @@ import {
   validateChatInjectParams,
   validateChatSendParams,
 } from "../protocol/index.js";
+import { beginEvidence, finishEvidence, listEvidence, markEvidence } from "../run-evidence.js";
 import { getMaxChatHistoryMessagesBytes } from "../server-constants.js";
 import {
   capArrayByJsonBytes,
@@ -424,6 +426,21 @@ function deliveryStatus(context: GatewayRequestContext, sessionKey: string, runI
 }
 
 export const chatHandlers: GatewayRequestHandlers = {
+  "chat.receipts": ({ respond }) =>
+    respond(true, { runs: listEvidence((key) => loadSessionEntry(key).entry) }),
+  "chat.receipt.mark": ({ respond, params }) => {
+    const { sessionKey, runId, mark } = params;
+    if (
+      typeof sessionKey !== "string" ||
+      typeof runId !== "string" ||
+      (mark !== "yes" && mark !== "no" && mark !== "seen" && mark !== "delete") ||
+      !markEvidence((key) => loadSessionEntry(key).entry, sessionKey, runId, mark)
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Receipt unavailable."));
+      return;
+    }
+    respond(true, { ok: true });
+  },
   "chat.delivery": ({ params, context, respond, client }) => {
     // Same session + run identifier shape as abort, with a required run ID.
     if (!validateChatAbortParams(params) || !params.runId) {
@@ -578,6 +595,55 @@ export const chatHandlers: GatewayRequestHandlers = {
       runIds: res.aborted ? [runId] : [],
     });
   },
+  // Explicit conversation-wide stop. A single-run abort must never take
+  // unrelated children of the same requester down with it. Admin only.
+  "chat.stopTree": async ({ params, client, context, respond }) => {
+    if (!validateChatAbortParams(params) || params.runId) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Choose one conversation."));
+      return;
+    }
+    const { cfg, entry, canonicalKey } = loadSessionEntry(params.sessionKey);
+    if (entry?.projectId && !canOpenProjectSessions(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Session unavailable"));
+      return;
+    }
+    const { stopSubagentsForRequester } = await import("../../auto-reply/reply/abort.js");
+    const { clearSessionQueues } = await import("../../auto-reply/reply/queue.js");
+    const keys = new Set([params.sessionKey, canonicalKey].filter(Boolean));
+    const runIds: string[] = [];
+    for (const sessionKey of keys) {
+      const result = abortChatRunsForSessionKeyWithPartials({
+        context,
+        ops: createChatAbortOps(context),
+        sessionKey,
+        abortOrigin: "rpc",
+        stopReason: "rpc",
+      });
+      runIds.push(...result.runIds);
+    }
+    const queues = clearSessionQueues([...keys, ...(entry?.sessionId ? [entry.sessionId] : [])]);
+    const children = stopSubagentsForRequester({
+      cfg,
+      requesterSessionKey: canonicalKey || params.sessionKey,
+    });
+    respond(true, {
+      runIds,
+      children: children.stopped,
+      queued: queues.followupCleared + queues.laneCleared,
+    });
+  },
+  // A proposal has no write authority. Applying it is a separately
+  // authorized, version-checked user action in the file editor.
+  "chat.review": (args) =>
+    chatHandlers["chat.send"]!({
+      ...args,
+      params: { ...args.params, proposalOnly: true, draftOnly: true },
+    }),
+  "chat.draft": (args) =>
+    chatHandlers["chat.send"]!({
+      ...args,
+      params: { ...args.params, draftOnly: true },
+    }),
   "chat.send": async ({ params, respond, context, client }) => {
     if (!validateChatSendParams(params)) {
       respond(
@@ -604,6 +670,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       timeoutMs?: number;
       idempotencyKey: string;
       resumeOnly?: boolean;
+      draftOnly?: true;
+      proposalOnly?: true;
       projectId?: string;
     };
     // A status probe must never record another user turn or dispatch work.
@@ -628,7 +696,20 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const inboundMessage = sanitizedMessageResult.message;
 
-    const stopCommand = isChatStopCommandText(inboundMessage);
+    const draftOnly =
+      p.proposalOnly === true || p.draftOnly === true || scriptDraftRequested(inboundMessage);
+    if (draftOnly && (p.deliver || /^\s*[!/]/.test(inboundMessage))) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Draft only accepts conversation text. Commands and external delivery are disabled.",
+        ),
+      );
+      return;
+    }
+    const stopCommand = !draftOnly && isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
     if (p.attachments && p.attachments.length !== normalizedAttachments.length) {
       respond(
@@ -760,7 +841,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // client sending "main" wrote turns under "main" while records landed
     // under "agent:main:main", so no record was ever matched and outcome_tag
     // stayed NULL for every intervention.
-    if (!projectId) {
+    if (!projectId && !draftOnly) {
       const interceptorSessionKey = sessionKey.toLowerCase();
       void import("../../agents/skills/session-context-tracker.js")
         .then((m) => m.recordTurn(interceptorSessionKey, "user", inboundMessage))
@@ -787,16 +868,48 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
       const ackPayload = {
         canonicalKey: sessionKey,
+        policy: {
+          mode: p.proposalOnly ? "review" : draftOnly ? "draft" : "standard",
+          projectOnly: !!projectId,
+          tools: draftOnly ? "none" : "configured",
+          ...(draftOnly
+            ? {}
+            : {
+                configuredExec: {
+                  host: cfg.tools?.exec?.host,
+                  ask: cfg.tools?.exec?.ask,
+                  security: cfg.tools?.exec?.security,
+                },
+              }),
+        },
         runId: clientRunId,
         status: "started" as const,
       };
-      respond(true, ackPayload, undefined, { runId: clientRunId });
+      const recorded =
+        client?.connect?.scopes?.includes("operator.admin") && entry?.sessionId
+          ? beginEvidence({
+              runId: clientRunId,
+              sessionKey,
+              sessionId: entry.sessionId,
+              projectId,
+              started: now,
+              state: "started",
+              mode: p.proposalOnly ? "review" : draftOnly ? "draft" : "standard",
+              images: parsedImages.length,
+              tools: 0,
+              errors: 0,
+            })
+          : false;
+      respond(true, recorded ? { ...ackPayload, receiptKey: sessionKey } : ackPayload, undefined, {
+        runId: clientRunId,
+      });
 
       const trimmedMessage = parsedMessage.trim();
       const injectThinking = Boolean(
         p.thinking && trimmedMessage && !trimmedMessage.startsWith("/"),
       );
-      const commandBody = injectThinking ? `/think ${p.thinking} ${parsedMessage}` : parsedMessage;
+      const commandBody =
+        !draftOnly && injectThinking ? `/think ${p.thinking} ${parsedMessage}` : parsedMessage;
       const clientInfo = client?.connect?.client;
       // Inject timestamp so agents know the current date/time.
       // Only BodyForAgent gets the timestamp — Body stays raw for UI display.
@@ -805,7 +918,10 @@ export const chatHandlers: GatewayRequestHandlers = {
 
       const ctx: MsgContext = {
         Body: parsedMessage,
-        BodyForAgent: stampedMessage,
+        BodyForAgent: p.proposalOnly
+          ? "Propose a complete replacement in a single fenced code block for review. Explain the impact separately. Wait for the user to apply changes in the editor. Do not perform any actions.\n\n" +
+            stampedMessage
+          : stampedMessage,
         BodyForCommands: commandBody,
         RawBody: parsedMessage,
         CommandBody: commandBody,
@@ -814,7 +930,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         Surface: INTERNAL_MESSAGE_CHANNEL,
         OriginatingChannel: INTERNAL_MESSAGE_CHANNEL,
         ChatType: "direct",
-        CommandAuthorized: !projectId,
+        CommandAuthorized: !projectId && !draftOnly,
         MessageSid: clientRunId,
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,
@@ -860,6 +976,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           images: parsedImages.length > 0 ? parsedImages : undefined,
           disableBlockStreaming: true,
           projectId,
+          ...(draftOnly ? { draftOnly: true } : {}),
           // The reply of an agent run reaches this surface through the agent
           // event stream, and the final payload text is discarded below. The
           // turn's generated one-line note ("Memory updated", a practice
@@ -961,6 +1078,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 };
               }
             }
+            if (recorded) finishEvidence(clientRunId, message ? "reply" : "check");
             broadcastChatFinal({
               context,
               runId: clientRunId,
@@ -996,6 +1114,15 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
         })
         .finally(() => {
+          if (recorded)
+            finishEvidence(
+              clientRunId,
+              abortController.signal.aborted
+                ? "stopped"
+                : context.dedupe.get("chat:" + clientRunId)?.ok === false
+                  ? "failed"
+                  : "check",
+            );
           context.chatAbortControllers.delete(clientRunId);
         });
     } catch (err) {

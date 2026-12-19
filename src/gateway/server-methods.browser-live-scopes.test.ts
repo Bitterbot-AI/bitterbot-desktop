@@ -135,6 +135,7 @@ describe("memory control scopes (PLAN-53 G1)", () => {
       "memory.audit",
       // PLAN-64 Phase 1.
       "memory.practices",
+      "memory.quietResult",
     ]) {
       expect(coreGatewayHandlers[method], `${method} has a handler`).toBeTypeOf("function");
       expect(authorizeGatewayMethod(method, operatorWith(["operator.read"]))).not.toBeNull();

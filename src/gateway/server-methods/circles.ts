@@ -115,6 +115,21 @@ async function getCirclesDb(): Promise<DatabaseSync | null> {
 
 const banHooked = new WeakSet<object>();
 
+function publication(params: Record<string, unknown>) {
+  const { circleId, draftId, text, destination } = params;
+  if (
+    typeof circleId !== "string" ||
+    typeof draftId !== "string" ||
+    typeof text !== "string" ||
+    (destination !== undefined &&
+      destination !== "review" &&
+      destination !== "canvas" &&
+      destination !== "procedure")
+  )
+    throw new Error("Invalid draft destination");
+  return { circleId, draftId, text, destination } as const;
+}
+
 async function getService(): Promise<
   { ok: true; service: CirclesService } | { ok: false; error: string }
 > {
@@ -1241,6 +1256,31 @@ export const circlesHandlers: GatewayRequestHandlers = {
     respond(true, { sections: svc.service.studyState(circleId, cardId) }, undefined);
   },
 
+  "circles.drafts.review": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      respond(true, svc.service.reviewAgentDraft(publication(params)), undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
+  "circles.drafts.publishReviewed": async ({ params, respond }) => {
+    const svc = await getService();
+    if (!svc.ok) return respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
+    try {
+      respond(
+        true,
+        await svc.service.publishReviewed(
+          publication(params),
+          typeof params.token === "string" ? params.token : "",
+        ),
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    }
+  },
   "circles.drafts.publish": async ({ params, respond }) => {
     const svc = await getService();
     if (!svc.ok) {
