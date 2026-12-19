@@ -35,9 +35,11 @@ const estimateTokens = (text: string): number => Math.round(text.length / 2.7);
 /**
  * 9,000 until the base personality: the GENOME.md Temperament section (owner-
  * approved text, ~330 tokens) and the level's Voice block with its example
- * lines sit in the cached half, so the budget moved by 150.
+ * lines sit in the cached half, so the budget moved by 150. It moved by another
+ * 150 for the two Tool Call Style rules on reporting actions honestly and not
+ * running a freshly written script unasked (issues #442 and #458).
  */
-export const STABLE_HALF_TOKEN_BUDGET = 9_150;
+export const STABLE_HALF_TOKEN_BUDGET = 9_300;
 
 /**
  * Production-shaped fixture: a stock install's GENOME/PROTOCOLS/TOOLS/MEMORY
