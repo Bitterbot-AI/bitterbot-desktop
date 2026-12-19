@@ -2,6 +2,7 @@ import { Code, ExternalLink } from "lucide-react";
 import { useCallback } from "react";
 import { readArtifact, useArtifactStore } from "../../../stores/artifact-store";
 import { useUIStore } from "../../../stores/ui-store";
+import { artifactIdFor } from "../ArtifactChip";
 import type { ToolViewProps } from "./ToolViewRegistry";
 
 /**
@@ -15,7 +16,7 @@ export function ArtifactToolView({ toolCall }: ToolViewProps) {
   const args = toolCall.args as Record<string, unknown> | undefined;
   const title = typeof args?.title === "string" ? args.title : "Artifact";
   const type = typeof args?.type === "string" ? args.type : "html";
-  const identifier = typeof args?.identifier === "string" ? args.identifier : "";
+  const identifier = artifactIdFor(typeof args?.identifier === "string" ? args.identifier : "");
 
   const saved = toolCall.status === "completed" && readArtifact(toolCall.result);
   const isRunning = toolCall.status === "running";

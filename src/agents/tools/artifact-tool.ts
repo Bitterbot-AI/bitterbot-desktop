@@ -213,8 +213,13 @@ export async function saveArtifact(dir: string, id: string, source: string) {
   const root = path.join(dir, "revisions", id);
   const previous = publishing.get(root);
   let version = 0;
+  let updated = false;
   const pending = (async () => {
     await previous?.catch(() => {});
+    updated = await fs.access(path.join(dir, id + ".html")).then(
+      () => true,
+      () => false,
+    );
     await fs.mkdir(root, { recursive: true });
     for (const entry of await fs.readdir(root)) {
       if (/^\d{1,10}$/.test(entry)) version = Math.max(version, Number(entry));
@@ -241,7 +246,7 @@ export async function saveArtifact(dir: string, id: string, source: string) {
   publishing.set(root, pending);
   try {
     await pending;
-    return { version, revision };
+    return { version, revision, updated };
   } finally {
     if (publishing.get(root) === pending) publishing.delete(root);
   }
@@ -252,7 +257,7 @@ export function createArtifactTool(): AnyAgentTool {
     label: "Artifact",
     name: "create_artifact",
     description:
-      "Create an interactive artifact (React component, HTML page, SVG graphic, Mermaid diagram, or JavaScript app) that will be rendered in a sandboxed preview panel. Use this when the user asks for interactive demos, visualizations, charts, games, calculators, or any visual/interactive content.",
+      "Create or update an interactive artifact (React, HTML, SVG, Mermaid or JavaScript) rendered in a sandboxed preview panel. Use for demos, visualizations, charts, games, calculators or any visual/interactive content. Reusing an identifier replaces that preview; the preview changes only when this tool is called.",
     parameters: ArtifactToolSchema,
     execute: async (toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -275,7 +280,7 @@ export function createArtifactTool(): AnyAgentTool {
         ...saved,
         type,
         title,
-        message: `Artifact "${title}" saved as version ${saved.version}.`,
+        message: `Artifact "${title}" ${saved.updated ? "updated" : "created successfully"} and saved as version ${saved.version}.`,
       });
     },
   };

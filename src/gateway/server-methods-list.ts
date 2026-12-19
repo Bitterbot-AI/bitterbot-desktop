@@ -293,6 +293,7 @@ const BASE_METHODS = [
   "circles.status",
   "circles.list",
   "circles.create",
+  "circles.guests",
   "circles.invite",
   "circles.join",
   "circles.send",

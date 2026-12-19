@@ -825,6 +825,22 @@ export async function startGatewayServer(
         });
       })();
 
+  let guestServer: { close: () => void } | undefined;
+  const guestPort = Number(process.env.BITTERBOT_CIRCLES_GUEST_PORT);
+  if (!minimalTestGateway && guestPort > 0 && guestPort !== port) {
+    try {
+      const { startGuestServer } = await import("./circles-guest-server.js");
+      const { guestHost } = await import("./server-methods/circles.js");
+      guestServer = await startGuestServer(
+        guestPort,
+        guestHost,
+        process.env.BITTERBOT_CIRCLES_GUEST_ORIGIN,
+      );
+      log.info("Circles guest listener ready on loopback port " + guestPort);
+    } catch {
+      log.warn("Circles guest listener unavailable. Check the guest port and origin.");
+    }
+  }
   const close = createGatewayCloseHandler({
     tailscaleCleanup,
     canvasHost,
@@ -875,6 +891,7 @@ export async function startGatewayServer(
       }
       skillsChangeUnsub();
       authRateLimiter?.dispose();
+      guestServer?.close();
       await close(opts);
     },
   };

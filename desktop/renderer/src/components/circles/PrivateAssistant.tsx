@@ -1,7 +1,8 @@
-import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { LockKeyhole, X } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
 import { unwrapForDisplay } from "../../lib/external-content-display";
 import {
+  memberName,
   useCirclesStore,
   type AssistantScope,
   type Circle,
@@ -75,7 +76,24 @@ export function PrivateAssistant({
   const store = useCirclesStore.getState();
   const [action, setAction] = useState<AssistantScope["action"]>("reply");
   const [source, setSource] = useState<"recent" | "unread" | "selected" | "none">("recent");
-  const [instructions, setInstructions] = useState("");
+  const instructions = useCirclesStore((s) => s.privateNotes?.[id] ?? "");
+  const setInstructions = (value: string) =>
+    useCirclesStore.setState((s) => ({ privateNotes: { ...s.privateNotes, [id]: value } }));
+  const input = useRef<HTMLTextAreaElement>(null);
+  const exhausted = useCirclesStore((s) => s.historyExhaustedByCircle[id]);
+  const [settings, setSettings] = useState(false);
+  const [showContext, setShowContext] = useState(false);
+  useEffect(() => {
+    if (open) {
+      if (thread && !selected) setSource("selected");
+      input.current?.focus({ preventScroll: true });
+    } else {
+      setUseComposer(false);
+      setSettings(false);
+      setShowContext(false);
+      setSave(false);
+    }
+  }, [open]);
   const [preferences, setPreferences] = useState("");
   const guidance = action === "match" ? preferences : instructions;
   const setGuidance = action === "match" ? setPreferences : setInstructions;
@@ -95,7 +113,6 @@ export function PrivateAssistant({
     setSource("none");
     setCardIds([target.cardId]);
     setAction(target.action);
-    setInstructions("");
     setPreferences("");
     setSave(false);
     setUseComposer(false);
@@ -135,6 +152,14 @@ export function PrivateAssistant({
       const accepted = await store.requestChatDraft(id, {
         action,
         cardIds: chosen,
+        ...(config?.scopedReview
+          ? {
+              model: config.model,
+              revisions: chosen.map(
+                (key) => cards.find((c) => c.cardId === key)?.contextRevision ?? "",
+              ),
+            }
+          : {}),
         ...(research && sources.length ? { sourceIds: sources.map((s) => s.sourceId) } : {}),
         messageIds: context.map((m) => m.envelopeId!),
         guidance: [guidance, useComposer ? composer : ""].filter(Boolean).join("\n"),
@@ -143,6 +168,8 @@ export function PrivateAssistant({
         setSources([]);
         setUseComposer(false);
         if (action === "match") setPreferences("");
+        else if (useCirclesStore.getState().privateNotes?.[id] === instructions)
+          setInstructions("");
       }
       if (accepted && save && action !== "match") {
         const updated = { action, instructions: guidance, next: Date.now() + 7 * 86400000 };
@@ -161,199 +188,370 @@ export function PrivateAssistant({
     <aside
       hidden={!open}
       aria-label="Private assistant"
-      className="border-y bg-muted/30 overflow-y-auto max-h-[55%] p-3 space-y-3 text-sm"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+          e.stopPropagation();
+          close();
+        }
+      }}
+      className={
+        open ? "absolute inset-0 z-20 flex min-h-0 flex-col bg-background text-sm" : "hidden"
+      }
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 bg-circle-agent-soft/50 px-3 border-b min-h-12">
+        <LockKeyhole className="size-4 text-circle-agent" />
         <strong>Private assistant</strong>
-        <span className="text-xs text-muted-foreground">Only you can see drafts</span>
+        <button
+          className="underline text-xs py-2"
+          aria-expanded={settings}
+          onClick={() => setSettings(!settings)}
+        >
+          Settings
+        </button>
         <button type="button" className="ml-auto p-1" onClick={close} aria-label="Close assistant">
           <X className="w-4 h-4" />
         </button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label>
-          In this circle{" "}
-          <select
-            className="rounded border p-1 bg-background"
-            disabled={!config?.enabled}
-            value={config?.mode ?? "request"}
-            onChange={(e) =>
-              void store.setAssistantMode(id, e.target.value as "off" | "request" | "proactive")
-            }
-          >
-            <option value="off">Off</option>
-            <option value="request">On request</option>
-            <option value="proactive">Proactive</option>
-          </select>
-        </label>
-        {config && (
-          <button
-            className="ml-auto underline"
-            onClick={() => void store.setAgentDrafts(!config.enabled)}
-          >
-            {config.enabled ? "Disable for all circles" : "Enable for all circles"}
-          </button>
-        )}
-      </div>
-      {enabled && circle.status === "active" && (
-        <>
-          <p className="text-xs text-muted-foreground">
-            Selected sources and instructions go to {config.model}, which may run remotely. Sharing
-            requires a separate review.
-          </p>
-          {config.mode === "proactive" && (
-            <p className="text-xs">
-              Private proposals run only for negotiations when you also enable canvas participation.
-            </p>
-          )}
-          <div className="flex gap-2 flex-wrap">
-            <select
-              aria-label="Assistant action"
-              value={action}
-              onChange={(e) => {
-                const a = e.target.value as AssistantScope["action"];
-                setAction(a);
-                setSources([]);
-                if (a === "catchup") setSource("unread");
-                if (a === "match" || action === "match") {
-                  setUseComposer(false);
-                  setSave(false);
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 [overflow-wrap:anywhere]">
+        <p className="text-xs text-muted-foreground">Only you can see drafts · {circle.name}</p>
+        {(settings || !enabled) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label>
+              In this circle{" "}
+              <select
+                className="rounded border p-1 bg-background"
+                disabled={!config?.enabled}
+                value={config?.mode ?? "request"}
+                onChange={(e) =>
+                  void store.setAssistantMode(id, e.target.value as "off" | "request" | "proactive")
                 }
-              }}
-              className="rounded border bg-background p-1.5"
-            >
-              {Object.entries(actions)
-                .slice(0, advanced ? 8 : 4)
-                .map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-            </select>
-            <select
-              aria-label="Conversation scope"
-              value={source}
-              onChange={(e) => setSource(e.target.value as typeof source)}
-              className="rounded border bg-background p-1.5"
-            >
-              <option value="recent">Last 10 messages</option>
-              <option value="unread">Since last visit</option>
-              {(selected || thread) && (
-                <option value="selected">{selected ? "Selected message" : "Open thread"}</option>
-              )}
-              <option value="none">No chat</option>
-            </select>
-            <button
-              className="underline text-xs"
-              onClick={() => {
-                setAdvanced(!advanced);
-                if (advanced) {
-                  setSources([]);
-                  setAction("reply");
-                }
-              }}
-            >
-              {advanced ? "Fewer actions" : "More actions"}
-            </button>
+              >
+                <option value="off">Off</option>
+                <option value="request">On request</option>
+                <option value="proactive">Proactive</option>
+              </select>
+            </label>
+            {config && (
+              <button
+                className="ml-auto underline"
+                onClick={() => void store.setAgentDrafts(!config.enabled)}
+              >
+                {config.enabled ? "Disable for all circles" : "Enable for all circles"}
+              </button>
+            )}
           </div>
-          <details className="text-xs">
-            <summary className="cursor-pointer">
-              {context.length} messages · {chosen.length} cards · Review sources
-            </summary>
-            {context.length < available.length && (
-              <p>
-                Using the latest {context.length} of {available.length} loaded messages.
+        )}
+        {enabled && circle.status === "active" && (
+          <>
+            <p className="text-xs text-muted-foreground">
+              Selected sources and instructions go to {config.model}, which may run remotely.
+              Sharing requires a separate review.
+            </p>
+            {!config.scopedReview && (
+              <p className="text-xs text-muted-foreground">
+                This gateway cannot verify source changes before sharing. Update it for automatic
+                checks.
               </p>
             )}
-            {context.map((m, i) => (
-              <p className="truncate" key={m.messageId}>
-                [M{i + 1}] {unwrapForDisplay(m.content).text}
+            {config.mode === "proactive" && (
+              <p className="text-xs">
+                Private proposals run only for negotiations when you also enable canvas
+                participation.
               </p>
-            ))}
-            {open &&
-              cards.map((c) => (
-                <label key={c.cardId} className="flex gap-2 p-1">
-                  <input
-                    type="checkbox"
-                    checked={chosen.includes(c.cardId)}
-                    disabled={chosen.length >= 6 && !chosen.includes(c.cardId)}
-                    onChange={(e) =>
-                      setCardIds(
-                        e.target.checked
-                          ? [...chosen, c.cardId]
-                          : chosen.filter((k) => k !== c.cardId),
-                      )
-                    }
-                  />
-                  {chosen.includes(c.cardId) ? "[C" + (chosen.indexOf(c.cardId) + 1) + "] " : ""}
-                  {c.title}
-                </label>
-              ))}
-          </details>
-          {composer && (
-            <label className="block text-xs">
-              <input
-                type="checkbox"
-                checked={useComposer}
-                onChange={(e) => setUseComposer(e.target.checked)}
-              />{" "}
-              Include my unsent message
-            </label>
-          )}
-          <textarea
-            className="w-full bg-background rounded border p-2"
-            aria-label="Private instructions"
-            placeholder={
-              action === "match"
-                ? "Describe your preferences privately…"
-                : "Ask a question or give instructions…"
-            }
-            value={guidance}
-            maxLength={2000}
-            onChange={(e) => setGuidance(e.target.value)}
-          />
-          {action === "match" && (
-            <p className="text-xs">For your eyes only. Preference matches cannot be published.</p>
-          )}
-          {research && (
-            <PublicEvidence key={action} sources={sources} onChange={setSources} circleId={id} />
-          )}
-          {(advanced || config.routine) && <WeeklyRoutine circleId={id} routine={config.routine} />}
-          {advanced && action !== "match" && (
-            <label className="block text-xs">
-              <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />{" "}
-              Save this prompt for manual reuse on this device. Replaces the previous saved prompt.
-            </label>
-          )}
-          {recipe && (
-            <div className="text-xs flex gap-3 flex-wrap">
-              <button
-                className="underline"
-                onClick={() => {
+            )}
+            <div className="flex gap-2 flex-wrap">
+              <select
+                aria-label="Assistant action"
+                value={action}
+                onChange={(e) => {
+                  const a = e.target.value as AssistantScope["action"];
+                  setAction(a);
                   setSources([]);
-                  setAction(recipe.action);
-                  setInstructions(recipe.instructions);
-                  setAdvanced(true);
-                  setSave(true);
-                  setUseComposer(false);
+                  if (a === "catchup") setSource("unread");
+                  if (a === "match" || action === "match") {
+                    setUseComposer(false);
+                    setSave(false);
+                  }
                 }}
+                className="rounded border bg-background p-1.5"
               >
-                Reuse {actions[recipe.action]} {Date.now() >= recipe.next ? "· due this week" : ""}
-              </button>
+                {Object.entries(actions)
+                  .slice(0, advanced ? 8 : 4)
+                  .map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+              </select>
+              <select
+                aria-label="Conversation scope"
+                value={source}
+                onChange={(e) => setSource(e.target.value as typeof source)}
+                className="rounded border bg-background p-1.5"
+              >
+                <option value="recent">Last 10 messages</option>
+                <option value="unread">Since last visit</option>
+                {(selected || thread) && (
+                  <option value="selected">{selected ? "Selected message" : "Open thread"}</option>
+                )}
+                <option value="none">No chat</option>
+              </select>
               <button
+                className="underline text-xs"
                 onClick={() => {
-                  localStorage.removeItem(recipeKey);
-                  setRecipe(null);
-                  setSave(false);
+                  setAdvanced(!advanced);
+                  if (advanced) {
+                    setSources([]);
+                    setAction("reply");
+                  }
                 }}
               >
-                Forget prompt
+                {advanced ? "Fewer actions" : "More actions"}
               </button>
             </div>
-          )}
+            {source === "unread" && !exhausted && (
+              <p className="text-xs text-muted-foreground">
+                Only loaded messages are included. Earlier history may be missing.{" "}
+                <button className="underline" onClick={() => void store.loadOlderMessages(id)}>
+                  Load earlier messages
+                </button>
+              </p>
+            )}
+            {available.length > context.length && (
+              <p className="text-xs">
+                Latest {context.length} of {available.length} loaded messages
+              </p>
+            )}
+            <details
+              className="text-xs"
+              open={showContext}
+              onToggle={(e) => setShowContext(e.currentTarget.open)}
+            >
+              <summary className="cursor-pointer">
+                {context.length} messages · {chosen.length} cards · Review sources
+              </summary>
+              {context.map((m, i) => (
+                <p className="whitespace-pre-wrap py-1.5 border-b" key={m.messageId}>
+                  <b>
+                    [M{i + 1}]{" "}
+                    {m.direction === "out"
+                      ? "You"
+                      : memberName(
+                          circle.members.find((x) => x.memberPubkey === m.authorPubkey) ?? {
+                            displayName: "Member",
+                          },
+                        )}
+                    {m.agentAuthored ? " · agent" : ""}
+                  </b>{" "}
+                  · {new Date(m.createdAt).toLocaleString()}
+                  <br />
+                  {unwrapForDisplay(m.content.slice(0, 1600)).text}
+                  {m.content.length > 1600 ? "… (shortened)" : ""}
+                  {m.replyTo &&
+                    !context.some((parent) => parent.envelopeId === m.replyTo) &&
+                    " · Parent outside selection"}
+                </p>
+              ))}
+              {open &&
+                cards.map((c) => (
+                  <label key={c.cardId} className="flex gap-2 p-1">
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(c.cardId)}
+                      disabled={chosen.length >= 6 && !chosen.includes(c.cardId)}
+                      onChange={(e) =>
+                        setCardIds(
+                          e.target.checked
+                            ? [...chosen, c.cardId]
+                            : chosen.filter((k) => k !== c.cardId),
+                        )
+                      }
+                    />
+                    {chosen.includes(c.cardId) ? "[C" + (chosen.indexOf(c.cardId) + 1) + "] " : ""}
+                    <span>
+                      {c.title}
+                      {chosen.includes(c.cardId) && (
+                        <span className="block whitespace-pre-wrap text-muted-foreground">
+                          {c.text}
+                          {c.task && (
+                            <span className="block">
+                              Task ·{" "}
+                              {c.response?.status ??
+                                (c.task.offer
+                                  ? "Awaiting acceptance"
+                                  : c.task.done
+                                    ? "Done"
+                                    : "Open")}{" "}
+                              · {c.task.due || "No date"}
+                            </span>
+                          )}
+                          {action !== "research" &&
+                            c.slices
+                              .filter((s) => s.slot !== "task-response")
+                              .slice(0, 15)
+                              .map((s) => (
+                                <span className="block" key={s.authorPubkey + s.slot}>
+                                  {s.value.slice(0, 1400)}
+                                  {s.value.length > 1400 ? "…" : ""}
+                                </span>
+                              ))}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+            </details>
+            {composer && (
+              <label className="block text-xs">
+                <input
+                  type="checkbox"
+                  checked={useComposer}
+                  onChange={(e) => setUseComposer(e.target.checked)}
+                />{" "}
+                Include my unsent message
+              </label>
+            )}
+            <textarea
+              className="w-full bg-background rounded border p-2"
+              ref={input}
+              aria-label="Private instructions"
+              placeholder={
+                action === "match"
+                  ? "Describe your preferences privately…"
+                  : "Ask a question or give instructions…"
+              }
+              value={guidance}
+              maxLength={2000}
+              onChange={(e) => setGuidance(e.target.value)}
+            />
+            {action === "match" && (
+              <p className="text-xs">For your eyes only. Preference matches cannot be published.</p>
+            )}
+            {research && (
+              <PublicEvidence key={action} sources={sources} onChange={setSources} circleId={id} />
+            )}
+            {(advanced || config.routine) && (
+              <WeeklyRoutine circleId={id} routine={config.routine} />
+            )}
+            {advanced && action !== "match" && (
+              <label className="block text-xs">
+                <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />{" "}
+                Save this prompt for manual reuse on this device. Replaces the previous saved
+                prompt.
+              </label>
+            )}
+            {recipe && (
+              <div className="text-xs flex gap-3 flex-wrap">
+                <button
+                  className="underline"
+                  onClick={() => {
+                    setSources([]);
+                    setAction(recipe.action);
+                    setInstructions(recipe.instructions);
+                    setAdvanced(true);
+                    setSave(true);
+                    setUseComposer(false);
+                  }}
+                >
+                  Reuse {actions[recipe.action]}{" "}
+                  {Date.now() >= recipe.next ? "· due this week" : ""}
+                </button>
+                <button
+                  onClick={() => {
+                    localStorage.removeItem(recipeKey);
+                    setRecipe(null);
+                    setSave(false);
+                  }}
+                >
+                  Forget prompt
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        {jobs.map((j) => (
+          <div key={j.draftId} role="status" className="flex gap-2 text-xs">
+            {j.weekly
+              ? "Weekly routine"
+              : j.kind === "sandbox"
+                ? "Enrolled negotiation"
+                : j.action
+                  ? actions[j.action]
+                  : "Private request"}{" "}
+            · {j.status} · {new Date(j.createdAt).toLocaleTimeString()}
+            <button className="underline" onClick={() => void store.discardDraft(id, j.draftId)}>
+              {["failed", "expired"].includes(j.status) ? "Dismiss" : "Cancel"}
+            </button>
+          </div>
+        ))}
+        {(outbound?.length ?? 0) > 0 && (
+          <strong className="block">Actions awaiting approval</strong>
+        )}
+        {outbound?.map((p) => (
+          <PendingOutboundCard key={p.id} pending={p} />
+        ))}
+        <CanvasLiveStrip circle={circle} selfPubkey={selfPubkey} />
+        {drafts
+          ?.filter((d) => !d.targetSlot)
+          .map((d) => (
+            <div key={d.draftId}>
+              <details className="text-xs mb-2">
+                <summary className="cursor-pointer py-2">Why am I seeing this?</summary>
+                {d.scope?.weekly
+                  ? "Your weekly routine ran. Open More actions to stop it."
+                  : d.kind === "sandbox"
+                    ? "You enrolled this negotiation for private proposals. Pause it on the card."
+                    : d.scope
+                      ? "You asked for a private draft."
+                      : d.summonEnvelopeId
+                        ? "Earlier mention request. Review its origin before sharing."
+                        : "Private draft on this node."}{" "}
+                · {new Date(d.createdAt).toLocaleString()} · Only you
+              </details>
+              {d.scope && (
+                <div className="flex flex-wrap gap-2 mb-1 text-xs">
+                  <span>
+                    {d.scope.weekly ? "Weekly · " : ""}
+                    {actions[d.scope.action]} · Sources
+                  </span>
+                  {d.scope.messageIds?.map((key, i) => (
+                    <button
+                      className="underline"
+                      key={key}
+                      onClick={() => {
+                        close();
+                        onJump(key);
+                      }}
+                    >
+                      M{i + 1}
+                    </button>
+                  ))}
+                  {d.scope.cardIds?.map((key, i) => (
+                    <button
+                      className="underline"
+                      key={key}
+                      onClick={() => {
+                        close();
+                        store.setFocusCard(key);
+                      }}
+                    >
+                      C{i + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <AgentDraftCard draft={d} circle={circle} selfPubkey={selfPubkey} />
+            </div>
+          ))}
+      </div>
+      {enabled && circle.status === "active" && (
+        <div className="border-t p-2 flex gap-2 items-center justify-between">
+          <span className="text-xs min-w-0 truncate text-muted-foreground" title={config.model}>
+            Only you · {config.model}
+          </span>
           <button
             type="button"
-            className="rounded bg-circle-agent text-circle-agent-fg px-3 py-1.5 disabled:opacity-50"
+            className="shrink-0 min-h-11 rounded-lg bg-circle-agent text-circle-agent-fg px-3 py-1.5 disabled:opacity-50"
             disabled={
               busy ||
               (!context.length &&
@@ -364,62 +562,10 @@ export function PrivateAssistant({
             }
             onClick={() => void request()}
           >
-            Ask privately
-          </button>
-        </>
-      )}
-      {jobs.map((j) => (
-        <div key={j.draftId} role="status" className="flex gap-2 text-xs">
-          {j.kind} · {j.status}
-          <button className="underline" onClick={() => void store.discardDraft(id, j.draftId)}>
-            {["failed", "expired"].includes(j.status) ? "Dismiss" : "Cancel"}
+            {busy ? "Requesting…" : "Ask privately"}
           </button>
         </div>
-      ))}
-      {(outbound?.length ?? 0) > 0 && <strong className="block">Actions awaiting approval</strong>}
-      {outbound?.map((p) => (
-        <PendingOutboundCard key={p.id} pending={p} />
-      ))}
-      <CanvasLiveStrip circle={circle} selfPubkey={selfPubkey} />
-      {drafts
-        ?.filter((d) => !d.targetSlot)
-        .map((d) => (
-          <div key={d.draftId}>
-            {d.scope && (
-              <div className="flex flex-wrap gap-2 mb-1 text-xs">
-                <span>
-                  {d.scope.weekly ? "Weekly · " : ""}
-                  {actions[d.scope.action]} · Sources
-                </span>
-                {d.scope.messageIds?.map((key, i) => (
-                  <button
-                    className="underline"
-                    key={key}
-                    onClick={() => {
-                      close();
-                      onJump(key);
-                    }}
-                  >
-                    M{i + 1}
-                  </button>
-                ))}
-                {d.scope.cardIds?.map((key, i) => (
-                  <button
-                    className="underline"
-                    key={key}
-                    onClick={() => {
-                      close();
-                      store.setFocusCard(key);
-                    }}
-                  >
-                    C{i + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-            <AgentDraftCard draft={d} circle={circle} selfPubkey={selfPubkey} />
-          </div>
-        ))}
+      )}
     </aside>
   );
 }

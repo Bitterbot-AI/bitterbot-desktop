@@ -21,6 +21,7 @@ import { useGatewayStore } from "../../stores/gateway-store";
 import { useSessionRuns, forgetRun } from "../../stores/session-runs";
 import { useUIStore } from "../../stores/ui-store";
 import { ReturnToWork } from "../layout/WorkList";
+import { artifactTypeOf } from "./ArtifactChip";
 import { ChatHeader } from "./ChatHeader";
 import { ChatInput } from "./ChatInput";
 import { ConnectionBanner } from "./ConnectionBanner";
@@ -31,6 +32,15 @@ import { Starters } from "./Starters";
 import { TaskSummary } from "./TaskSummary";
 
 const ARTIFACT_TOOL_NAMES = new Set(["create_artifact", "create-artifact"]);
+
+/**
+ * A preview the agent just made is the point of the turn, so it opens the
+ * Computer pane on that preview. Other tool calls stay quiet.
+ */
+function showArtifact(artifactId: string) {
+  useArtifactStore.getState().openArtifact(artifactId);
+  useUIStore.getState().setToolPanelOpen(true);
+}
 export function ChatView() {
   const { acceptsEvent, canonical } = useChatScope();
   const client = useGatewayStore((s) => s.client);
@@ -213,7 +223,38 @@ export function ChatView() {
           // Detect create_artifact tool results and update artifact store
           if (!isError && ARTIFACT_TOOL_NAMES.has(name)) {
             const saved = readArtifact(result);
-            if (saved) upsertArtifact(saved);
+            if (saved) {
+              upsertArtifact(saved);
+              showArtifact(saved.id);
+            } else {
+              // Older gateways returned a live preview without revision evidence.
+              // Never infer a successful write from tool arguments.
+              try {
+                const legacy = JSON.parse(result);
+                if (
+                  legacy?.ok === true &&
+                  typeof legacy.artifactId === "string" &&
+                  /^[\w-]+$/.test(legacy.artifactId) &&
+                  legacy.version === undefined &&
+                  legacy.revision === undefined &&
+                  typeof legacy.title === "string" &&
+                  typeof legacy.type === "string"
+                ) {
+                  const now = Date.now();
+                  upsertArtifact({
+                    id: legacy.artifactId,
+                    title: legacy.title,
+                    type: artifactTypeOf(legacy.type),
+                    version: 1,
+                    createdAt: now,
+                    updatedAt: now,
+                  });
+                  showArtifact(legacy.artifactId);
+                }
+              } catch {
+                // Invalid responses stay in the tool log without opening a preview.
+              }
+            }
           }
           break;
         }
@@ -248,6 +289,7 @@ export function ChatView() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
+      showArtifact(artifactId);
     },
     [acceptsEvent, upsertArtifact],
   );

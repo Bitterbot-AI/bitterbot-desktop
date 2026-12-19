@@ -49,7 +49,7 @@ describe("circles RPC scope gating", () => {
     // fresh-id re-put). 49 -> 50 on 2026-08-07: Phase C posture control added
     // circles.agentDrafts.set (write).
     // Draft preview and reviewed publication both require write scope.
-    expect(ALL_CIRCLES_METHODS.length).toBe(60);
+    expect(ALL_CIRCLES_METHODS.length).toBe(61);
     expect(ALL_CIRCLES_METHODS).toEqual(
       expect.arrayContaining(["circles.drafts.review", "circles.drafts.publishReviewed"]),
     );

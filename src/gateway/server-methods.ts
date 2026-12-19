@@ -249,6 +249,7 @@ const WRITE_METHODS = new Set([
   "marketplace.contributorClearFlag",
   "management.propagateBan",
   "circles.create",
+  "circles.guests",
   "circles.invite",
   "circles.join",
   "circles.send",

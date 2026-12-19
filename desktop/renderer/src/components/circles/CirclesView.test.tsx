@@ -1,46 +1,14 @@
+import "./circles-view.setup";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetUnsupportedMethodsForTests, useCirclesStore } from "../../stores/circles-store";
-import { CIRCLE, requestMock, stubRpcs } from "./circles-view.fixtures";
+import { describe, expect, it, vi } from "vitest";
+import { useCirclesStore } from "../../stores/circles-store";
+import { CIRCLE, requestMock, stubRpcs, openTray } from "./circles-view.fixtures";
 import { CirclesView } from "./CirclesView";
 import { sectionSlot } from "./StudyGuideCard";
 
 // PLAN-36 Phase A: the Circles chat shell renders circles + messages + presence
 // from the circles.* RPCs, and the composer sends via circles.send.
-
-const gwState = { request: requestMock, status: "connected", subscribe: () => () => {} };
-
-vi.mock("../../stores/gateway-store", () => ({
-  useGatewayStore: Object.assign((selector: (s: unknown) => unknown) => selector(gwState), {
-    getState: () => gwState,
-  }),
-}));
-
-beforeEach(() => {
-  resetUnsupportedMethodsForTests();
-  requestMock.mockReset();
-  useCirclesStore.setState({
-    status: null,
-    circles: [],
-    activeCircleId: null,
-    messagesByCircle: {},
-    readSyncByCircle: {},
-    readFrontierByCircle: {},
-    composerByCircle: {},
-    assistantByCircle: {},
-    cardsByCircle: {},
-    draftsByCircle: {},
-    outboundByCircle: {},
-    loading: true,
-    notice: null,
-  });
-});
-
-/** The consent surfaces are collapsed behind the quiet tray; expand it. */
-async function openTray() {
-  await userEvent.click(await screen.findByRole("button", { name: "Open private assistant" }));
-}
 
 describe("CirclesView", () => {
   it("renames a circle from the rail menu (node-local label)", async () => {
@@ -496,22 +464,30 @@ describe("CirclesView", () => {
   it("Phase B: shows the agent draft privately and publishes the EDITED text on consent", async () => {
     stubRpcs();
     render(<CirclesView />);
-    // The consent card sits behind the quiet tray, marked private.
+    // The consent card sits behind the assistant, marked private.
     await openTray();
     expect(await screen.findByText(/Your agent drafted a reply/i)).toBeTruthy();
     // The chat tray AND the always-visible canvas can each surface the draft.
     expect(screen.getAllByText(/only you can see this/i).length).toBeGreaterThan(0);
+    act(() =>
+      useCirclesStore.setState((s) => ({
+        assistantByCircle: {
+          ...s.assistantByCircle,
+          c1: { ...s.assistantByCircle.c1, scopedReview: true },
+        },
+      })),
+    );
     const box = screen.getByDisplayValue("Thursday at 6 works for us.");
     // The human edits before approving — what they approved is what ships.
     await userEvent.clear(box);
     await userEvent.type(box, "Thursday at 7 works better.");
-    await userEvent.click(screen.getByRole("button", { name: /Publish to circle/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Review before sharing/i }));
     const publish = await screen.findByRole("button", { name: "Publish to Thursday club" });
     expect(requestMock).not.toHaveBeenCalledWith(
       "circles.drafts.publishReviewed",
       expect.anything(),
     );
-    expect(screen.getByText(/Current members · Bob/)).toBeTruthy();
+    expect(screen.getByText(/Current members · Maya, Me/)).toBeTruthy();
     await userEvent.click(publish);
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("circles.drafts.publishReviewed", {
@@ -527,7 +503,7 @@ describe("CirclesView", () => {
     stubRpcs();
     render(<CirclesView />);
     await openTray();
-    await userEvent.click(await screen.findByRole("button", { name: /Publish to circle/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /Review before sharing/i }));
     await screen.findByRole("dialog", { name: /Thursday club/ });
     expect(document.activeElement?.textContent).toBe("Keep private");
     await userEvent.keyboard("{Escape}");
@@ -631,13 +607,13 @@ describe("CirclesView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close assistant" }));
     await openTray();
     expect(screen.getByRole("button", { name: /^share$/ })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: /Publish to circle/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Review before sharing/i }));
     const publish = await screen.findByRole("button", { name: "Publish to Thursday club" });
     expect(requestMock).not.toHaveBeenCalledWith(
       "circles.drafts.publishReviewed",
       expect.anything(),
     );
-    expect(screen.getByText(/Current members · Bob/)).toBeTruthy();
+    expect(screen.getByText(/Current members · Maya, Me/)).toBeTruthy();
     await userEvent.click(publish);
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("circles.drafts.publishReviewed", {
@@ -665,7 +641,7 @@ describe("CirclesView", () => {
       "circles.drafts.publishReviewed",
       expect.anything(),
     );
-    expect(screen.getByText(/Current members · Bob/)).toBeTruthy();
+    expect(screen.getByText(/Current members · Maya, Me/)).toBeTruthy();
     await userEvent.click(publish);
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("circles.drafts.publishReviewed", {
@@ -870,8 +846,8 @@ describe("CirclesView", () => {
     // The pinned bar counts the pin; expanding shows the message.
     await userEvent.click(await screen.findByRole("button", { name: /1 pinned message/i }));
     expect(screen.getAllByText(/hi from Maya/).length).toBeGreaterThan(1); // bar + row
-    // The row's hover action unpins.
-    await userEvent.click(screen.getByRole("button", { name: /Unpin message/i }));
+    await userEvent.click(screen.getAllByRole("button", { name: /Message actions for Maya/ })[0]);
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Unpin message/i }));
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith("circles.pin", {
         circleId: "c1",

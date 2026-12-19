@@ -28,3 +28,13 @@ export function reviewPublication(preview: PublicationPreview) {
     usePublication.setState({ pending });
   });
 }
+
+export function verifyAudience(preview: PublicationPreview, reviewedAudience?: readonly string[]) {
+  if (
+    reviewedAudience &&
+    JSON.stringify(preview.members.map((m) => m.key).toSorted()) !==
+      JSON.stringify(reviewedAudience.toSorted())
+  ) {
+    throw new Error("The membership changed. Refresh the circle and review the audience again.");
+  }
+}

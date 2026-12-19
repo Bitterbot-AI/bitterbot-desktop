@@ -73,7 +73,7 @@ export function CircleRail({ circles, activeCircleId, onSelect, onAdd }: Props) 
 
   return (
     <nav
-      className="w-[60px] @min-[1000px]:w-48 shrink-0 border-r bg-muted/40 flex flex-col items-center py-3"
+      className="w-[60px] @min-[1000px]/shell:w-48 shrink-0 border-r bg-muted/40 flex flex-col items-center py-3"
       aria-label="Your circles"
     >
       <div
@@ -89,7 +89,7 @@ export function CircleRail({ circles, activeCircleId, onSelect, onAdd }: Props) 
             <div
               key={c.circleId}
               className={cn(
-                "group relative shrink-0 flex items-center gap-2 @min-[1000px]:w-44 @min-[1000px]:p-1.5 rounded-xl",
+                "group relative shrink-0 flex items-center gap-2 @min-[1000px]/shell:w-44 @min-[1000px]/shell:p-1.5 rounded-xl",
                 active && "bg-muted",
               )}
             >
@@ -117,7 +117,7 @@ export function CircleRail({ circles, activeCircleId, onSelect, onAdd }: Props) 
                 tabIndex={-1}
                 aria-hidden="true"
                 onClick={() => onSelect(c.circleId)}
-                className="hidden @min-[1000px]:block min-w-0 flex-1 text-left pr-2"
+                className="hidden @min-[1000px]/shell:block min-w-0 flex-1 text-left pr-2"
               >
                 <span className="block truncate text-sm font-medium">{c.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">

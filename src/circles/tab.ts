@@ -27,6 +27,13 @@ import type { JsonValue } from "../commerce/sku.js";
 import { normalizeSandboxInput, type SandboxEventInput } from "./sandbox.js";
 
 export type TabEventInput =
+  | {
+      type: "guest.answer";
+      cardId: string;
+      revision: string;
+      id: string;
+      boxes: Record<string, import("./box-crypto.js").SealedBlob>;
+    }
   | { type: "expense.add"; memo: string; amountCents: number; participants: string[] }
   | { type: "expense.reversal"; reverses: string }
   | { type: "note.add"; memo: string }
@@ -35,6 +42,7 @@ export type TabEventInput =
   // the fold a deterministic cross-author order (see canvas.ts computeCanvasCards).
   | {
       type: "canvas.card.put";
+      sourceEnvelopeId?: string;
       cardId: string;
       cardType: string;
       task?: import("./task.js").CircleTask;
@@ -130,6 +138,14 @@ export function buildChainedEventBody(
 
 function normalizeInput(input: TabEventInput): { type: string } & Record<string, JsonValue> {
   switch (input.type) {
+    case "guest.answer":
+      return {
+        type: input.type,
+        card_id: input.cardId,
+        revision: input.revision,
+        invite: input.id,
+        boxes: input.boxes as unknown as JsonValue,
+      };
     case "expense.add": {
       if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
         throw new Error("amountCents must be a positive integer");
@@ -156,6 +172,7 @@ function normalizeInput(input: TabEventInput): { type: string } & Record<string,
       return {
         type: "canvas.card.put",
         card_id: cardId,
+        ...(input.sourceEnvelopeId ? { source_envelope_id: input.sourceEnvelopeId } : {}),
         card_type: input.cardType.slice(0, 32) || "note",
         ...(input.cardType === "task" && input.task ? { task: { ...input.task } } : {}),
         title: input.title.slice(0, 200),

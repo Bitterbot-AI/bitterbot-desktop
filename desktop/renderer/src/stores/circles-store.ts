@@ -15,7 +15,7 @@ import {
   type TabBalances,
 } from "./circles-types";
 import { useGatewayStore } from "./gateway-store";
-import { reviewPublication, type PublicationPreview } from "./publication";
+import { reviewPublication, verifyAudience, type PublicationPreview } from "./publication";
 
 // Data shapes + pure helpers live in circles-types.ts (file-size split);
 // re-exported here so existing `from "../../stores/circles-store"` imports
@@ -219,6 +219,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         assistantByCircle: {
           ...s.assistantByCircle,
           [circleId]: {
+            scopedReview: res.scopedReview,
             mode: res.mode ?? "request",
             enabled: res.enabled ?? true,
             routine: res.routine,
@@ -401,7 +402,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  publishDraft: async (circleId, draftId, text, destination) => {
+  publishDraft: async (circleId, draftId, text, destination, reviewedAudience) => {
     if (!text.trim()) return false;
     try {
       const client = useGatewayStore.getState().client;
@@ -421,6 +422,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         !preview.token
       )
         throw new Error("Review unavailable. Keep this draft private and refresh the circle.");
+      verifyAudience(preview, reviewedAudience);
       if (!(await reviewPublication(preview)) || !current()) return false;
       await request("circles.drafts.publishReviewed", { ...terms, token: preview.token });
       // A reply draft lands in messages; a slice draft lands on the canvas.
@@ -625,11 +627,17 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  putCard: async (circleId, title, text, cardId, cardType, task) => {
+  putCard: async (circleId, title, text, cardId, cardType, task, link) => {
     if (!title.trim() && !text.trim()) return false;
     try {
-      await request("circles.canvas.put", {
+      if (
+        (task?.offer || link?.sourceEnvelopeId || link?.expectedRevision) &&
+        !get().status?.workVersion
+      )
+        throw new Error("Update the connected gateway to create linked work or send a task offer.");
+      const saved = await request<{ cardId?: string }>("circles.canvas.put", {
         circleId,
+        ...link,
         title: title.trim(),
         text,
         cardId,
@@ -637,6 +645,8 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
         ...(task ? { task } : {}),
       });
       await get().loadCards(circleId);
+      if (link?.sourceEnvelopeId && saved?.cardId && get().activeCircleId === circleId)
+        get().setFocusCard(saved.cardId);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -752,8 +762,14 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
 
   joinInvite: async (code) => {
     try {
-      await request("circles.join", { code });
+      const res = await request<{ circleId?: string; status?: "pending" | "connected" }>(
+        "circles.join",
+        { code },
+      );
       await get().refresh();
+      if (res?.status === "pending")
+        get().setNotice("Waiting for the inviter to reconnect. Your request is queued.");
+      if (res?.status === "connected" && res.circleId) get().selectCircle(res.circleId);
       return true;
     } catch (err) {
       set({ notice: String(err), noticeLevel: "error" });
@@ -827,6 +843,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
             ),
           );
         return {
+          privateNotes: omit(s.privateNotes ?? {}),
           composerByCircle: omit(s.composerByCircle),
           assistantByCircle: omit(s.assistantByCircle),
           draftsByCircle: omit(s.draftsByCircle),

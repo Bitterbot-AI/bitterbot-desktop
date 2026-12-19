@@ -62,7 +62,7 @@ export function CircleRightPane({
   return (
     <aside
       style={{ "--circle-pane-width": `${width}px` } as CSSProperties}
-      className="relative w-full flex-1 border-t bg-card flex flex-col min-h-0 @min-[720px]:flex-none @min-[720px]:w-[var(--circle-pane-width)] @min-[720px]:max-w-[48%] @min-[720px]:border-t-0 @min-[720px]:border-l"
+      className="relative w-full flex-1 border-t bg-card flex flex-col min-h-0 @min-[980px]:flex-none @min-[980px]:w-[var(--circle-pane-width)] @min-[980px]:max-w-[44%] @min-[980px]:border-t-0 @min-[980px]:border-l"
     >
       <div
         role="separator"
@@ -90,7 +90,7 @@ export function CircleRightPane({
         onMouseDown={startResize}
         onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
         title="Drag or use arrow keys to resize · double-click or Home to reset"
-        className="hidden @min-[720px]:block absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-10 hover:bg-circle-you/40"
+        className="hidden @min-[980px]:block absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 cursor-col-resize z-10 hover:bg-circle-you/40"
       />
       {membersOnly ? (
         <div className="overflow-y-auto">

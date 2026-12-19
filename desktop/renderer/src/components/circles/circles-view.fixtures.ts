@@ -1,3 +1,5 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { sectionSlot } from "./StudyGuideCard";
 export const requestMock = vi.fn();
@@ -32,7 +34,12 @@ export function stubRpcs(enabled = true) {
   requestMock.mockImplementation((method: string, params?: unknown) => {
     switch (method) {
       case "circles.status":
-        return Promise.resolve({ enabled, pubkey: "ed25519:self", displayName: "Bitterbot agent" });
+        return Promise.resolve({
+          enabled,
+          workVersion: 1,
+          pubkey: "ed25519:self",
+          displayName: "Bitterbot agent",
+        });
       case "circles.self.setName":
         return Promise.resolve({ ok: true, displayName: "Vic" });
       case "circles.list":
@@ -136,7 +143,10 @@ export function stubRpcs(enabled = true) {
         return Promise.resolve({
           ...(params as object),
           name: "Thursday club",
-          members: [{ key: "bob", name: "Bob" }],
+          members: [
+            { key: "ed25519:maya", name: "Maya" },
+            { key: "ed25519:self", name: "Me", you: true },
+          ],
           target: "Chat",
           references: [],
           token: "check",
@@ -205,6 +215,7 @@ export function stubRpcs(enabled = true) {
       case "circles.assistant.request":
       case "circles.drafts.request":
         return Promise.resolve({ queued: true });
+      case "circles.drafts.publishReviewed":
       case "circles.drafts.publish":
         return Promise.resolve({ delivered: ["ed25519:maya"], failed: [] });
       case "circles.drafts.discard":
@@ -248,4 +259,9 @@ export function stubRpcs(enabled = true) {
         return Promise.resolve({});
     }
   });
+}
+
+/** The consent surfaces are collapsed behind the quiet tray; expand it. */
+export async function openTray() {
+  await userEvent.click(await screen.findByRole("button", { name: "Open private assistant" }));
 }

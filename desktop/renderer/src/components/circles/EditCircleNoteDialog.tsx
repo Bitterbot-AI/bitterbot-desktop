@@ -25,11 +25,11 @@ export function EditCircleNoteDialog({
   const [task, setTask] = useState(card.task);
   const [title, setTitle] = useState(card.title);
   const [text, setText] = useState(card.text);
-  const [revision] = useState(card.updatedAt);
+  const [revision] = useState(card.revision ?? card.updatedAt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const changed = card.updatedAt !== revision;
+  const changed = (card.revision ?? card.updatedAt) !== revision;
 
   const save = async () => {
     if (inFlight.current || changed || (!title.trim() && !text.trim())) return;
@@ -37,17 +37,15 @@ export function EditCircleNoteDialog({
     setBusy(true);
     setError(null);
     try {
-      if (
-        await putCard(
-          circleId,
-          title,
-          text,
-          card.cardId,
-          card.cardType,
-          ...(task ? ([task] as const) : ([] as const)),
-        )
-      )
-        onClose();
+      const fields = [circleId, title, text, card.cardId, card.cardType] as const;
+      const saved = task
+        ? await putCard(
+            ...fields,
+            task.owner ? { ...task, offer: true } : task,
+            card.revision ? { expectedRevision: card.revision } : undefined,
+          )
+        : await putCard(...fields);
+      if (saved) onClose();
       else setError("Could not save. Your draft is kept here; try again when connected.");
     } catch {
       setError("Could not save. Your draft is kept here; try again when connected.");
@@ -102,6 +100,11 @@ export function EditCircleNoteDialog({
           </label>
           {task && (
             <fieldset className="flex gap-2 flex-wrap text-sm" disabled={busy}>
+              {task.owner && (
+                <p className="text-xs">
+                  Saving changes sends a new offer. The proposed owner must accept the revised task.
+                </p>
+              )}
               <select
                 className="bg-background border p-1"
                 aria-label="Task owner"

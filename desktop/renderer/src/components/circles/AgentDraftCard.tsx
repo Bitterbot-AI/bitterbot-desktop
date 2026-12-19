@@ -40,14 +40,22 @@ export function AgentDraftCard({
   const consent = useDraftConsent(draft.content);
   const [busy, setBusy] = useState(false);
 
-  const publish = async (destination?: "canvas" | "review" | "procedure") => {
-    const out = consent.finalText();
-    if (!out || busy) return;
+  type Destination = "canvas" | "review" | "procedure" | "chat";
+  const [destination, setDestination] = useState<Destination>(
+    draft.scope?.action === "research" && draft.scope.cardIds?.length === 1 ? "review" : "chat",
+  );
+  const publish = async () => {
+    if (busy || !consent.finalText()) return;
     setBusy(true);
-    await publishDraft(circle.circleId, draft.draftId, out, destination);
+    await publishDraft(
+      circle.circleId,
+      draft.draftId,
+      consent.finalText(),
+      destination === "chat" ? undefined : destination,
+      circle.members.map((m) => m.memberPubkey).sort(),
+    );
     setBusy(false);
   };
-
   const discard = async () => {
     if (busy) return;
     setBusy(true);
@@ -110,43 +118,30 @@ export function AgentDraftCard({
             Edit first
           </button>
         )}
-        {draft.scope?.action !== "match" && (
+        {draft.scope?.action !== "match" && draft.kind !== "study" && (
           <>
-            {draft.scope?.action === "research" && draft.scope.cardIds?.length === 1 && (
-              <button
-                disabled={busy || !consent.finalText()}
-                className="text-xs text-circle-you"
-                onClick={() => void publish("review")}
-              >
-                Contribute to card
-              </button>
-            )}
             {draft.scope && (
-              <button
-                type="button"
-                className="text-xs text-circle-you"
-                disabled={busy || !consent.finalText()}
-                onClick={() => void publish("procedure")}
+              <select
+                className="text-xs rounded-lg border bg-background p-2"
+                aria-label="Share destination"
+                value={destination}
+                onChange={(e) => setDestination(e.target.value as Destination)}
               >
-                Share as procedure
-              </button>
-            )}
-            {draft.scope && (
-              <button
-                className="text-xs text-circle-you"
-                disabled={!consent.finalText() || busy}
-                onClick={() => void publish("canvas")}
-              >
-                Share on canvas
-              </button>
+                <option value="chat">Chat</option>
+                {draft.scope.action === "research" && draft.scope.cardIds?.length === 1 && (
+                  <option value="review">Contribute to card</option>
+                )}
+                <option value="canvas">Shared canvas</option>
+                <option value="procedure">Shared procedure</option>
+              </select>
             )}
             <button
               type="button"
-              onClick={() => void publish()}
+              className="text-xs font-medium px-3 py-2 rounded-lg bg-circle-agent text-circle-agent-fg disabled:opacity-50"
               disabled={!consent.finalText() || busy}
-              className="text-xs font-medium px-3 py-1 rounded bg-circle-agent text-circle-agent-fg disabled:opacity-50"
+              onClick={() => void publish()}
             >
-              Publish to circle
+              Review before sharing
             </button>
           </>
         )}
