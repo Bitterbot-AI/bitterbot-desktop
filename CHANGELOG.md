@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.18.0...v1.18.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **agents:** report actions only after their tool call, and do not run fresh scripts unasked ([#461](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/461)) ([9981c30](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/9981c3013d51f0081ad5708bbc7644607f6d8155))
+
 ## [1.18.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.17.0...v1.18.0) (2026-12-18)
 
 
