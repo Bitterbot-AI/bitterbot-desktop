@@ -170,3 +170,45 @@ it("does not open the pane when the preview tool failed", async () => {
   expect(useArtifactStore.getState().artifacts.size).toBe(0);
   expect(useUIStore.getState().toolPanelOpen).toBe(false);
 });
+
+it("opens the pane from the receipt the gateway sends, and not from a stripped result", async () => {
+  render(<ChatView />);
+  await act(async () => {});
+  const own = { runId: "own", sessionKey: "agent:main:main", ts: 100, seq: 1 };
+  emit("agent", { ...own, stream: "lifecycle", data: { phase: "start" } });
+  const call = (toolCallId: string, result?: unknown) => {
+    emit("agent", {
+      ...own,
+      stream: "tool",
+      data: { phase: "start", toolCallId, name: "create_artifact", args: { identifier: "flow" } },
+    });
+    emit("agent", {
+      ...own,
+      stream: "tool",
+      data: { phase: "result", toolCallId, name: "create_artifact", isError: false, result },
+    });
+  };
+
+  // A result with its output removed is no evidence that anything was saved.
+  call("t1");
+  expect(useArtifactStore.getState().artifacts.size).toBe(0);
+  expect(useUIStore.getState().toolPanelOpen).toBe(false);
+
+  // The shape the gateway sends while the pane is closed: content blocks around the receipt.
+  const receipt = {
+    ok: true,
+    artifactId: "flow",
+    version: 1,
+    revision: "a".repeat(64),
+    updated: false,
+    type: "html",
+    title: "Neural Flow Field",
+  };
+  call("t2", {
+    content: [{ type: "text", text: JSON.stringify(receipt, null, 2) }],
+    details: receipt,
+  });
+  expect(useArtifactStore.getState().artifacts.get("flow")?.revision).toBe("a".repeat(64));
+  expect(useArtifactStore.getState().activeArtifactId).toBe("flow");
+  expect(useUIStore.getState().toolPanelOpen).toBe(true);
+});

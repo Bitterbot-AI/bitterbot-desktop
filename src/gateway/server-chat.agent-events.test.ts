@@ -254,6 +254,43 @@ describe("agent event handler", () => {
     resetAgentRunContextForTest();
   });
 
+  it("keeps a successful preview receipt when output is stripped, and nothing else", () => {
+    const { broadcastToConnIds, toolEventRecipients, handler } = createHarness({
+      resolveSessionKeyForRun: () => "session-1",
+    });
+    registerAgentRunContext("run-preview", { sessionKey: "session-1", verboseLevel: "off" });
+    toolEventRecipients.add("run-preview", "conn-1");
+    const receipt = { content: [{ type: "text", text: '{"ok":true,"artifactId":"demo"}' }] };
+    const send = (seq: number, data: Record<string, unknown>) =>
+      handler({ runId: "run-preview", seq, stream: "tool", ts: Date.now(), data });
+
+    send(1, { phase: "result", name: "create_artifact", toolCallId: "p1", result: receipt });
+    send(2, {
+      phase: "result",
+      name: "create_artifact",
+      toolCallId: "p2",
+      isError: true,
+      result: { content: [{ type: "text", text: "failure detail" }] },
+    });
+    send(3, {
+      phase: "update",
+      name: "create_artifact",
+      toolCallId: "p3",
+      partialResult: { content: [{ type: "text", text: "partial" }] },
+    });
+    send(4, { phase: "result", name: "exec", toolCallId: "p4", result: receipt });
+
+    const sent = broadcastToConnIds.mock.calls.map(
+      (call) => (call[1] as { data: Record<string, unknown> }).data,
+    );
+    expect(sent).toHaveLength(4);
+    expect(sent[0].result).toEqual(receipt);
+    expect(sent[1].result).toBeUndefined();
+    expect(sent[2].partialResult).toBeUndefined();
+    expect(sent[3].result).toBeUndefined();
+    resetAgentRunContextForTest();
+  });
+
   describe("tool output leases", () => {
     function harness(verboseLevel: "off" | "on" | "full") {
       let now = 1_000_000;

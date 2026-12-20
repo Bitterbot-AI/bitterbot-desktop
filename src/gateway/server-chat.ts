@@ -222,6 +222,23 @@ export type AgentEventHandlerOptions = {
   toolOutputLeases?: ToolOutputLeases;
 };
 
+const PREVIEW_TOOL_NAMES = new Set(["create_artifact", "create-artifact"]);
+
+/**
+ * A successful create_artifact result is a receipt, not output: the preview's
+ * id, title, type, version and revision hash, never its content. The Control UI
+ * opens the Computer pane from that receipt, and it holds an output lease only
+ * while the pane is already open, so stripping it left a new preview unopened.
+ */
+function isPreviewReceipt(data: Record<string, unknown> | undefined): boolean {
+  return (
+    data?.phase === "result" &&
+    data.isError !== true &&
+    typeof data.name === "string" &&
+    PREVIEW_TOOL_NAMES.has(data.name)
+  );
+}
+
 export function createAgentEventHandler({
   broadcast,
   broadcastToConnIds,
@@ -410,7 +427,9 @@ export function createAgentEventHandler({
       isToolEvent && toolVerbose !== "full"
         ? (() => {
             const data = evt.data ? { ...evt.data } : {};
-            delete data.result;
+            if (!isPreviewReceipt(evt.data)) {
+              delete data.result;
+            }
             delete data.partialResult;
             return sessionKey ? { ...evt, sessionKey, data } : { ...evt, data };
           })()
