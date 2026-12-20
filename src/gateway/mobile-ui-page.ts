@@ -441,10 +441,17 @@ const SESSION_TOKEN_PATH = ${JSON.stringify(sessionTokenPath)};
 let TOKEN = URL_PARAMS.get("t") || "";
 async function fetchSessionToken() {
   if (TOKEN) return TOKEN;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const r = await fetch(SESSION_TOKEN_PATH, { cache: "no-store" });
+    const r = await fetch(SESSION_TOKEN_PATH, { cache: "no-store", signal: controller.signal });
+    if (r.status >= 500) return null;
     if (r.ok) { const d = await r.json(); if (d && d.token) return d.token; }
-  } catch (e) { /* fall through: connect tokenless */ }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
   return "";
 }
 const SESSION_KEY = URL_PARAMS.get("s") || "mobile:default";
@@ -907,18 +914,32 @@ async function send(retry) {
   }
 }
 
-function connect() {
+async function connect() {
   setStatus("wait", "Connecting…");
+  const token = await fetchSessionToken();
+  if (token === null) {
+    setStatus("err", "Gateway unavailable. Retrying…");
+    setTimeout(connect, 3000);
+    return;
+  }
+  TOKEN = token;
   try {
     ws = new WebSocket(WS_URL);
   } catch {
     setStatus("err", "Invalid URL");
     return;
   }
+  const socket = ws;
+  const deadline = setTimeout(() => {
+    if (socket !== ws || connected) return;
+    setStatus("err", "Connection timed out. Retrying…");
+    socket.close(4008, "Connection timed out");
+  }, 30000);
   ws.onopen = () => {
     const id = "m-connect";
     pending.set(id, {
       resolve: (hello) => {
+        clearTimeout(deadline);
         connected = true;
         supportsDraft=hello?.features?.methods?.includes("chat.draft")===true;
         draftMode.disabled=!supportsDraft;
@@ -928,8 +949,10 @@ function connect() {
         refreshHistory();
       },
       reject: () => {
+        clearTimeout(deadline);
         setStatus("err", "Auth failed");
         document.getElementById("send").disabled = true;
+        if (socket.readyState === WebSocket.OPEN) socket.close(4008, "Auth failed");
       },
     });
     ws.send(JSON.stringify({
@@ -958,7 +981,12 @@ function connect() {
     }
   };
   ws.onclose = () => {
+    clearTimeout(deadline);
     connected = false;
+    TOKEN = URL_PARAMS.get("t") || "";
+    supportsDraft = false;
+    draftMode.disabled = true;
+    document.getElementById("draft-status").textContent = "Draft only · checking gateway";
     streamBubble=null;activeSend=null;
     for (const item of pending.values()) item.reject(new Error("Disconnected"));
     pending.clear();
@@ -1001,7 +1029,7 @@ function resume(){
 }
 window.addEventListener("pageshow",resume);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)resume()});
-fetchSessionToken().then((t) => { TOKEN = t; connect(); });
+void connect();
 </script>
 </body>
 </html>`;

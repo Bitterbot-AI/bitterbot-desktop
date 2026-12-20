@@ -361,7 +361,14 @@ export function mapSensitivePaths(
   path: string,
   hints: ConfigUiHints,
 ): ConfigUiHints {
-  let next = { ...hints };
+  // Keep the caller's map immutable. Copying every hint at every schema
+  // node blocks the gateway on the first request for Settings.
+  const next = { ...hints };
+  collectSensitivePaths(schema, path, next);
+  return next;
+}
+
+function collectSensitivePaths(schema: z.ZodType, path: string, next: ConfigUiHints): void {
   let currentSchema = schema;
   let isSensitive = sensitive.has(currentSchema);
 
@@ -380,27 +387,25 @@ export function mapSensitivePaths(
     const shape = currentSchema.shape;
     for (const key in shape) {
       const nextPath = path ? `${path}.${key}` : key;
-      next = mapSensitivePaths(shape[key], nextPath, next);
+      collectSensitivePaths(shape[key], nextPath, next);
     }
   } else if (currentSchema instanceof z.ZodArray) {
     const nextPath = path ? `${path}[]` : "[]";
-    next = mapSensitivePaths(currentSchema.element as z.ZodType, nextPath, next);
+    collectSensitivePaths(currentSchema.element as z.ZodType, nextPath, next);
   } else if (currentSchema instanceof z.ZodRecord) {
     const nextPath = path ? `${path}.*` : "*";
-    next = mapSensitivePaths(currentSchema._def.valueType as z.ZodType, nextPath, next);
+    collectSensitivePaths(currentSchema._def.valueType as z.ZodType, nextPath, next);
   } else if (
     currentSchema instanceof z.ZodUnion ||
     currentSchema instanceof z.ZodDiscriminatedUnion
   ) {
     for (const option of currentSchema.options) {
-      next = mapSensitivePaths(option as z.ZodType, path, next);
+      collectSensitivePaths(option as z.ZodType, path, next);
     }
   } else if (currentSchema instanceof z.ZodIntersection) {
-    next = mapSensitivePaths(currentSchema._def.left as z.ZodType, path, next);
-    next = mapSensitivePaths(currentSchema._def.right as z.ZodType, path, next);
+    collectSensitivePaths(currentSchema._def.left as z.ZodType, path, next);
+    collectSensitivePaths(currentSchema._def.right as z.ZodType, path, next);
   }
-
-  return next;
 }
 
 /** @internal */

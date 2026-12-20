@@ -13,6 +13,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { cn } from "../../lib/utils";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useWorkspaceStore, type FileTreeNode } from "../../stores/workspace-store";
+import { LoadError } from "../ui/load-error";
 import { FileEditor } from "./FileEditor";
 import { FileTabBar } from "./FileTabBar";
 import { SyntaxViewer } from "./SyntaxViewer";
@@ -95,6 +96,7 @@ export function WorkspaceFilesPanel() {
   const activeTabPath = useWorkspaceStore((s) => s.activeTabPath);
   const treeFilter = useWorkspaceStore((s) => s.treeFilter);
   const treeLoading = useWorkspaceStore((s) => s.treeLoading);
+  const treeError = useWorkspaceStore((s) => s.treeError);
   const loadTree = useWorkspaceStore((s) => s.loadTree);
   const toggleDir = useWorkspaceStore((s) => s.toggleDir);
   const openFile = useWorkspaceStore((s) => s.openFile);
@@ -111,17 +113,17 @@ export function WorkspaceFilesPanel() {
   const filteredTree = useMemo(() => filterTree(tree, treeFilter), [tree, treeFilter]);
 
   useEffect(() => {
-    if (isConnected && tree.length === 0 && !treeLoading) {
-      loadTree();
-    }
-  }, [isConnected, tree.length, treeLoading, loadTree]);
+    // An empty tree and a refused read are both settled results. Neither
+    // should trigger a new fetch on every render.
+    if (isConnected) void loadTree();
+  }, [isConnected, loadTree]);
 
   // Auto-refresh on file changes
   useEffect(() => {
     const { subscribe } = useGatewayStore.getState();
     const unsub = subscribe((evt) => {
       if (evt.event === "workspace.fileChanged") {
-        loadTree();
+        void loadTree(undefined, true);
       }
     });
     return unsub;
@@ -261,6 +263,8 @@ export function WorkspaceFilesPanel() {
           <div className="flex-1 overflow-y-auto scrollbar-none py-1">
             {treeLoading && tree.length === 0 ? (
               <div className="p-3 text-xs text-muted-foreground animate-pulse">Loading...</div>
+            ) : treeError ? (
+              <LoadError subject="files" detail={treeError} retry={loadTree} busy={treeLoading} />
             ) : filteredTree.length === 0 ? (
               <div className="p-3 text-xs text-muted-foreground">
                 {treeFilter ? "No matching files" : "Workspace is empty"}

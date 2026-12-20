@@ -67,7 +67,7 @@ interface WorkspaceState {
   fileError: string | null;
 
   /** Load the full file tree from gateway */
-  loadTree: (agentId?: string) => Promise<void>;
+  loadTree: (agentId?: string, changed?: boolean) => Promise<void>;
   /** Toggle a directory open/closed */
   toggleDir: (dirPath: string) => void;
   /** Expand a directory */
@@ -147,6 +147,15 @@ function detectLanguage(filePath: string): string {
 }
 
 let loadSequence = 0;
+let pendingTree:
+  | {
+      client: ReturnType<typeof useGatewayStore.getState>["client"];
+      epoch: number;
+      agentId?: string;
+      refresh: boolean;
+      done: Promise<void>;
+    }
+  | undefined;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   root: null,
@@ -166,20 +175,48 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   treeError: null,
   fileError: null,
 
-  loadTree: async (agentId?: string) => {
-    set({ treeLoading: true, treeError: null });
-    const { request, client } = useGatewayStore.getState();
-    try {
-      const res = await request<{ root: string; tree: FileTreeNode[] }>(
-        "workspace.tree",
-        agentId ? { agentId } : {},
-      );
-      if (useGatewayStore.getState().client !== client) return;
-      set({ root: res.root, tree: res.tree, treeLoading: false });
-    } catch (err) {
-      if (useGatewayStore.getState().client !== client) return;
-      set({ treeError: String(err), treeLoading: false });
+  loadTree: (agentId?: string, changed = false) => {
+    const { request, client, connectionEpoch: epoch } = useGatewayStore.getState();
+    if (
+      pendingTree &&
+      pendingTree.client === client &&
+      pendingTree.epoch === epoch &&
+      pendingTree.agentId === agentId
+    ) {
+      // Mounting another view shares this read. A burst of change events
+      // during the scan needs one more pass to include the latest changes.
+      pendingTree.refresh ||= changed;
+      return pendingTree.done;
     }
+    const current = () => {
+      const gateway = useGatewayStore.getState();
+      return pendingTree === scan && gateway.client === client && gateway.connectionEpoch === epoch;
+    };
+    const scan = { client, epoch, agentId, refresh: false, done: Promise.resolve() };
+    pendingTree = scan;
+    set({ treeLoading: true, treeError: null });
+    scan.done = (async () => {
+      try {
+        // The recursive listing can take over 30 seconds on a cold WSL
+        // filesystem. Only extend the deadline for this read.
+        const res = await request<{ root: string; tree: FileTreeNode[] }>(
+          "workspace.tree",
+          agentId ? { agentId } : {},
+          { timeoutMs: 60000 },
+        );
+        if (current()) set({ root: res.root, tree: res.tree });
+      } catch (err) {
+        if (current()) set({ treeError: String(err) });
+      } finally {
+        if (pendingTree === scan) {
+          const refresh = scan.refresh && current();
+          pendingTree = undefined;
+          if (refresh) await get().loadTree(agentId);
+          else set({ treeLoading: false });
+        }
+      }
+    })();
+    return scan.done;
   },
 
   toggleDir: (dirPath: string) => {
@@ -506,7 +543,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ searchResults: [], searchLoading: false });
   },
 
-  reset: () =>
+  reset: () => {
+    pendingTree = undefined;
     set({
       root: null,
       tree: [],
@@ -521,5 +559,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       fileLoading: false,
       treeError: null,
       fileError: null,
-    }),
+    });
+  },
 }));

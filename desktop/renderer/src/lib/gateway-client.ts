@@ -251,17 +251,30 @@ export class GatewayClient {
   private doConnect() {
     if (this.closed) return;
 
-    this.ws = new WebSocket(this.opts.url);
+    const socket = new WebSocket(this.opts.url);
+    this.ws = socket;
+    // The request timer only starts after the HTTP upgrade. A stalled
+    // listener may accept TCP without ever opening the WebSocket.
+    this.connectTimer = setTimeout(() => {
+      if (this.ws === socket && socket.readyState === WebSocket.CONNECTING) {
+        socket.close(4008, "Gateway connection timed out");
+      }
+    }, DEFAULT_REQUEST_TIMEOUT_MS);
 
-    this.ws.addEventListener("open", () => {
+    socket.addEventListener("open", () => {
+      if (this.ws !== socket) return;
       this.queueConnect();
     });
 
-    this.ws.addEventListener("message", (ev) => {
+    socket.addEventListener("message", (ev) => {
+      if (this.ws !== socket) return;
       this.handleMessage(String(ev.data ?? ""));
     });
 
-    this.ws.addEventListener("close", (ev) => {
+    socket.addEventListener("close", (ev) => {
+      if (this.ws !== socket) return;
+      if (this.connectTimer) clearTimeout(this.connectTimer);
+      this.connectTimer = null;
       const reason = String(ev.reason ?? "");
       this.ws = null;
       this.flushPending(new Error(`gateway closed (${ev.code}): ${reason}`));
@@ -269,7 +282,7 @@ export class GatewayClient {
       this.scheduleReconnect();
     });
 
-    this.ws.addEventListener("error", () => {
+    socket.addEventListener("error", () => {
       // close handler will fire
     });
   }
@@ -305,13 +318,15 @@ export class GatewayClient {
       locale: navigator.language,
     };
 
+    const socket = this.ws;
     void this.request<GatewayHelloOk>("connect", params)
       .then((hello) => {
+        if (this.ws !== socket) return;
         this.backoffMs = 800;
         this.opts.onHello?.(hello);
       })
       .catch(() => {
-        this.ws?.close(4008, "connect failed");
+        if (this.ws === socket) socket?.close(4008, "connect failed");
       });
   }
 
