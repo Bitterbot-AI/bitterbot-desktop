@@ -127,6 +127,7 @@ export function ensureMemoryIndexSchema(params: {
   ensureColumn(params.db, "chunks", "last_dreamed_at", "INTEGER");
   ensureColumn(params.db, "chunks", "version", "INTEGER DEFAULT 1");
   ensureColumn(params.db, "chunks", "parent_id", "TEXT");
+  ensureColumn(params.db, "chunks", "session_turns", "TEXT");
 
   params.db.exec(`CREATE INDEX IF NOT EXISTS idx_chunks_path ON chunks(path);`);
   params.db.exec(`CREATE INDEX IF NOT EXISTS idx_chunks_source ON chunks(source);`);

@@ -543,6 +543,8 @@ function decorateCitations(results: MemorySearchResult[], include: boolean): Mem
 }
 
 function formatCitation(entry: MemorySearchResult): string {
+  if (entry.turnLines?.length)
+    return entry.turnLines.map((line) => entry.path + "#L" + line).join(", ");
   const lineRange =
     entry.startLine === entry.endLine
       ? `#L${entry.startLine}`

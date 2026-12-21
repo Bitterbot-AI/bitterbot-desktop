@@ -1,7 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { truncateUtf16Safe } from "../utils.js";
 import { cosineSimilarity, parseEmbedding } from "./internal.js";
-
+import { recallTerms } from "./recall-query.js";
+import { activeCandidates } from "./retrieval-policy.js";
+import {
+  asksForEarlierReply,
+  rankSessionPassages,
+  sessionCandidateLimit,
+} from "./session-ranking.js";
 /**
  * Extract the most query-relevant window from a chunk of text.
  *
@@ -12,7 +18,12 @@ import { cosineSimilarity, parseEmbedding } from "./internal.js";
  * Falls back to head-truncation when there are no query-term matches
  * (pure vector-similarity hit) or when the text fits within the limit.
  */
-function extractQuerySnippet(text: string, maxChars: number, query?: string): string {
+export function extractQuerySnippet(
+  text: string,
+  maxChars: number,
+  query?: string,
+  source?: string,
+): string {
   if (!text || text.length <= maxChars) {
     return text;
   }
@@ -20,13 +31,38 @@ function extractQuerySnippet(text: string, maxChars: number, query?: string): st
     return truncateUtf16Safe(text, maxChars);
   }
 
-  // Extract meaningful query terms (>2 chars, lowercased)
-  const terms = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((t) => t.length > 2)
-    .map((t) => t.replace(/[^a-z0-9]/g, ""))
-    .filter(Boolean);
+  // Keep the full user statement and its speaker marker when it fits.
+  // Do not apply transcript heuristics to author files or quoted examples.
+  const contentTerms = recallTerms(query);
+  if (
+    source === "sessions" &&
+    contentTerms.length &&
+    text.includes("User: ") &&
+    !asksForEarlierReply(query)
+  ) {
+    const wanted = new Set(contentTerms.length === 12 ? recallTerms(query, 32) : contentTerms);
+    let best = 0,
+      at = -1;
+    for (const match of text.matchAll(/^User: [^\n]*/gm)) {
+      const line = match[0];
+      if (line.length > maxChars) continue;
+      const words =
+        line
+          .slice(6)
+          .toLowerCase()
+          .match(/[\p{L}\p{N}_]+/gu) ?? [];
+      const score = new Set(words.filter((word) => wanted.has(word))).size;
+      if (score > best) {
+        best = score;
+        at = match.index;
+      }
+    }
+    if (at >= 0) return truncateUtf16Safe(text.slice(at), maxChars);
+  }
+
+  const terms = contentTerms.length
+    ? contentTerms
+    : [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])].slice(0, 12);
 
   if (terms.length === 0) {
     return truncateUtf16Safe(text, maxChars);
@@ -57,28 +93,31 @@ function extractQuerySnippet(text: string, maxChars: number, query?: string): st
   let bestStart = 0;
   let bestCount = 0;
 
+  let firstHit = 0;
+  let end = 0;
   for (let i = 0; i < hits.length; i++) {
-    const windowStart = Math.max(0, hits[i] - 50); // small left padding for context
-    const windowEnd = windowStart + maxChars;
-    let count = 0;
-    for (let j = i; j < hits.length && hits[j] < windowEnd; j++) {
-      count++;
-    }
+    const windowStart = Math.max(0, hits[i] - Math.min(50, Math.floor(maxChars / 4)));
+    while (end < hits.length && hits[end] < windowStart + maxChars) end++;
+    const count = end - i;
     if (count > bestCount) {
       bestCount = count;
       bestStart = windowStart;
+      firstHit = hits[i];
     }
   }
 
+  // Keep the preceding sentence when the first matching word is mid-turn.
+  const previousBreak = text.lastIndexOf("\n", bestStart);
+  if (bestStart - previousBreak < maxChars / 2) bestStart = previousBreak + 1;
   // Snap to sentence/line boundary if possible
   const searchStart = Math.max(0, bestStart - 30);
   const lineBreak = text.indexOf("\n", searchStart);
-  if (lineBreak >= 0 && lineBreak <= bestStart + 50) {
+  if (lineBreak >= 0 && lineBreak < firstHit && lineBreak <= bestStart + 50) {
     bestStart = lineBreak + 1;
   }
 
-  const extracted = text.slice(bestStart, bestStart + maxChars);
-  return extracted;
+  if (/[\uDC00-\uDFFF]/.test(text[bestStart])) bestStart++;
+  return truncateUtf16Safe(text.slice(bestStart), maxChars);
 }
 
 const vectorToBlob = (embedding: number[]): Buffer =>
@@ -263,6 +302,8 @@ export async function searchKeyword(params: {
   snippetMaxChars: number;
   sourceFilter: { sql: string; params: SearchSource[] };
   buildFtsQuery: (raw: string) => string | null;
+  diversifySessions?: boolean;
+  allowSession?: (path: string) => boolean;
   bm25RankToScore: (rank: number) => number;
 }): Promise<Array<SearchRowResult & { textScore: number }>> {
   if (params.limit <= 0) {
@@ -275,16 +316,21 @@ export async function searchKeyword(params: {
 
   const rows = params.db
     .prepare(
-      `SELECT f.id, f.path, f.source, f.start_line, f.end_line, f.text,\n` +
+      `SELECT c.id, c.path, c.source, c.start_line, c.end_line, c.text,\n` +
         `       bm25(${params.ftsTable}) AS rank,\n` +
         `       c.importance_score, c.updated_at, c.last_accessed_at, c.emotional_valence\n` +
         `  FROM ${params.ftsTable} f\n` +
         `  JOIN chunks c ON c.id = f.id\n` +
-        ` WHERE ${params.ftsTable} MATCH ? AND f.model = ?${params.sourceFilter.sql}\n` +
-        ` ORDER BY rank ASC\n` +
+        ` WHERE ${params.ftsTable} MATCH ? AND f.model = ? AND c.model=f.model AND f.source=c.source AND f.text=c.text${params.sourceFilter.sql}\n` +
+        ` ORDER BY rank ASC, f.rowid ASC\n` +
         ` LIMIT ?`,
     )
-    .all(ftsQuery, params.providerModel, ...params.sourceFilter.params, params.limit) as Array<{
+    .all(
+      ftsQuery,
+      params.providerModel,
+      ...params.sourceFilter.params,
+      params.diversifySessions ? sessionCandidateLimit(params.limit) : params.limit,
+    ) as Array<{
     id: string;
     path: string;
     source: SearchSource;
@@ -298,7 +344,18 @@ export async function searchKeyword(params: {
     emotional_valence: number | null;
   }>;
 
-  return rows.map((row) => {
+  const live = params.diversifySessions
+    ? activeCandidates(
+        params.db,
+        rows.filter(
+          (r) => r.source !== "sessions" || !params.allowSession || params.allowSession(r.path),
+        ),
+      )
+    : rows;
+  const ranked = params.diversifySessions
+    ? rankSessionPassages(live, params.query).slice(0, params.limit)
+    : live;
+  return ranked.map((row) => {
     const textScore = params.bm25RankToScore(row.rank);
     return {
       id: row.id,
@@ -307,7 +364,12 @@ export async function searchKeyword(params: {
       endLine: row.end_line,
       score: textScore,
       textScore,
-      snippet: extractQuerySnippet(row.text, params.snippetMaxChars, params.query),
+      snippet: extractQuerySnippet(
+        row.text,
+        params.snippetMaxChars,
+        params.query,
+        params.diversifySessions ? row.source : undefined,
+      ),
       source: row.source,
       importanceScore: row.importance_score ?? 1.0,
       updatedAt: row.updated_at ?? Date.now(),

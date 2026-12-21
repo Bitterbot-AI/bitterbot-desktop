@@ -28,8 +28,9 @@ import {
   type MemoryChunk,
   type MemoryFileEntry,
 } from "./internal.js";
-import { isSessionPassageSuppressed } from "./memory-suppressions.js";
+import { inSavepoint, isSessionPassageSuppressed } from "./memory-suppressions.js";
 import type { SessionFileEntry } from "./session-files.js";
+import { turnLocations } from "./turn-locations.js";
 import type { MemorySource } from "./types.js";
 
 const VECTOR_TABLE = "chunks_vec";
@@ -858,7 +859,7 @@ class MemoryManagerEmbeddingOps {
 
   private async indexFile(
     entry: MemoryFileEntry | SessionFileEntry,
-    options: { source: MemorySource; content?: string },
+    options: { source: MemorySource; content?: string; previousHash?: string },
   ) {
     const content = options.content ?? (await fs.readFile(entry.absPath, "utf-8"));
     // Only the owner's own conversations may teach preferences about the owner;
@@ -874,8 +875,41 @@ class MemoryManagerEmbeddingOps {
         (chunk) => chunk.text.trim().length > 0,
       ),
     );
+    let positions: Map<MemoryChunk, string> | undefined;
     if (options.source === "sessions" && "lineMap" in entry) {
+      positions = turnLocations(chunks, content.split("\n"), entry.lineMap, entry.timestamps);
       remapChunkLines(chunks, entry.lineMap);
+      // A legacy digest covers the same redacted transcript and source lines.
+      // Backfill positions in place, without replaying learning, changing a
+      // lifecycle or embedding, or bringing a removed passage back.
+      if (options.previousHash && options.previousHash.split(":")[0] === entry.hash.split(":")[0]) {
+        const locations = positions;
+        inSavepoint(this.db, "turn_metadata", () => {
+          const updated = this.db
+            .prepare(
+              "UPDATE files SET hash=?,mtime=?,size=? WHERE path=? AND source='sessions' AND hash=?",
+            )
+            .run(entry.hash, entry.mtimeMs, entry.size, entry.path, options.previousHash);
+          if (!updated.changes) return;
+          const write = this.db.prepare(
+            "UPDATE chunks SET session_turns=? WHERE id=? AND path=? AND source='sessions' AND origin='session' AND hash=? AND text=?",
+          );
+          for (const chunk of chunks) {
+            const id = hashText(
+              [
+                "sessions",
+                entry.path,
+                chunk.startLine,
+                chunk.endLine,
+                chunk.hash,
+                this.provider.model,
+              ].join(":"),
+            );
+            write.run(locations.get(chunk) ?? null, id, entry.path, chunk.hash, chunk.text);
+          }
+        });
+        return;
+      }
     }
     // Gate the batch-vs-fallback choice through the cooldown check so a batch
     // path disabled by transient failures gets retried once the cooldown passes.
@@ -1016,9 +1050,10 @@ class MemoryManagerEmbeddingOps {
           `INSERT INTO chunks (id, path, source, start_line, end_line, hash, model, text, embedding,
              updated_at, emotional_valence, origin, memory_type,
              semantic_type, lifecycle, created_at, governance_json,
-             hormonal_dopamine, hormonal_cortisol, hormonal_oxytocin, skill_category)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             hormonal_dopamine, hormonal_cortisol, hormonal_oxytocin, skill_category, session_turns)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
+             session_turns=excluded.session_turns,
              skill_category=COALESCE(excluded.skill_category, chunks.skill_category),
              hash=excluded.hash,
              model=excluded.model,
@@ -1067,6 +1102,7 @@ class MemoryManagerEmbeddingOps {
           // crystal-creation paths fixed in v57. The containing folder IS the
           // canonical skill key (same rule the bootstrap uses).
           options.source === "skills" ? skillCategoryFromPath(entry.path) : null,
+          positions?.get(chunk) ?? null,
         );
       // Extract user preferences from session content
       if (learnPreferences && this.userModelManager) {

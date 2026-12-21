@@ -27,6 +27,8 @@ export type MemorySearchResult = {
   /** PLAN-58: how `score` was produced. Absent on guest searches. */
   fusion?: import("./hybrid.js").HybridFusion;
   citation?: string;
+  /** Individual JSONL lines quoted in a composite owner search result. */
+  turnLines?: number[];
   crystal?: import("./crystal-types.js").KnowledgeCrystal;
   /**
    * PLAN-24 HORMA Phase 0: provenance pointers to the raw source this memory was

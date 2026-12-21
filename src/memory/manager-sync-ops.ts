@@ -924,7 +924,11 @@ class MemoryManagerSyncOps {
         this.resetSessionDelta(absPath, entry.size);
         return;
       }
-      await this.indexFile(entry, { source: "sessions", content: entry.content });
+      await this.indexFile(entry, {
+        source: "sessions",
+        content: entry.content,
+        previousHash: params.needsFullReindex ? undefined : record?.hash,
+      });
       this.resetSessionDelta(absPath, entry.size);
       if (params.progress) {
         params.progress.completed += 1;

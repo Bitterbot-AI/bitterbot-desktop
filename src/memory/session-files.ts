@@ -81,6 +81,7 @@ export type SessionFileEntry = {
   content: string;
   /** Maps each content line (0-indexed) to its 1-indexed JSONL source line. */
   lineMap: number[];
+  timestamps: (number | null)[];
 };
 
 export async function listSessionFilesForAgent(
@@ -141,14 +142,27 @@ export function extractSessionText(content: unknown): string | null {
   return parts.join(" ");
 }
 
+function messageTime(at: unknown): number | null {
+  const ms =
+    typeof at === "number"
+      ? at
+      : typeof at === "string" && /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/i.test(at)
+        ? Date.parse(at)
+        : NaN;
+  // Reject seconds accidentally supplied in place of epoch milliseconds.
+  return Number.isSafeInteger(ms) && ms >= 1e12 && ms < 253402300800000 ? ms : null;
+}
+
 export async function buildSessionEntry(absPath: string): Promise<SessionFileEntry | null> {
   try {
     if (isPrivateTranscript(absPath)) return null;
-    const stat = await fs.stat(absPath);
+    const stat = await fs.lstat(absPath);
+    if (!stat.isFile() || stat.nlink !== 1) return null;
     const raw = await fs.readFile(absPath, "utf-8");
     const lines = raw.split("\n");
     const collected: string[] = [];
     const lineMap: number[] = [];
+    const timestamps: (number | null)[] = [];
     for (let jsonlIdx = 0; jsonlIdx < lines.length; jsonlIdx++) {
       const line = lines[jsonlIdx];
       if (!line.trim()) {
@@ -168,7 +182,7 @@ export async function buildSessionEntry(absPath: string): Promise<SessionFileEnt
         continue;
       }
       const message = (record as { message?: unknown }).message as
-        | { role?: unknown; content?: unknown }
+        | { role?: unknown; content?: unknown; timestamp?: unknown }
         | undefined;
       if (!message || typeof message.role !== "string") {
         continue;
@@ -184,6 +198,10 @@ export async function buildSessionEntry(absPath: string): Promise<SessionFileEnt
       const label = message.role === "user" ? "User" : "Assistant";
       collected.push(`${label}: ${safe}`);
       lineMap.push(jsonlIdx + 1);
+      timestamps.push(
+        messageTime(message.timestamp) ??
+          messageTime((record as { timestamp?: unknown }).timestamp),
+      );
     }
     const content = collected.join("\n");
     return {
@@ -191,7 +209,10 @@ export async function buildSessionEntry(absPath: string): Promise<SessionFileEnt
       absPath,
       mtimeMs: stat.mtimeMs,
       size: stat.size,
-      hash: hashText(content + "\n" + lineMap.join(",")),
+      // Keep the legacy content fingerprint separate. A metadata-only
+      // upgrade must not replay learning or send history for re-embedding.
+      hash: hashText(content + "\n" + lineMap.join(",")) + ":" + hashText(timestamps.join(",")),
+      timestamps,
       content,
       lineMap,
     };

@@ -208,6 +208,7 @@ import { resolveLearningConfig } from "./procedural-learning-contract.js";
 import { ProceduralLearningStore } from "./procedural-learning-store.js";
 import { ProceduralLearning } from "./procedural-learning.js";
 import { ProspectiveMemoryEngine } from "./prospective-memory.js";
+import { buildRecallFtsQuery } from "./recall-query.js";
 import { computeRecencyBoost, type RecencyConfig } from "./recency-boost.js";
 import { ReconsolidationEngine } from "./reconsolidation.js";
 import { readRegistryProvenances } from "./registry-provenance.js";
@@ -232,6 +233,7 @@ import { MemoryScheduler } from "./scheduler.js";
 import { attachResultMetadata } from "./search-result-metadata.js";
 import { runSeedCrystalMigration, runSkillBootstrap } from "./seed-crystal-migration.js";
 import { SessionCoherenceTracker } from "./session-coherence.js";
+import { localOwner, withSessionEvidence } from "./session-evidence.js";
 import { extractSessionFacts, type HormonalBias } from "./session-extractor.js";
 import { listSessionFilesForAgent, personalTranscriptFilter } from "./session-files.js";
 import { formatHandoverBrief, handoverPath, briefToChunkText } from "./session-handover.js";
@@ -1484,6 +1486,18 @@ export class MemoryIndexManager implements MemorySearchManager {
     if (opts?.observe !== false) {
       this.recordRetrievalEvidence(query, results, opts?.sessionKey, opts?.caller);
     }
+    if (opts?.caller === "memory_search") {
+      return withSessionEvidence(
+        this.db,
+        this.agentId,
+        resolveStorePath(this.cfg.session?.store, { agentId: this.agentId }),
+        opts.sessionKey,
+        query,
+        results,
+        SNIPPET_MAX_CHARS,
+        (r) => this.resultChunkIds.get(r) ?? (r as { id?: string }).id,
+      );
+    }
     return results;
   }
 
@@ -1676,6 +1690,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       /** See search(): the instant the query is asked, for age-dependent boosts. */
       now?: number;
       guest?: boolean;
+      caller?: string;
     },
     layers?: SearchLayerCounts,
   ): Promise<MemorySearchResult[]> {
@@ -1701,11 +1716,20 @@ export class MemoryIndexManager implements MemorySearchManager {
       Math.max(1, Math.floor(maxResults * hybrid.candidateMultiplier)),
     );
 
+    const ownerSearch =
+      hybrid.mergeStrategy === "rrf" &&
+      !opts?.guest &&
+      opts?.caller === "memory_search" &&
+      localOwner(this.agentId, opts.sessionKey);
     const keywords = hybrid.enabled
-      ? await this.searchKeyword(cleaned, candidates).catch(() => [])
+      ? await this.searchKeyword(cleaned, candidates, ownerSearch).catch(() => [])
       : [];
 
-    const queryVec = (await this.embedQueryWithTimeout(cleaned)) as number[];
+    const queryVec = await this.embedQueryWithTimeout(cleaned).catch((err: unknown) => {
+      if (!ownerSearch || !keywords.length) throw err;
+      log.debug("memory search: query embedding unavailable, using lexical results");
+      return [];
+    });
     const hasVector = queryVec.some((v) => v !== 0);
     const vectors = hasVector
       ? await this.searchVector(queryVec, candidates, cleaned).catch(() => [])
@@ -1805,6 +1829,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       sageKeywordTopIds = typedKeyword.slice(0, 5).map((r) => r.id);
 
       const merged = mergeHybridResultsRRF({
+        preserveKeywordOrder: ownerSearch && /\s/.test(cleaned),
         vector: typedVector.map((r) => ({
           id: r.id,
           path: r.path,
@@ -2325,6 +2350,7 @@ export class MemoryIndexManager implements MemorySearchManager {
   private async searchKeyword(
     query: string,
     limit: number,
+    ownerSearch = false,
   ): Promise<
     Array<MemorySearchResult & { id: string; textScore: number; importanceScore: number }>
   > {
@@ -2332,17 +2358,42 @@ export class MemoryIndexManager implements MemorySearchManager {
       return [];
     }
     const sourceFilter = this.buildSourceFilter("f");
-    const results = await searchKeyword({
-      db: this.db,
-      ftsTable: FTS_TABLE,
-      providerModel: this.provider.model,
-      query,
-      limit,
-      snippetMaxChars: SNIPPET_MAX_CHARS,
-      sourceFilter,
-      buildFtsQuery: (raw) => this.buildFtsQuery(raw),
-      bm25RankToScore,
-    });
+    const diversify = ownerSearch && /\s/.test(query);
+    const run = (build: (q: string) => string | null, diversifySessions = false) =>
+      searchKeyword({
+        db: this.db,
+        ftsTable: FTS_TABLE,
+        providerModel: this.provider.model,
+        query,
+        limit,
+        snippetMaxChars: SNIPPET_MAX_CHARS,
+        sourceFilter,
+        buildFtsQuery: build,
+        diversifySessions,
+        allowSession: diversifySessions
+          ? personalTranscriptFilter(
+              this.agentId,
+              resolveStorePath(this.cfg.session?.store, { agentId: this.agentId }),
+            )
+          : undefined,
+        bm25RankToScore,
+      });
+    if (diversify) {
+      const exact = await run((raw) => {
+        const tokens = raw.match(/[\p{L}\p{N}_]+/gu) ?? [];
+        return tokens.length && tokens.length <= 32
+          ? tokens.map((t) => '"' + t + '"').join(" AND ")
+          : null;
+      });
+      const relaxed = await run(buildRecallFtsQuery, true);
+      // Preserve exact matches and fill remaining slots with independent
+      // conversations. RRF preserves this order separately from the BM25 scores.
+      const seen = new Set(exact.map((r) => r.id));
+      const ranked = [...exact, ...relaxed.filter((r) => !seen.has(r.id))].slice(0, limit);
+      if (ranked.length)
+        return ranked.map((r) => ({ ...r, source: r.source as MemorySearchResult["source"] }));
+    }
+    const results = await run((raw) => this.buildFtsQuery(raw));
     return results.map(
       (entry) =>
         entry as MemorySearchResult & { id: string; textScore: number; importanceScore: number },

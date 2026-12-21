@@ -409,6 +409,8 @@ export type HybridGraphResult = {
 };
 
 export function mergeHybridResultsRRF(params: {
+  /** Owner searches may have already ranked the passages. Preserve native BM25 scores for telemetry. */
+  preserveKeywordOrder?: boolean;
   vector: HybridVectorResult[];
   keyword: HybridKeywordResult[];
   /** Optional PLAN-18 graph-reader channel. */
@@ -515,7 +517,9 @@ export function mergeHybridResultsRRF(params: {
 
   // Sort each modality by its native score, assign 1-based ranks
   const vectorSorted = [...params.vector].toSorted((a, b) => b.vectorScore - a.vectorScore);
-  const keywordSorted = [...params.keyword].toSorted((a, b) => b.textScore - a.textScore);
+  const keywordSorted = params.preserveKeywordOrder
+    ? params.keyword
+    : [...params.keyword].toSorted((a, b) => b.textScore - a.textScore);
   const graphSorted = params.graph
     ? [...params.graph].toSorted((a, b) => b.graphScore - a.graphScore)
     : [];

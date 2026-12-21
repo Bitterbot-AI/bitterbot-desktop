@@ -66,9 +66,49 @@ beforeEach(() => {
 });
 
 describe("memory search citations", () => {
+  it("requests answer evidence and cites only the selected transcript lines", async () => {
+    searchImpl = async () => [
+      {
+        path: "sessions/trip.jsonl",
+        startLine: 3,
+        endLine: 17,
+        turnLines: [3, 17],
+        score: 0.8,
+        snippet: "User: Monday.\nUser: Moved to Friday.",
+        source: "sessions",
+      },
+    ];
+    const tool = createMemorySearchTool({
+      config: {
+        memory: { citations: "on" as const },
+        agents: { list: [{ id: "main", default: true }] },
+      },
+      agentSessionKey: "agent:main:main",
+    });
+    if (!tool) throw Error("tool missing");
+    const response = await tool.execute("turns", { query: "When is my trip?" });
+    expect(stubManager.search).toHaveBeenLastCalledWith(
+      "When is my trip?",
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+        caller: "memory_search",
+      }),
+    );
+    expect(response.details).toMatchObject({
+      results: [
+        {
+          citation: "sessions/trip.jsonl#L3, sessions/trip.jsonl#L17",
+        },
+      ],
+    });
+  });
+
   it("appends source information when citations are enabled", async () => {
     backend = "builtin";
-    const cfg = { memory: { citations: "on" }, agents: { list: [{ id: "main", default: true }] } };
+    const cfg = {
+      memory: { citations: "on" as const },
+      agents: { list: [{ id: "main", default: true }] },
+    };
     const tool = createMemorySearchTool({ config: cfg });
     if (!tool) {
       throw new Error("tool missing");
@@ -81,7 +121,10 @@ describe("memory search citations", () => {
 
   it("leaves snippet untouched when citations are off", async () => {
     backend = "builtin";
-    const cfg = { memory: { citations: "off" }, agents: { list: [{ id: "main", default: true }] } };
+    const cfg = {
+      memory: { citations: "off" as const },
+      agents: { list: [{ id: "main", default: true }] },
+    };
     const tool = createMemorySearchTool({ config: cfg });
     if (!tool) {
       throw new Error("tool missing");
@@ -94,7 +137,7 @@ describe("memory search citations", () => {
 
   it("honors auto mode for direct chats", async () => {
     const cfg = {
-      memory: { citations: "auto" },
+      memory: { citations: "auto" as const },
       agents: { list: [{ id: "main", default: true }] },
     };
     const tool = createMemorySearchTool({
@@ -112,7 +155,7 @@ describe("memory search citations", () => {
   it("suppresses citations for auto mode in group chats", async () => {
     backend = "builtin";
     const cfg = {
-      memory: { citations: "auto" },
+      memory: { citations: "auto" as const },
       agents: { list: [{ id: "main", default: true }] },
     };
     const tool = createMemorySearchTool({
