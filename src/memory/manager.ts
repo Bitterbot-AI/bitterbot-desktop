@@ -1725,7 +1725,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       ? await this.searchKeyword(cleaned, candidates, ownerSearch).catch(() => [])
       : [];
 
-    const queryVec = await this.embedQueryWithTimeout(cleaned).catch((err: unknown) => {
+    const queryVec: number[] = await this.embedQueryWithTimeout(cleaned).catch((err: unknown) => {
       if (!ownerSearch || !keywords.length) throw err;
       log.debug("memory search: query embedding unavailable, using lexical results");
       return [];
