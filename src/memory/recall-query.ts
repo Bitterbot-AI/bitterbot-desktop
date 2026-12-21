@@ -1,7 +1,3 @@
-/** Shared by the assistant prompt and the bounded evidence evaluation. */
-export const RECALL_COVERAGE_GUIDANCE =
-  "Search results are excerpts. For totals across events, verify the full date range, deduplicate repeated mentions and check for missing events. One matching example cannot establish a total. If coverage is incomplete, give only the confirmed part and say the total is unknown.";
-
 /**
  * Minimal English stopword set for the recall FTS fallback. Only needs to
  * strip the glue words of a conversational sentence; bm25 handles the rest.
