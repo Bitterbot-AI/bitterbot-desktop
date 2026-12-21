@@ -457,7 +457,7 @@ export function CircleMessageList({
                       </div>
                     )}
                     <DropdownMenuItem onSelect={() => onReply(m)}>
-                      <Reply /> Reply to {name}
+                      <Reply /> {m.kind === "ask" && m.threadId ? "Answer" : "Reply to"} {name}
                     </DropdownMenuItem>
                     {m.envelopeId && onThread && (
                       <DropdownMenuItem onSelect={() => onThread(m)}>Open thread</DropdownMenuItem>
@@ -605,6 +605,16 @@ export function CircleMessageList({
                   <div className="text-sm break-words">
                     <CircleMarkdown text={display.text} />
                   </div>
+                )}
+                {m.kind === "ask" && m.threadId && !m.deleted && (
+                  <button
+                    type="button"
+                    className="mt-1 min-h-11 inline-flex items-center gap-1 text-xs text-circle-you font-semibold"
+                    onClick={() => onReply(m)}
+                  >
+                    <Reply className="size-3.5" />
+                    Answer question
+                  </button>
                 )}
                 {(() => {
                   // M2: only while the named member is still on OUR roster

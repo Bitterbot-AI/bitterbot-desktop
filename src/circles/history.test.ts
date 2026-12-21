@@ -115,6 +115,27 @@ describe("resumable Circle history", () => {
     });
     expect(bob.canvasCards(circle)).toHaveLength(0);
   });
+  it("resumes signed chat pages across a gap without duplicating or restoring deleted messages", async () => {
+    databases.delete("bob.test");
+    const ids: string[] = [];
+    for (let i = 0; i < 19; i++)
+      ids.push((await ana.sendMessage({ circleId: circle, text: "line " + i })).envelopeId);
+    expect(bob.messages(circle)).toHaveLength(0);
+    await bob.syncEvents(circle);
+    expect(bob.messages(circle)).toHaveLength(16);
+    await bob.syncEvents(circle);
+    expect(bob.messages(circle)).toHaveLength(19);
+    await bob.syncEvents(circle);
+    expect(bob.messages(circle)).toHaveLength(19);
+    expect(new Set(bob.messages(circle).map((m) => m.envelopeId))).toEqual(new Set(ids));
+    anaDb
+      .prepare("UPDATE circle_messages SET deleted_at=1,content='' WHERE envelope_id=?")
+      .run(ids[0]!);
+    expect(
+      anaDb.prepare("SELECT seq FROM circle_chat_archive WHERE envelope_id=?").get(ids[0]!),
+    ).toBeUndefined();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     for (const db of databases.values()) db.close();
@@ -167,6 +188,36 @@ describe("resumable Circle history", () => {
     expect(bob.canvasCards(circle)).toHaveLength(0);
     expect(bob.canvasCards(invite.circleId)).toHaveLength(0);
     expect(bob.historyStatus(circle)).toMatchObject({ state: "limited", reason: "invalid" });
+  });
+
+  it("checks signed chat separately from canvas history and rejects edited content", async () => {
+    databases.delete("bob.test");
+    await ana.sendMessage({ circleId: circle, text: "Original" });
+    changeReply = (outcome) => {
+      if (outcome.ok) {
+        const page = outcome.result as {
+          chat: { items: { envelope: { body: { text: string } } }[] };
+        };
+        page.chat.items[0]!.envelope.body.text = "Changed";
+      }
+      return outcome;
+    };
+    await bob.syncEvents(circle);
+    expect(bob.historyStatus(circle)).toMatchObject({ state: "limited", reason: "invalid" });
+    expect(bob.messages(circle)).toHaveLength(0);
+    changeReply = undefined;
+    await bob.syncEvents(circle);
+    expect(bob.messages(circle)[0]?.content).toContain("Original");
+  });
+
+  it("allows the original author to re-share old messages without accepting expired ledger events", async () => {
+    databases.delete("bob.test");
+    await ana.sendMessage({ circleId: circle, text: "Original" });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 86400000);
+    expect(ana.sharePreviousChat(circle, [bob.pubkey]).shared).toBe(1);
+    await bob.syncEvents(circle);
+    expect(bob.messages(circle)[0]?.content).toContain("Original");
+    expect(bob.historyStatus(circle)).toMatchObject({ state: "limited", reason: "expired" });
   });
 
   it("reports old envelopes as incomplete without relaxing the replay window", async () => {

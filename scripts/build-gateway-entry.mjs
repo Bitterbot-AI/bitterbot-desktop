@@ -34,7 +34,7 @@ const stripShebangPlugin = {
   name: "strip-shebang",
   setup(b) {
     b.onLoad({ filter: /src[\\/]entry\.ts$/ }, (args) => {
-      const contents = readFileSync(args.path, "utf-8").replace(/^#!.*\n/, "");
+      const contents = readFileSync(args.path, "utf-8").replace(/^#![^\r\n]*\r?\n/, "");
       return { contents, loader: "ts" };
     });
   },

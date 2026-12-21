@@ -28,6 +28,20 @@
 
 The exit conditions include device, mixed-version and user studies that still require validation. Hold expansion of assistant features until first participation succeeds.
 
+### Phases 13–15 implementation
+
+Phase 13 ships member-only independent answers and passes. The comparison
+shows each position and its evidence without merging dissent into a vote.
+Phase 14 adds three named private helpers that use the owner's configured model.
+The owner approves each bounded request and reviews any later publication
+separately. The feature does not give an outside agent access to the room.
+
+Phase 15 includes an [offline observation kit](../../benchmarks/circles/README.md)
+and repeatable synthetic browser tests. Human trials and 14-day follow-ups
+are outstanding. Keep the expanded features in local testing until the
+applicable participation, privacy and accessibility checks are complete.
+Guest hosting and the existing guest pilot boundaries are unchanged.
+
 ## The first five screens
 
 1. **Host chooses Ask a guest** on a decision. Use a separate action from **Invite a member**. Show a phone-sized preview of the exact question and options, who will see the choice, the expiry and whether the host must approve access. Omit the room name, member list, votes, attachments, source messages and prompts by default. Require a fresh preview if the question changes. Generate one link per person, with Copy and QR. Never send on the host’s behalf.

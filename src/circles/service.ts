@@ -69,7 +69,12 @@ import {
   type BoxKeyPair,
   type SealedBlob,
 } from "./box-crypto.js";
-import { compileBriefingIfDue, latestBriefing, type CompiledBriefing } from "./briefing.js";
+import {
+  BRIEFING_WINDOW_MS,
+  compileBriefingIfDue,
+  latestBriefing,
+  type CompiledBriefing,
+} from "./briefing.js";
 import {
   computeCanvasCards,
   computeCanvasState,
@@ -77,6 +82,7 @@ import {
   type CanvasCard,
   type CanvasState,
 } from "./canvas.js";
+import { archiveSent, releaseMyHistory, withChat, type ChatPage } from "./chat-history.js";
 import { circleP2pAvailable, dialCircleRpc, getLocalPeerId } from "./circle-p2p-transport.js";
 import { getCircleTopicBus } from "./circle-topic-transport.js";
 import { circleTopicId, type CircleTopicBus } from "./circle-topic.js";
@@ -91,6 +97,7 @@ import {
 } from "./envelope.js";
 import { saveSource, publicLink, unwrapWeb } from "./evidence.js";
 import { GuestDecisions } from "./guest-decisions.js";
+import { readHistoryPage, parseHistoryHeads, type HistoryJob } from "./history.js";
 import {
   claimHistory,
   circleHistoryStatus,
@@ -551,6 +558,13 @@ export class CirclesService {
         `circle ${circleId} already has ${MAX_CIRCLE_MEMBERS} active members; invites refused`,
       );
     }
+    // The inviter must also be reachable in the signed welcome roster.
+    // A mailbox-only join cannot rely on a later direct presence heartbeat.
+    if (hasMailboxRendezvous)
+      this.store.updateMemberEndpoints(circleId, this.pubkey, {
+        mailboxUrl: this.myMailboxUrl,
+        boxPubkey: this.boxKeys.publicKeyB64,
+      });
     const invite = createInvite(this.db, {
       circleId,
       circleName: circle.name,
@@ -1018,6 +1032,12 @@ export class CirclesService {
     const peers = this.peerMembers(circleId);
     const message = ["message", "ask", "answer"].includes(envelope.type);
     if (message) {
+      if (!envelope.body.system)
+        archiveSent(
+          this.db,
+          envelope,
+          peers.map((p) => p.memberPubkey),
+        );
       const insert = this.db.prepare(
         "INSERT INTO circle_deliveries (circle_id,envelope_id,peer,state,payload,updated_at) VALUES (?,?,?,'pending',?,?)",
       );
@@ -1170,6 +1190,20 @@ export class CirclesService {
       throw new Error(`circle ${args.circleId} is not active`);
     }
     if (!args.text.trim() || args.text.length > 8000) throw new Error("Enter 1–8,000 characters.");
+    if (kind === "answer" && args.replyTo) {
+      const question = this.db
+        .prepare(
+          "SELECT thread_id FROM circle_messages WHERE circle_id=? AND envelope_id=? AND kind='ask' AND deleted_at IS NULL",
+        )
+        .get(args.circleId, args.replyTo);
+      if (
+        typeof question?.thread_id !== "string" ||
+        !question.thread_id ||
+        (args.threadId && args.threadId !== question.thread_id)
+      )
+        throw new Error("That question is no longer available.");
+      args = { ...args, threadId: question.thread_id };
+    }
     const body: Record<string, JsonValue> = { text: args.text };
     if (args.agentAuthored) {
       body.agent_authored = true;
@@ -1291,12 +1325,24 @@ export class CirclesService {
     if (this.config.circles?.briefing?.enabled === false) {
       return null;
     }
-    return compileBriefingIfDue(this.db, { selfPubkey: this.pubkey });
+    const now = Date.now();
+    const global = compileBriefingIfDue(this.db, { selfPubkey: this.pubkey, now });
+    // Bound maintenance per turn. A newly joined circle has its own cadence.
+    const due = this.store
+      .getCirclesForMember(this.pubkey)
+      .find(
+        (c) => now - (latestBriefing(this.db, c.circleId)?.compiledAt ?? 0) >= BRIEFING_WINDOW_MS,
+      );
+    const scoped =
+      due &&
+      compileBriefingIfDue(this.db, { selfPubkey: this.pubkey, circleId: due.circleId, now });
+    return global ?? scoped ?? null;
   }
 
   /** The latest compiled briefing for the UI. */
-  briefing(): CompiledBriefing | null {
-    return latestBriefing(this.db);
+  briefing(circleId?: string): CompiledBriefing | null {
+    if (circleId !== undefined && !this.store.isWritable(circleId)) return null;
+    return latestBriefing(this.db, circleId);
   }
 
   /** Presence heartbeat to every connected circle (cheap, batched by caller). */
@@ -1412,6 +1458,18 @@ export class CirclesService {
         inner = null;
       }
       const method = inner?.method;
+      if (method === "circle/history.request" || method === "circle/history.page") {
+        try {
+          if (await this.handleMailedHistory(method, inner?.envelope)) {
+            ackIds.push(item.blobId);
+            dispatched++;
+          }
+        } catch {
+          log.debug("Invalid history frame");
+          ackIds.push(item.blobId);
+        }
+        continue;
+      }
 
       // §4 INVITER side: a sealed mailbox join request. Run it through the SAME
       // circle/join handler a direct dial hits, then mail the signed `welcome`
@@ -1854,6 +1912,30 @@ export class CirclesService {
     note: string;
   }): Promise<SendReport & { eventId: string; seq: number }> {
     const card = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
+    const checkView = () => {
+      const current = this.canvasCards(args.circleId).find((c) => c.cardId === args.cardId);
+      const [rev, kind, ...lines] = args.value.split("\n");
+      if (
+        !current ||
+        current.cardType !== "perspectives" ||
+        rev !== current.revision ||
+        !(
+          (kind === "answer" &&
+            lines.join("\n").trim() &&
+            args.value.length <= 2000 &&
+            args.note.length <= 1000) ||
+          (kind === "pass" && !lines.length && !args.note)
+        ) ||
+        current.slices.some(
+          (s) =>
+            s.authorPubkey === this.pubkey &&
+            s.slot === "perspective" &&
+            s.value.startsWith(rev + "\n"),
+        )
+      )
+        throw new Error("Use the current question and answer or pass only once.");
+    };
+    if (args.slot === "perspective") checkView();
     if (args.slot === "task-response") {
       const response = card && taskResponse(args.value, card.revision);
       if (
@@ -1876,6 +1958,7 @@ export class CirclesService {
     const prior = card?.slices.find((v) => v.slot === args.slot && v.authorPubkey === this.pubkey);
     return this.appendTabEvent({
       circleId: args.circleId,
+      beforeAppend: args.slot === "perspective" ? checkView : undefined,
       input: {
         type: "canvas.slice.put",
         cardId: args.cardId,
@@ -2350,6 +2433,7 @@ export class CirclesService {
   assistantState(circleId: string) {
     return {
       scopedReview: true,
+      namedHelpers: true,
       mode: assistantMode(this.db, circleId),
       enabled: this.agentDraftsEnabled(),
       model: resolveModelRef(this.config),
@@ -2815,7 +2899,11 @@ export class CirclesService {
     ];
     const target =
       destination ??
-      (draft.targetCardId ? "Canvas · " + (draft.targetSlot ?? "proposal") : "Chat reply");
+      (draft.targetCardId
+        ? "Canvas · " + (draft.targetSlot ?? "proposal")
+        : draft.scope?.answerTo
+          ? "Answer in the question thread"
+          : "Chat reply");
     const preview = {
       circleId,
       name: circle.name,
@@ -3006,7 +3094,9 @@ export class CirclesService {
                 : await this.sendMessage({
                     circleId: draft.circleId,
                     text,
+                    kind: draft.scope?.answerTo ? "answer" : "message",
                     replyTo:
+                      draft.scope?.answerTo ??
                       draft.summonEnvelopeId ??
                       (draft.scope?.action === "reply"
                         ? draft.scope.messageIds?.at(-1)
@@ -3157,6 +3247,95 @@ export class CirclesService {
     return this.recoverHistory(circleId);
   }
 
+  sharePreviousChat(circleId: string, audience: unknown) {
+    const peers = this.peerMembers(circleId)
+      .map((m) => m.memberPubkey)
+      .toSorted();
+    if (
+      !this.store.isWritable(circleId) ||
+      !peers.length ||
+      !Array.isArray(audience) ||
+      JSON.stringify(peers) !== JSON.stringify(audience.toSorted())
+    )
+      throw new Error("Membership changed. Review the audience again.");
+    return releaseMyHistory(this.db, this.key, circleId, peers);
+  }
+
+  // Only accept a signed response to a still outstanding request from that exact peer.
+  // Returning false leaves a transient failure unacknowledged for the next poll.
+  private async handleMailedHistory(method: string, raw: unknown): Promise<boolean> {
+    const { authorizeCircleEnvelope } = await import("../gateway/a2a/circles.js");
+    const auth = authorizeCircleEnvelope(this.db, raw, KNOWN_SCOPES.ledgerRead, {
+      expectedType: "presence",
+      maxSkewSeconds: MAILBOX_MAX_AGE_SECONDS,
+    });
+    if (!auth.ok) return !auth.error.message.includes("rate limited");
+    const e = auth.envelope;
+    const { circle_id: circleId, author_pubkey: peerPubkey, body } = e;
+    const peer = this.store.getMember(circleId, peerPubkey);
+    if (
+      !peer ||
+      !this.store.isWritable(circleId) ||
+      !this.store.memberHasScope(circleId, this.pubkey, KNOWN_SCOPES.ledgerRead) ||
+      body.to !== this.pubkey ||
+      body.history !== 1
+    )
+      return true;
+    if (method === "circle/history.request") {
+      const heads = parseHistoryHeads(body.heads);
+      if (
+        !heads ||
+        typeof body.chatAfter !== "number" ||
+        !peer.boxPubkey ||
+        !peer.mailboxUrl ||
+        body.page !== undefined
+      )
+        return true;
+      const result = withChat(
+        this.db,
+        circleId,
+        peerPubkey,
+        body.chatAfter,
+        readHistoryPage(this.db, circleId, heads),
+        true,
+      );
+      const response = makeCircleEnvelope(
+        "presence",
+        circleId,
+        { history: 1, to: peerPubkey, request: e.id, page: result as unknown as JsonValue },
+        this.key,
+      );
+      return this.postToMailbox(peer, "circle/history.page", response);
+    }
+    if (typeof body.request !== "string" || !body.page) return true;
+    const row = this.db
+      .prepare(
+        "SELECT attempts,lease_until,requested_at FROM circle_history_sync WHERE circle_id=? AND peer_pubkey=? AND request_id=?",
+      )
+      .get(circleId, peerPubkey, body.request);
+    if (!row || Number(row.requested_at) < Date.now() - MAILBOX_MAX_AGE_SECONDS * 1000) return true;
+    if (Number(row.lease_until) > Date.now()) return false;
+    const lease = Date.now() + 30000;
+    this.db
+      .prepare(
+        "UPDATE circle_history_sync SET lease_until=?,request_id=NULL WHERE circle_id=? AND peer_pubkey=?",
+      )
+      .run(lease, circleId, peerPubkey);
+    await this.recoverPage(
+      { circleId, peerPubkey, lease, attempts: Number(row.attempts) },
+      body.page,
+    );
+    return true;
+  }
+
+  chatRevision(circleId: string): number {
+    return Number(
+      this.db
+        .prepare("SELECT TOTAL(chat_after) AS n FROM circle_history_sync WHERE circle_id=?")
+        .get(circleId)?.n ?? 0,
+    );
+  }
+
   historyStatus(circleId: string): CircleHistoryStatus | null {
     return circleHistoryStatus(this.db, circleId);
   }
@@ -3174,6 +3353,10 @@ export class CirclesService {
     }
     const job = claimHistory(this.db, Date.now(), circleId);
     if (!job) return { applied: 0, changed: false };
+    return this.recoverPage(job);
+  }
+
+  private async recoverPage(job: HistoryJob, mailed?: unknown) {
     let applied = 0;
     const finish = (state: HistoryState, reason?: HistoryReason) => {
       finishHistory(this.db, job, { state, reason, applied });
@@ -3188,35 +3371,68 @@ export class CirclesService {
       const member = this.store.getMember(job.circleId, job.peerPubkey);
       if (!member || !allowed()) return finish("limited", "membership");
       const canP2p = Boolean(member.peerId && this.p2pDialEnabled() && circleP2pAvailable());
-      if (!member.a2aUrl && !canP2p) return finish("waiting", "unreachable");
-      const ask = makeCircleEnvelope(
-        "presence",
-        job.circleId,
-        { heads: historyHeads(this.db, job.circleId) },
-        this.key,
-      );
-      let rpc: Awaited<ReturnType<typeof dialCircleRpc>> = canP2p
-        ? await dialCircleRpc(member.peerId as string, "circle/events.since", { envelope: ask })
-        : { ok: false, error: "p2p unavailable" };
-      if (!rpc.ok && !rpc.refused && member.a2aUrl) {
-        rpc = (await circleRpc(
-          this.fetchImpl,
-          member.a2aUrl,
-          "circle/events.since",
-          { envelope: ask },
-          this.dialOpts,
-        )) as Awaited<ReturnType<typeof dialCircleRpc>>;
-      }
-      if (!allowed()) return finish("limited", "membership");
-      if (!rpc.ok) {
-        if (rpc.error?.includes("rate limited")) return finish("waiting", "rate_limited");
-        return finish(
-          rpc.refused ? "limited" : "waiting",
-          rpc.refused ? "membership" : "unreachable",
+      const saved = this.db
+        .prepare(
+          "SELECT chat_after,request_id,requested_at FROM circle_history_sync WHERE circle_id=? AND peer_pubkey=?",
+        )
+        .get(job.circleId, job.peerPubkey);
+      let cursor = Number(saved?.chat_after ?? 0);
+      let data: unknown = mailed;
+      if (!data) {
+        const ask = makeCircleEnvelope(
+          "presence",
+          job.circleId,
+          {
+            heads: historyHeads(this.db, job.circleId),
+            history: 1,
+            to: member.memberPubkey,
+            chatAfter: cursor,
+          },
+          this.key,
         );
+        let rpc: Awaited<ReturnType<typeof dialCircleRpc>> = canP2p
+          ? await dialCircleRpc(member.peerId as string, "circle/events.since", { envelope: ask })
+          : { ok: false, error: "p2p unavailable" };
+        if (!rpc.ok && !rpc.refused && member.a2aUrl) {
+          rpc = (await circleRpc(
+            this.fetchImpl,
+            member.a2aUrl,
+            "circle/events.since",
+            { envelope: ask },
+            this.dialOpts,
+          )) as Awaited<ReturnType<typeof dialCircleRpc>>;
+        }
+        if (!allowed()) return finish("limited", "membership");
+        if (!rpc.ok) {
+          if (rpc.error?.includes("rate limited")) return finish("waiting", "rate_limited");
+          if (
+            !rpc.refused &&
+            this.myMailboxUrl &&
+            member.mailboxUrl &&
+            member.boxPubkey &&
+            (!saved?.request_id || Date.now() - Number(saved.requested_at) > 3600000)
+          ) {
+            if ((await this.postToMailbox(member, "circle/history.request", ask)) && allowed())
+              this.db
+                .prepare(
+                  "UPDATE circle_history_sync SET request_id=?,requested_at=? WHERE circle_id=? AND peer_pubkey=?",
+                )
+                .run(ask.id, Date.now(), job.circleId, job.peerPubkey);
+          }
+          return finish(
+            rpc.refused ? "limited" : "waiting",
+            rpc.refused ? "membership" : "unreachable",
+          );
+        }
+        data = rpc.result;
+        this.db
+          .prepare(
+            "UPDATE circle_history_sync SET request_id=NULL WHERE circle_id=? AND peer_pubkey=?",
+          )
+          .run(job.circleId, job.peerPubkey);
       }
-      const page = rpc.result as
-        | { syncVersion?: unknown; events?: unknown; hasMore?: unknown }
+      const page = data as
+        | { syncVersion?: unknown; events?: unknown; hasMore?: unknown; chat?: ChatPage }
         | undefined;
       if (page?.syncVersion !== 1) return finish("limited", "outdated_peer");
       if (
@@ -3229,6 +3445,62 @@ export class CirclesService {
         return finish("limited", "invalid");
       const { handleCircleMethod } = await import("../gateway/a2a/circles.js");
       if (!allowed()) return finish("limited", "membership");
+      // A gap in an older ledger chain must not prevent fresh, author-approved chat recovery.
+      const chat = page.chat;
+      if (chat !== undefined) {
+        if (
+          !chat ||
+          !Array.isArray(chat.items) ||
+          chat.items.length > 16 ||
+          typeof chat.more !== "boolean" ||
+          (chat.more && !chat.items.length && !page.events.length)
+        )
+          return finish("limited", "invalid");
+        for (const item of chat.items) {
+          const env = item?.envelope;
+          if (
+            !env ||
+            env.author_pubkey !== job.peerPubkey ||
+            env.circle_id !== job.circleId ||
+            !["message", "ask", "answer"].includes(env.type) ||
+            !Number.isSafeInteger(item.seq) ||
+            item.seq <= cursor ||
+            !validateCircleEnvelope(env, { maxSkewSeconds: MAILBOX_MAX_AGE_SECONDS }).ok
+          )
+            return finish("limited", "invalid");
+          const existing = this.db
+            .prepare(
+              "SELECT 1 FROM circle_messages WHERE circle_id=? AND envelope_id=? AND author_pubkey=?",
+            )
+            .get(job.circleId, env.id, job.peerPubkey);
+          if (!existing) {
+            const result = handleCircleMethod("circle/" + env.type, { envelope: env }, this.db);
+            if (!result.ok)
+              return result.error.message.includes("rate limited")
+                ? finish("waiting", "rate_limited")
+                : finish("limited", "invalid");
+            const original = env.body.original_at;
+            const createdAt = Math.min(
+              Date.now(),
+              typeof original === "number" && Number.isSafeInteger(original) && original > 0
+                ? original
+                : env.ts * 1000,
+            );
+            this.db
+              .prepare(
+                "UPDATE circle_messages SET created_at=? WHERE circle_id=? AND author_pubkey=? AND envelope_id=?",
+              )
+              .run(createdAt, job.circleId, job.peerPubkey, env.id);
+            applied++;
+          }
+          cursor = item.seq;
+          this.db
+            .prepare(
+              "UPDATE circle_history_sync SET chat_after=? WHERE circle_id=? AND peer_pubkey=?",
+            )
+            .run(cursor, job.circleId, job.peerPubkey);
+        }
+      }
       for (const raw of page.events as Array<{ envelope?: CircleEnvelope }>) {
         const envelope = raw?.envelope;
         if (!envelope || envelope.circle_id !== job.circleId || envelope.type !== "event")
@@ -3243,6 +3515,7 @@ export class CirclesService {
         if (!outcome.ok) {
           const error = outcome.error.message;
           if (error.includes("rate limited")) return finish("waiting", "rate_limited");
+          if (chat?.more && chat.items.length) return finish("pending");
           return finish(
             "limited",
             error.includes("timestamp outside")
@@ -3254,7 +3527,7 @@ export class CirclesService {
         }
         if (!(outcome.result as { duplicate?: boolean }).duplicate) applied += 1;
       }
-      return finish(page.hasMore ? "pending" : "checked");
+      return finish(page.hasMore || chat?.more ? "pending" : "checked");
     } catch (error) {
       log.debug(`history recovery for ${job.circleId} failed: ${String(error)}`);
       return finish("waiting", "unreachable");

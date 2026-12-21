@@ -60,7 +60,13 @@ describe("consolidation pairwise-merge cap", () => {
       "discoverNearMerges",
     );
 
+    const parse = vi.spyOn(
+      engine as unknown as { parseEmbedding: (raw: string) => number[] | null },
+      "parseEmbedding",
+    );
     await engine.run();
+    // Both similarity passes are bounded. A quadratic re-parse would block the gateway.
+    expect(parse.mock.calls.length).toBeLessThanOrEqual(1000);
 
     expect(spy).toHaveBeenCalled();
     const passed = spy.mock.calls[0]![0] as Array<{ id: string }>;

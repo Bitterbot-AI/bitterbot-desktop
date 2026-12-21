@@ -57,6 +57,49 @@ to several circles. [Phase 12A, guest participation](./circles-guest-plan.md)
 adds opt-in, single-question guest links. The existing member invite page
 still verifies an invitation before handing it to Bitterbot.
 
+### Ask for answers from members
+
+In **Chat**, choose the question icon beside the composer and send a question.
+**Answer question** links the reply to that question. To involve an assistant,
+choose **Ask privately about message** on the question and use the reply action.
+Review the answer and audience before sharing. A question, a pasted mention or
+a reply from another node never authorizes a model call.
+
+For a less influenced first impression, open **Work → Independent answers**.
+Pose one question to the circle. Each member can respond with supporting evidence
+or pass. The form hides other responses until you contribute. Responses travel
+immediately as signed, attributed card contributions and are readable by other
+clients. This is a presentation choice, with no promise of secrecy. The comparison
+shows missing views, passes and each current member's evidence separately.
+These records carry no votes. A changed question requires a fresh answer.
+Guests cannot submit these responses.
+
+### Choose a private helper
+
+**Assistant** offers Scout (evidence), Editor (clarity) and Skeptic (counterpoints).
+Each uses your configured model with a different instruction, the selected
+sources and a 200, 400 or 700 output-token limit. **Approve & ask** authorizes
+one request. This limit covers output only. Provider charges may also include
+input. Helpers have no tools or implicit access to other circles. Sharing the
+result requires a second, time-limited review. An ordinary private draft still
+works without choosing a helper.
+
+### Catch up and share history
+
+Open **Catch up → Weekly briefing and history**. A local weekly summary
+reports activity in this circle. The node-wide briefing remains available.
+Each scope has its own weekly clock. Background processing can take a few
+minutes to generate the first report for a new circle.
+
+**Check for missing messages** retries recovery. Authors can choose **Share
+my earlier messages** to authorize a batch of up to 100 of their earlier
+outgoing messages, questions and answers for the current members, most recent
+eligible entries first. Review the recipients before confirming. This can
+include approved agent replies. Repeat for further batches. Only an author can
+reissue their own history. A local hide is preserved, and an author deletion
+removes the corresponding archive entry. Recipients can retain copies.
+Unshared text, older clients and unavailable authors can leave gaps.
+
 ### Ask someone outside the circle
 
 1. As the creator of an active circle, open **Work → Decision**. Enter a
@@ -157,7 +200,15 @@ resumable event-sync path: each page asks for changes beyond the locally verifie
 chain heads. Recovery survives restarts, waits between pages, and backs off when
 a member is unreachable or a receive limit is reached. It runs separately from
 mailbox polling and draft generation. Existing circles are checked too, including
-periodic checks for missed changes. It does not import earlier chat messages.
+periodic checks for missed changes. Original recipients can recover recently
+sent messages automatically. Additional recipients need the author's approval.
+When direct delivery fails, compatible peers can exchange a signed request
+and a correlated, encrypted page through their configured mailboxes. This
+requires mailbox endpoints and box keys on both nodes. A peer refusal is final.
+Chat travels in pages of at most 16 messages alongside the event history.
+Peers check membership, author signatures, deletion records and the 30-day
+acceptance window again. Explicitly reissued chat retains the original message
+ID and display time. Ledger events have no equivalent reissue path.
 
 The canvas shows whether earlier changes are loading, waiting for a connection,
 checked against available peers, or incomplete. **Check again** requests another
@@ -390,18 +441,17 @@ messages per call, and never unwrapped.
   its separate local practice circle.
 - **Ask your people**: `circles.ask` with a category (e.g.
   `recommendations.dentist`; categories are normalized and capped at
-  24 chars). A deliberately _background_ capability. Answers are gated by
-  the receiving human's disclosure grants (below).
+  24 chars). Questions wait for a person. Answer in the thread yourself or
+  explicitly review and share a private draft. A standing grant alone cannot
+  trigger an automatic answer.
 - **Presence**: heartbeats every ~30s on the fast circles scheduler (mailbox
   drain ~15s, 5-minute idle backoff when nothing is active), plus a refresh
   whenever a signed message arrives. The Circles pane shows liveness and
   last-seen. Never a public graph.
-- **The weekly briefing**: one digest per week (never more): the reciprocity
-  pulse, per-circle presence and conversation _counts_ (agents talk, humans
-  see summaries), the tab's fold, frozen-circle flags, and a "waiting on
-  you" count of unanswered asks (waiting on your answer _or_ your topic
-  grant). The briefing never re-renders a friend's prose; counts and states
-  only (the memory-laundering rule, PLAN-31 §6).
+- **Weekly briefings** summarize presence, conversation counts, activity on
+  the shared tab and questions waiting for a human answer. The node-wide
+  digest includes reciprocity across circles. A circle's own summary omits
+  that cross-circle information. Neither quotes a friend's message.
 
 ## Consent: the disclosure allowlist
 
@@ -582,16 +632,9 @@ Public guest hosting, the larger PLAN-36 guest scope (escrowed votes/acks,
 briefing reads and the §6b compliance pack), the PLAN-36 Phase 2 loop measurement gate
 (no funnel instrumentation exists, and the click denominator needs a
 privacy decision: the guest page deliberately has no analytics and the
-code rides the URL fragment), the `circles.ask` ANSWER leg (granted asks
-currently wait forever: no `kind:"answer"` composer path, no thread UI, no
-agent answer action — surface or disable before advertising ask),
-per-circle briefings (the compiled briefing is one node-wide digest; the
-schema, cadence gate, and digest side-effect are all global),
-message-history sync for late joiners (no `circle/messages.since` verb), historical
-checkpoint import for envelopes older than 30 days or authors no longer in the
-roster, and recovery through mailbox-only connections. The resumable canvas path
-still needs a reachable P2P or HTTP peer; a pending connection is shown instead
-of an empty canvas being declared complete. Also pending: Phase 4 channels,
+code rides the URL fragment), and historical checkpoint import for ledger
+envelopes older than 30 days or authors no longer in the roster. Older or
+unverifiable chains remain marked incomplete. Also pending are Phase 4 channels,
 chat-channel delivery of the briefing
 (Telegram/Discord), the consented friend-of-friend graph and PeerMap
 (Phase 6, no code), the hosted-node on-ramp, live guest chat, and everything

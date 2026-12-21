@@ -66,6 +66,7 @@ export function circlesAttention(circles: Circle[]): CircleAttention {
 
 export interface CircleMessage {
   messageId: string;
+  threadId?: string | null;
   envelopeId?: string | null;
   authorPubkey: string;
   direction: string;
@@ -197,6 +198,10 @@ export interface RemovedCanvasCard {
  * edited) is the consent tap that actually sends it to the circle.
  */
 export type AssistantScope = {
+  helper?: "Scout" | "Editor" | "Skeptic";
+  maxTokens?: number;
+  approved?: boolean;
+  answerTo?: string;
   model?: string;
   revisions?: string[];
   sourceIds?: string[];
@@ -209,6 +214,7 @@ export type AssistantScope = {
 export type AssistantMode = "off" | "request" | "proactive";
 export type AssistantState = {
   scopedReview?: boolean;
+  namedHelpers?: boolean;
   routine?: { action: "catchup" | "tasks" | "brief"; nextAt: number; guidance: string } | null;
   mode: AssistantMode;
   enabled: boolean;
@@ -372,7 +378,10 @@ export type CanvasHistoryStatus =
 
 export interface CirclesState {
   assistantByCircle: Record<string, AssistantState>;
-  composerByCircle: Record<string, { text: string; reply?: CircleMessage | null }>;
+  composerByCircle: Record<
+    string,
+    { text: string; reply?: CircleMessage | null; question?: boolean }
+  >;
   setAssistantMode: (circleId: string, mode: AssistantMode) => Promise<void>;
   retryDelivery: (circleId: string, envelopeId: string) => Promise<void>;
   mute: (circleId: string, muted: boolean) => void;
@@ -478,7 +487,12 @@ export interface CirclesState {
     reviewedAudience?: string[],
   ) => Promise<boolean>;
   discardDraft: (circleId: string, draftId: string) => Promise<boolean>;
-  send: (circleId: string, text: string, replyTo?: string) => Promise<boolean>;
+  send: (
+    circleId: string,
+    text: string,
+    replyTo?: string,
+    kind?: "ask" | "answer",
+  ) => Promise<boolean>;
   react: (circleId: string, envelopeId: string, emojis: string[]) => Promise<boolean>;
   setPinned: (circleId: string, envelopeId: string, pinned: boolean) => Promise<boolean>;
   deleteMessage: (
@@ -495,7 +509,12 @@ export interface CirclesState {
     task?: TaskDetails,
     link?: { sourceEnvelopeId?: string; expectedRevision?: string },
   ) => Promise<boolean>;
-  putDecision: (circleId: string, question: string, options: string[]) => Promise<boolean>;
+  putDecision: (
+    circleId: string,
+    question: string,
+    options: string[],
+    type?: "perspectives",
+  ) => Promise<boolean>;
   putStudyGuide: (circleId: string, title: string, sections: string[]) => Promise<boolean>;
   putSlice: (
     circleId: string,

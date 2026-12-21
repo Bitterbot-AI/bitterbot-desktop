@@ -3034,6 +3034,23 @@ export const MIGRATIONS: Migration[] = [
       );`);
     },
   },
+  {
+    version: 87,
+    description: "Scoped Circles briefings, signed chat recovery and mailbox page correlation",
+    up: (db: DatabaseSync) => {
+      addColumnIfMissing(db, "circle_briefings", "circle_id", "TEXT");
+      addColumnIfMissing(db, "circle_history_sync", "chat_after", "INTEGER NOT NULL DEFAULT 0");
+      addColumnIfMissing(db, "circle_history_sync", "request_id", "TEXT");
+      addColumnIfMissing(db, "circle_history_sync", "requested_at", "INTEGER");
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_briefing_circle ON circle_briefings(circle_id,compiled_at);
+      CREATE TABLE IF NOT EXISTS circle_chat_archive (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, circle_id TEXT NOT NULL,envelope_id TEXT NOT NULL,
+        envelope_json TEXT NOT NULL,audience TEXT NOT NULL, UNIQUE(circle_id,envelope_id));
+      CREATE INDEX IF NOT EXISTS idx_chat_archive ON circle_chat_archive(circle_id,seq);
+      CREATE TRIGGER IF NOT EXISTS trim_circle_chat_archive AFTER UPDATE OF deleted_at ON circle_messages
+      WHEN NEW.deleted_at IS NOT NULL BEGIN DELETE FROM circle_chat_archive WHERE circle_id=NEW.circle_id AND envelope_id=NEW.envelope_id; END;`);
+    },
+  },
 ];
 
 /**

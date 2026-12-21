@@ -28,7 +28,7 @@ const log = createSubsystemLogger("memory/consolidation");
 const PAIRWISE_MERGE_CHUNK_CAP = 500;
 // Yield to the event loop every N outer iterations of the O(n^2) similarity
 // sweeps so a single consolidation pass cannot stall the gateway keepalive.
-const SIMILARITY_YIELD_EVERY = 32;
+const SIMILARITY_YIELD_EVERY = 4;
 // Rows per batch when loading the live set; see loadLiveChunks.
 const LIVE_CHUNK_LOAD_BATCH = 50;
 
@@ -179,15 +179,26 @@ export class ConsolidationEngine {
              VALUES (?, ?, ?, ?, ?, ?)`,
           );
           const discoveredAt = Date.now();
-          for (const c of nearMerges) {
-            hintStmt.run(
-              c.chunkIdA,
-              c.chunkIdB,
-              c.baseSimilarity,
-              c.snnSimilarity,
-              c.sharedNeighbors,
-              discoveredAt,
-            );
+          // Avoid one synchronous disk commit per hint. Never yield inside a transaction.
+          for (let offset = 0; offset < nearMerges.length; offset += 128) {
+            await yieldToEventLoop();
+            this.db.exec("SAVEPOINT consolidation_hints");
+            try {
+              for (const c of nearMerges.slice(offset, offset + 128)) {
+                hintStmt.run(
+                  c.chunkIdA,
+                  c.chunkIdB,
+                  c.baseSimilarity,
+                  c.snnSimilarity,
+                  c.sharedNeighbors,
+                  discoveredAt,
+                );
+              }
+              this.db.exec("RELEASE consolidation_hints");
+            } catch (error) {
+              this.db.exec("ROLLBACK TO consolidation_hints; RELEASE consolidation_hints");
+              throw error;
+            }
           }
           // Memory audit 2026-09-07 P2: drop consumed hints and unconsumed
           // hints older than 14 days (production outran consumption ~22:1).
@@ -221,7 +232,8 @@ export class ConsolidationEngine {
       // Update importance scores
       const updateStmt = this.db.prepare(`UPDATE chunks SET importance_score = ? WHERE id = ?`);
       for (const entry of scored) {
-        updateStmt.run(entry.newScore, entry.chunk.id);
+        if (entry.newScore !== entry.chunk.importance_score)
+          updateStmt.run(entry.newScore, entry.chunk.id);
       }
 
       // Soft-delete: expired + forgotten (PLAN-46: via the chunk-writer facade)
@@ -668,7 +680,13 @@ export class ConsolidationEngine {
 
     const pairs: Array<{ loserId: string; winnerId: string }> = [];
     const merged = new Set<string>();
-
+    // Decode a candidate only once per pass, even for hundreds of same-path peers.
+    const vectors = new Map<number, number[] | null>();
+    const vector = (index: number) => {
+      if (!vectors.has(index))
+        vectors.set(index, this.parseEmbedding(promoted[index].chunk.embedding));
+      return vectors.get(index);
+    };
     for (let i = 0; i < promoted.length; i++) {
       if (i % SIMILARITY_YIELD_EVERY === 0) {
         await yieldToEventLoop();
@@ -676,7 +694,7 @@ export class ConsolidationEngine {
       if (merged.has(promoted[i].chunk.id)) {
         continue;
       }
-      const embA = this.parseEmbedding(promoted[i].chunk.embedding);
+      const embA = vector(i);
       if (!embA) {
         continue;
       }
@@ -689,7 +707,7 @@ export class ConsolidationEngine {
         if (promoted[i].chunk.path !== promoted[j].chunk.path) {
           continue;
         }
-        const embB = this.parseEmbedding(promoted[j].chunk.embedding);
+        const embB = vector(j);
         if (!embB) {
           continue;
         }

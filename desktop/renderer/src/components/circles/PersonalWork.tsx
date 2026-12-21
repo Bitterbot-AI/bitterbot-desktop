@@ -8,6 +8,7 @@ import {
   memberName,
 } from "../../stores/circles-store";
 import { CircleHistoryStatus } from "./CircleHistoryStatus";
+import { CircleRecap } from "./CircleRecap";
 import { isCommitted, needsOwner, taskStatus, snoozeKey, localDay } from "./TaskOffer";
 
 type Item = { circle: Circle; card: CanvasCard; rank: number; label: string; changed: number };
@@ -141,9 +142,10 @@ export function PersonalWork({
               {unseen?.length ?? 0} loaded messages · {items.length} updated cards
             </p>
             <p className="text-xs text-muted-foreground">
-              From records on this node. No assistant request. Earlier chat from before you joined
-              is unavailable.
+              From records on this node. No assistant request. Earlier chat depends on what each
+              author has shared.
             </p>
+            <CircleRecap key={id} circle={circle} />
             {!exhausted && (
               <button
                 className="text-xs underline"

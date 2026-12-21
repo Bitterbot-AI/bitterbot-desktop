@@ -177,8 +177,12 @@ export function startGatewayMaintenanceTimers(params: {
       // memory (the judge-provider seam; sampling params are not sent — the
       // current Anthropic models reject temperature with a 400).
       const { createJudgeLlmCall } = await import("../tasks/judge-provider.js");
-      const draftLlm = (prompt: string, signal?: AbortSignal) =>
-        createJudgeLlmCall(cfg, { maxTokens: 700, signal })(prompt);
+      const draftLlm = (prompt: string, signal?: AbortSignal, maxTokens?: number) =>
+        createJudgeLlmCall(cfg, {
+          maxTokens: maxTokens ?? 700,
+          signal,
+          attempts: maxTokens ? 1 : undefined,
+        })(prompt);
       return new CirclesService({ db, config: cfg, draftLlm });
     },
   });

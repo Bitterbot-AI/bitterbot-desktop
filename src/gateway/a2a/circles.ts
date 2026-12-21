@@ -30,6 +30,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { loadOrCreateBoxKeys, type BoxKeyPair } from "../../circles/box-crypto.js";
+import { withChat } from "../../circles/chat-history.js";
 import { rosterChanged, acceptUpdates } from "../../circles/delivery.js";
 import {
   MAILBOX_MAX_AGE_SECONDS,
@@ -967,7 +968,19 @@ export function handleCircleEventsSince(
   if (body.heads !== undefined) {
     const heads = parseHistoryHeads(body.heads);
     if (!heads) return err(A2aErrorCodes.INVALID_PARAMS, "invalid history heads");
-    return { ok: true, result: readHistoryPage(db, auth.envelope.circle_id, heads) };
+    const e = auth.envelope;
+    const page = readHistoryPage(db, e.circle_id, heads);
+    if (body.chatAfter === undefined) return { ok: true, result: page };
+    if (
+      e.type !== "presence" ||
+      body.history !== 1 ||
+      typeof body.chatAfter !== "number" ||
+      !Number.isSafeInteger(body.chatAfter) ||
+      body.chatAfter < 0 ||
+      !new CirclesStore(db).isWritable(e.circle_id)
+    )
+      return err(A2aErrorCodes.INVALID_PARAMS, "Invalid history request");
+    return { ok: true, result: withChat(db, e.circle_id, e.author_pubkey, body.chatAfter, page) };
   }
   const sinceReceivedAt = typeof body.since === "number" ? body.since : 0;
   const limit =

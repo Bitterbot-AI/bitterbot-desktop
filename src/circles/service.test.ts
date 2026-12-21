@@ -340,6 +340,107 @@ describe("CirclesService end-to-end (two nodes)", () => {
     );
   });
 
+  it("requires approval, isolates the helper budget and answers a signed question on its actual thread", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Workshop" });
+    await bob.redeemInviteCode(code);
+    const ask = await bob.askPeople({
+      circleId,
+      category: "plans",
+      question: "How do we verify this?",
+    });
+    const q = ana.messages(circleId).find((m) => m.threadId === ask.threadId)!;
+    expect(q.kind).toBe("ask");
+    const calls: number[] = [];
+    const svc = new CirclesService({
+      db: anaDb,
+      config: makeConfig("Ana", "ana"),
+      keyPair: anaKey,
+      fetchImpl: meshFetch({ ana: anaDb, bob: bobDb }),
+      draftLlm: async (prompt, _signal, budget) => {
+        expect(prompt).toContain("You are Skeptic");
+        calls.push(budget!);
+        return "Check a second source.";
+      },
+    });
+    const scope = {
+      action: "reply",
+      helper: "Skeptic",
+      messageIds: [q.envelopeId],
+      answerTo: q.envelopeId,
+      maxTokens: 200,
+    };
+    expect(() => svc.requestAgentReplyDraft({ circleId, scope })).toThrow(/approve/);
+    expect(() =>
+      svc.requestAgentReplyDraft({ circleId, scope: { ...scope, maxTokens: 900, approved: true } }),
+    ).toThrow(/budget/);
+    expect(() =>
+      svc.requestAgentReplyDraft({
+        circleId,
+        scope: { ...scope, helper: "@boss", approved: true },
+      }),
+    ).toThrow();
+    svc.requestAgentReplyDraft({ circleId, scope: { ...scope, approved: true } });
+    await svc.generateAgentDrafts();
+    expect(calls).toEqual([200]);
+    expect(bob.messages(circleId)).toHaveLength(1);
+    const draft = svc.agentDrafts(circleId)[0]!;
+    expect(draft.scope?.answerTo).toBe(q.envelopeId);
+    await expect(
+      ana.sendMessage({
+        circleId,
+        text: "oops",
+        kind: "answer",
+        replyTo: q.envelopeId!,
+        threadId: "wrong",
+      }),
+    ).rejects.toThrow(/question/);
+    const review = { circleId, draftId: draft.draftId, text: draft.content };
+    await svc.publishReviewed(review, svc.reviewAgentDraft(review).token);
+    expect(bob.messages(circleId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "answer",
+          threadId: ask.threadId,
+          replyTo: q.envelopeId,
+          agentAuthored: true,
+        }),
+      ]),
+    );
+    expect(await ana.answerPendingAsks()).toMatchObject({ awaitingHuman: 0 });
+  });
+
+  it("keeps independent evidence and passes separate from member votes, even across revisions", async () => {
+    const { circleId, code } = ana.createInviteCode({ name: "Views" });
+    await bob.redeemInviteCode(code);
+    const card = {
+      circleId,
+      cardId: "open",
+      cardType: "perspectives",
+      title: "Which option?",
+      text: "",
+    };
+    await ana.putCanvasCard(card);
+    const rev = ana.canvasCards(circleId)[0]!.revision;
+    const response = {
+      circleId,
+      cardId: "open",
+      slot: "perspective",
+      value: rev + "\nanswer\nTry Friday",
+      note: "Survey 3".repeat(100),
+    };
+    await ana.putCanvasSlice(response);
+    await expect(ana.putCanvasSlice(response)).rejects.toThrow(/once/);
+    await bob.putCanvasSlice({ ...response, value: rev + "\npass", note: "" });
+    expect(
+      ana
+        .canvasCards(circleId)[0]
+        ?.slices.map((s) => s.note)
+        .toSorted(),
+    ).toEqual(["", "Survey 3".repeat(100)]);
+    await ana.putCanvasCard({ ...card, title: "New question", expectedRevision: rev });
+    await expect(bob.putCanvasSlice(response)).rejects.toThrow(/current/);
+  });
+
   it("rejects stale sources before a model call and a changed audience before release", async () => {
     const { circleId, code } = ana.createInviteCode({ name: "Workshop" });
     const prompts: string[] = [];
@@ -2279,6 +2380,54 @@ describe("CirclesService mailbox-mediated join (§4)", () => {
       expect(parsed.invite.inviterA2aUrl).toBe(""); // no direct URL advertised
       expect(parsed.invite.inviterMailboxUrl).toBe("https://relay.test");
       expect(parsed.invite.inviterBoxPubkey).not.toBe("");
+    }
+  });
+
+  it("recovers missing work and author-released chat using only the sealed mailbox", async () => {
+    const relay = openDb();
+    try {
+      const offline = new Set<string>(["ana", "bob"]);
+      const fetchImpl = meshFetch({ ana: anaDb, bob: bobDb, relay }, { offline });
+      const ana = new CirclesService({
+        db: anaDb,
+        config: makeConfig("Ana", "ana", "relay"),
+        fetchImpl,
+        keyPair: anaKey,
+        boxKeys: generateBoxKeyPair(),
+      });
+      const bob = new CirclesService({
+        db: bobDb,
+        config: makeConfig("Bob", "bob", "relay"),
+        fetchImpl,
+        keyPair: bobKey,
+        boxKeys: generateBoxKeyPair(),
+      });
+      const { code, circleId } = ana.createInviteCode({ name: "Delayed" });
+      await ana.sendMessage({ circleId, text: "before the join" });
+      await ana.putCanvasCard({
+        circleId,
+        cardId: "work",
+        cardType: "note",
+        title: "A plan",
+        text: "Go",
+      });
+      await bob.redeemInviteCode(code);
+      await ana.pollMailbox();
+      await bob.pollMailbox();
+      await ana.pollMailbox();
+      await bob.pollMailbox();
+      expect(bob.canvasCards(circleId)[0]?.title).toBe("A plan");
+      expect(bob.messages(circleId)).toHaveLength(0);
+      expect(() => ana.sharePreviousChat(circleId, [])).toThrow(/Membership/);
+      expect(ana.sharePreviousChat(circleId, [bob.pubkey]).shared).toBe(1);
+      await bob.syncEvents(circleId);
+      await ana.pollMailbox();
+      await bob.pollMailbox();
+      expect(bob.messages(circleId)).toHaveLength(1);
+      expect(bob.messages(circleId)[0]?.content).toContain("before the join");
+      expect(bob.historyStatus(circleId)?.state).toBe("checked");
+    } finally {
+      relay.close();
     }
   });
 

@@ -1,4 +1,14 @@
-import { Pin, Reply, Send, LockKeyhole, X, Search, BellOff, Bell } from "lucide-react";
+import {
+  MessageCircleQuestion,
+  Pin,
+  Reply,
+  Send,
+  LockKeyhole,
+  X,
+  Search,
+  BellOff,
+  Bell,
+} from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import { unwrapForDisplay } from "../../lib/external-content-display";
 import { cn } from "../../lib/utils";
@@ -167,14 +177,18 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
   const composer = useCirclesStore((s) => s.composerByCircle[circle.circleId]);
   const draft = composer?.text ?? "";
   const replyTo = composer?.reply ?? null;
-  const changeComposer = (patch: { text?: string; reply?: CircleMessage | null }) =>
+  const changeComposer = (patch: {
+    text?: string;
+    reply?: CircleMessage | null;
+    question?: boolean;
+  }) =>
     useCirclesStore.setState((s) => ({
       composerByCircle: {
         ...s.composerByCircle,
         [circle.circleId]: { ...(s.composerByCircle[circle.circleId] ?? { text: "" }), ...patch },
       },
     }));
-  const setReplyTo = (reply: CircleMessage | null) => changeComposer({ reply });
+  const setReplyTo = (reply: CircleMessage | null) => changeComposer({ reply, question: false });
   const [sending, setSending] = useState(false);
   const [showPins, setShowPins] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
@@ -241,10 +255,17 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
     )
       return;
     setSending(true);
-    const ok = await send(circle.circleId, draft, replyTo?.envelopeId ?? threadId ?? undefined);
+    const target = replyTo?.envelopeId ?? threadId ?? undefined;
+    const parent = replyTo ?? thread?.find((m) => m.envelopeId === threadId);
+    const answering = parent?.kind === "ask" && parent.threadId && target;
+    const ok = answering
+      ? await send(circle.circleId, draft, target, "answer")
+      : composer?.question && !target
+        ? await send(circle.circleId, draft, undefined, "ask")
+        : await send(circle.circleId, draft, target);
     setSending(false);
     if (ok && useCirclesStore.getState().composerByCircle[circle.circleId] === composer)
-      changeComposer({ text: "", reply: null });
+      changeComposer({ text: "", reply: null, question: false });
   };
 
   return (
@@ -511,7 +532,8 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
           <div className="mx-3 -mb-1 flex items-center gap-2 text-xs text-muted-foreground border rounded-t-lg bg-muted/50 px-3 py-1.5">
             <Reply className="w-3.5 h-3.5 shrink-0" />
             <span className="shrink-0 font-medium">
-              Replying to {replyLabel(replyTo, selfPubkey, circle.members)}
+              {replyTo.kind === "ask" && replyTo.threadId ? "Answering" : "Replying to"}{" "}
+              {replyLabel(replyTo, selfPubkey, circle.members)}
             </span>
             <span className="truncate opacity-80">{unwrapForDisplay(replyTo.content).text}</span>
             <button
@@ -575,6 +597,19 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
           </div>
         )}
         <div className="m-2 rounded-xl border bg-card flex items-end gap-2 p-2 focus-within:ring-2 focus-within:ring-circle-you">
+          {!replyTo && !threadId && (
+            <button
+              type="button"
+              aria-label="Ask the circle a question"
+              title="Ask the circle a question"
+              aria-pressed={!!composer?.question}
+              onClick={() => changeComposer({ question: !composer?.question })}
+              disabled={sending || circle.status !== "active"}
+              className="rounded-lg min-h-11 min-w-11 px-2 inline-grid place-items-center text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-circle-you aria-pressed:text-circle-you-fg"
+            >
+              {composer?.question ? "Ask" : <MessageCircleQuestion className="size-4" />}
+            </button>
+          )}
           <textarea
             aria-label="Message the circle"
             value={draft}
@@ -595,7 +630,9 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
               circle.status === "active"
                 ? threadId
                   ? "Reply to thread…"
-                  : "Message the circle…"
+                  : composer?.question && !replyTo
+                    ? "Ask everyone…"
+                    : "Message the circle…"
                 : "This circle is frozen — messages are paused"
             }
             disabled={circle.status !== "active"}
@@ -606,7 +643,13 @@ export function CircleChat({ circle, selfPubkey, visible: chatVisible }: Props) 
             onClick={() => void submit()}
             disabled={!draft.trim() || draft.length > 8000 || sending || circle.status !== "active"}
             className="w-11 h-11 shrink-0 rounded-lg grid place-items-center bg-circle-you text-circle-you-fg disabled:opacity-40"
-            aria-label="Send message"
+            aria-label={
+              composer?.question && !replyTo && !threadId
+                ? "Send question"
+                : replyTo?.kind === "ask"
+                  ? "Send answer"
+                  : "Send message"
+            }
           >
             <Send className="w-4 h-4" />
           </button>

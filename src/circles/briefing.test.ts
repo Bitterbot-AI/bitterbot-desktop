@@ -112,6 +112,24 @@ describe("the weekly briefing", () => {
     expect(briefing.content).not.toContain("SECRET-PHRASE");
   });
 
+  it("compiles isolated weekly summaries without advancing a different room or the global cadence", () => {
+    seedWeek();
+    const other = store.createCircle({
+      name: "Separate",
+      kind: "expense",
+      creatorPubkey: pubkeyId(ana),
+      now: NOW,
+    });
+    const args = { selfPubkey: pubkeyId(ana), now: NOW + 1000 };
+    const briefing = compileBriefingIfDue(db, { ...args, circleId: other });
+    expect(briefing?.content).toContain("Separate");
+    expect(briefing?.content).not.toContain("Tahoe");
+    expect(latestBriefing(db)).toBeNull();
+    expect(compileBriefingIfDue(db, { ...args, circleId: other })).toBeNull();
+    expect(compileBriefingIfDue(db, { ...args, circleId })?.content).toContain("Tahoe Crew");
+    expect(compileBriefingIfDue(db, args)).not.toBeNull();
+  });
+
   it("marks the window's messages digested (digest-batching)", () => {
     seedWeek();
     compileBriefing(db, { selfPubkey: pubkeyId(ana), now: NOW + 1000 });

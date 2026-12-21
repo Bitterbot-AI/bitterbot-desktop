@@ -34,6 +34,7 @@ export type SchedulableCirclesService = {
   hasActiveCircles(): boolean;
   pollMailbox(): Promise<{ received: number; dispatched: number }>;
   recoverHistory?(): Promise<{ applied: number; changed: boolean }>;
+  briefingSweep?(): unknown;
   heartbeat(): Promise<unknown>;
   /** PLAN-36 Phase 4: keep mesh-topic subscriptions current (optional). */
   ensureCircleSubscriptions?(): Promise<void>;
@@ -182,6 +183,7 @@ export function startCirclesScheduler(deps: CirclesSchedulerDeps): CirclesSchedu
       if (t - lastPresenceAt >= presenceMs) {
         await service.heartbeat();
         lastPresenceAt = t;
+        service.briefingSweep?.();
       }
     } catch (err) {
       log.debug(`circles fast cycle failed: ${String(err)}`);

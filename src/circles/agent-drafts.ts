@@ -44,7 +44,11 @@ import { buildMasterySummary, parseSections } from "./study.js";
 const log = createSubsystemLogger("circles/agent-drafts");
 
 /** Same shape as the tasks judge LlmCall: one prompt in, plain text out. */
-export type DraftLlmCall = (prompt: string, signal?: AbortSignal) => Promise<string>;
+export type DraftLlmCall = (
+  prompt: string,
+  signal?: AbortSignal,
+  maxTokens?: number,
+) => Promise<string>;
 
 /** Max drafts queued per circle inside RATE_WINDOW_MS (hostile-summon cost cap). */
 const RATE_LIMIT_PER_CIRCLE = 3;
@@ -412,6 +416,7 @@ export function buildQuarantinedSlicePrompt(
 ): string {
   const card = computeCanvasCards(db, args.circleId).find((c) => c.cardId === args.cardId);
   if (!card) throw new Error(`card ${args.cardId} not found`);
+  if (card.cardType === "perspectives") throw new Error("Independent responses require a member.");
 
   const members = db
     .prepare(`SELECT member_pubkey, display_name FROM circle_members WHERE circle_id = ?`)
@@ -494,6 +499,7 @@ export function buildQuarantinedStudyPrompt(
 ): string {
   const card = computeCanvasCards(db, args.circleId).find((c) => c.cardId === args.cardId);
   if (!card) throw new Error(`card ${args.cardId} not found`);
+  if (card.cardType === "perspectives") throw new Error("Independent responses require a member.");
   const sections = parseSections(card.text);
   if (sections.length === 0) throw new Error("card has no sections to study");
   const mastery = buildMasterySummary(db, {
@@ -577,6 +583,7 @@ async function callWithDeadline(
   llm: DraftLlmCall,
   prompt: string,
   ms: number,
+  maxTokens?: number,
 ): Promise<string> {
   const { controller, release } = beginDraft(db, id);
   const { signal } = controller;
@@ -589,7 +596,10 @@ async function callWithDeadline(
     const aborted = new Promise<never>((_, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-    return await Promise.race([aborted, llm(prompt, signal)]);
+    return await Promise.race([
+      aborted,
+      maxTokens ? llm(prompt, signal, maxTokens) : llm(prompt, signal),
+    ]);
   } finally {
     clearTimeout(timer);
     release();
@@ -700,6 +710,9 @@ export async function generateQueuedAgentDrafts(
           llm,
           prompt,
           args.deadlineMs ?? GENERATION_DEADLINE_MS,
+          row.request_json
+            ? (JSON.parse(row.request_json) as AssistantRequest).maxTokens
+            : undefined,
         )
       )
         .trim()

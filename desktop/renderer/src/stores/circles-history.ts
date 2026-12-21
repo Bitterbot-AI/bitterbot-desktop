@@ -11,13 +11,17 @@ export function historyActions(
   get: StoreApi<CirclesState>["getState"],
   request: <T>(method: string, params?: unknown) => Promise<T>,
 ): Pick<CirclesState, "loadMessages" | "loadOlderMessages"> {
+  // Older messages may have arrived after this tab paged to the beginning.
+  // Remember only the progress counter, never conversation text.
+  const revisions = new Map<string, number>();
   return {
     loadMessages: async (circleId) => {
       try {
-        const res = await request<{ messages: CircleMessage[]; annotations?: MessageAnnotations }>(
-          "circles.messages",
-          { circleId },
-        );
+        const res = await request<{
+          messages: CircleMessage[];
+          annotations?: MessageAnnotations;
+          chatRevision?: number;
+        }>("circles.messages", { circleId });
         // The server returns the recent window newest-first (DESC LIMIT); the
         // chat renders chronologically, so store it oldest-first — newest lands
         // at the bottom of the thread under the auto-scroll. MERGE with what's
@@ -25,6 +29,11 @@ export function historyActions(
         // loadOlderMessages must survive the 20s poll. The fresh window wins on
         // id collisions (tombstones, delivery-status flips).
         const window = [...(res.messages ?? [])].toReversed();
+        const changed =
+          typeof res.chatRevision === "number" &&
+          revisions.has(circleId) &&
+          res.chatRevision !== revisions.get(circleId);
+        if (typeof res.chatRevision === "number") revisions.set(circleId, res.chatRevision);
         set((s) => {
           const prevMsgs = s.messagesByCircle[circleId] ?? [];
           const nextMsgs = mergeMessages(prevMsgs, window);
@@ -33,8 +42,12 @@ export function historyActions(
           const nextAnn = res.annotations ?? { reactions: {}, pins: [] };
           const prevAnn = s.annotationsByCircle[circleId];
           const annChanged = !prevAnn || JSON.stringify(prevAnn) !== JSON.stringify(nextAnn);
-          if (nextMsgs === prevMsgs && !annChanged && circleId in s.messagesByCircle) return s;
+          if (!changed && nextMsgs === prevMsgs && !annChanged && circleId in s.messagesByCircle)
+            return s;
           return {
+            ...(changed
+              ? { historyExhaustedByCircle: { ...s.historyExhaustedByCircle, [circleId]: false } }
+              : {}),
             messagesByCircle: { ...s.messagesByCircle, [circleId]: nextMsgs },
             annotationsByCircle: {
               ...s.annotationsByCircle,

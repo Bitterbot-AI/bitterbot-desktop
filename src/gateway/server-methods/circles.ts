@@ -151,8 +151,12 @@ async function getService(): Promise<
   // would all lie whenever drafts are actually enabled (Phase C review).
   // Generation itself still runs only on the scheduler's sweep.
   const { createJudgeLlmCall } = await import("../../tasks/judge-provider.js");
-  const draftLlm = (prompt: string, signal?: AbortSignal) =>
-    createJudgeLlmCall(config, { maxTokens: 700, signal })(prompt);
+  const draftLlm = (prompt: string, signal?: AbortSignal, maxTokens?: number) =>
+    createJudgeLlmCall(config, {
+      maxTokens: maxTokens ?? 700,
+      signal,
+      attempts: maxTokens ? 1 : undefined,
+    })(prompt);
   return { ok: true, service: new CirclesService({ db, config, draftLlm }) };
 }
 
@@ -660,13 +664,30 @@ export const circlesHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "circles.briefing": async ({ respond }) => {
+  "circles.briefing": async ({ params, respond }) => {
     const svc = await getService();
     if (!svc.ok) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, svc.error));
       return;
     }
-    respond(true, { briefing: svc.service.briefing() }, undefined);
+    if (
+      params?.circleId !== undefined &&
+      (typeof params.circleId !== "string" || !params.circleId)
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Invalid circle"));
+      return;
+    }
+    respond(
+      true,
+      {
+        chatRecovery: true,
+        circleId: params?.circleId,
+        briefing: svc.service.briefing(
+          typeof params?.circleId === "string" ? params.circleId : undefined,
+        ),
+      },
+      undefined,
+    );
   },
 
   "circles.ask": async ({ params, respond }) => {
@@ -804,6 +825,11 @@ export const circlesHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      if (params.action === "sharePreviousChat") {
+        const result = svc.service.sharePreviousChat(circleId, params.audience);
+        respond(true, result, undefined);
+        return;
+      }
       const events = await svc.service.syncEvents(circleId);
       respond(true, events, undefined);
     } catch (err) {
@@ -1573,6 +1599,7 @@ export const circlesHandlers: GatewayRequestHandlers = {
     respond(
       true,
       {
+        chatRevision: svc.service.chatRevision(circleId),
         messages: svc.service.messages(
           circleId,
           limit,

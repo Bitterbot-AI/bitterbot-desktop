@@ -442,6 +442,8 @@ export class CirclesStore {
       "circle_disclosure_grants",
       "circle_agent_drafts",
       "circle_history_sync",
+      "circle_chat_archive",
+      "circle_briefings",
       "circle_study_state",
       "circle_sandbox_participation",
       "circle_sender_keys",

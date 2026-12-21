@@ -65,20 +65,24 @@ function shortName(
  */
 export function compileBriefing(
   db: DatabaseSync,
-  args: { selfPubkey: string; now?: number; windowMs?: number },
+  args: { selfPubkey: string; circleId?: string; now?: number; windowMs?: number },
 ): CompiledBriefing {
   const now = args.now ?? Date.now();
   const windowMs = args.windowMs ?? BRIEFING_WINDOW_MS;
   const cutoff = now - windowMs;
   const store = new CirclesStore(db);
-  const circles = store.getCirclesForMember(args.selfPubkey);
+  const circles = store
+    .getCirclesForMember(args.selfPubkey)
+    .filter((c) => args.circleId === undefined || c.circleId === args.circleId);
+  if (args.circleId !== undefined && !circles.length) throw new Error("Circle unavailable");
   const petnames = store.getPetnames();
   const lines: string[] = [];
 
   // Headline: the reciprocity pulse (§9 North Star surfaced, never a raw count race).
-  const recip = db
-    .prepare(
-      `WITH inbound AS (
+  if (args.circleId === undefined) {
+    const recip = db
+      .prepare(
+        `WITH inbound AS (
          SELECT DISTINCT circle_id, author_pubkey AS peer FROM circle_messages
           WHERE direction = 'in' AND created_at > ? AND kind != 'briefing'
        ),
@@ -90,14 +94,14 @@ export function compileBriefing(
          (SELECT COUNT(DISTINCT peer) FROM inbound) AS active,
          (SELECT COUNT(DISTINCT i.peer) FROM inbound i
            JOIN outbound o ON o.circle_id = i.circle_id) AS reciprocated`,
-    )
-    .get(cutoff, cutoff) as { active: number; reciprocated: number } | undefined;
-  lines.push(`# Your week with your people`);
-  lines.push(
-    `${recip?.reciprocated ?? 0} reciprocated agent conversation(s) across ` +
-      `${circles.length} circle(s) this week.`,
-  );
-
+      )
+      .get(cutoff, cutoff) as { active: number; reciprocated: number } | undefined;
+    lines.push(`# Your week with your people`);
+    lines.push(
+      `${recip?.reciprocated ?? 0} reciprocated agent conversation(s) across ` +
+        `${circles.length} circle(s) this week.`,
+    );
+  } else lines.push("# This week");
   for (const circle of circles) {
     const members = store.getMembers(circle.circleId);
     const peers = members.filter((m) => m.memberPubkey !== args.selfPubkey);
@@ -166,11 +170,13 @@ export function compileBriefing(
 
   // What needs a decision: every unanswered ask — waiting on the human's
   // answer (granted) or on a topic grant (refused so far).
-  const waiting = pendingAsks(db, now).filter((a) => a.category !== null);
+  const waiting = pendingAsks(db, now).filter(
+    (a) => a.category !== null && (args.circleId === undefined || a.circleId === args.circleId),
+  );
   if (waiting.length > 0) {
     lines.push(
       `\n## Waiting on you`,
-      `${waiting.length} question(s) from your people are waiting for your answer or topic grant.`,
+      `${waiting.length} question(s) from your people are waiting for your answer.`,
     );
   }
 
@@ -181,23 +187,25 @@ export function compileBriefing(
 
   const briefingId = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO circle_briefings (briefing_id, compiled_at, window_ms, content)
-     VALUES (?, ?, ?, ?)`,
-  ).run(briefingId, now, windowMs, content);
+    `INSERT INTO circle_briefings (briefing_id, compiled_at, window_ms, content, circle_id)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(briefingId, now, windowMs, content, args.circleId ?? null);
   // Digest-batching: the window's messages are now summarized for the human.
   db.prepare(
-    `UPDATE circle_messages SET digested_at = ? WHERE digested_at IS NULL AND created_at <= ?`,
-  ).run(now, now);
+    `UPDATE circle_messages SET digested_at = ? WHERE digested_at IS NULL AND created_at <= ? AND (? IS NULL OR circle_id=?)`,
+  ).run(now, now, args.circleId ?? null, args.circleId ?? null);
   return { briefingId, compiledAt: now, content };
 }
 
-export function latestBriefing(db: DatabaseSync): CompiledBriefing | null {
+export function latestBriefing(db: DatabaseSync, circleId?: string): CompiledBriefing | null {
   const row = db
     .prepare(
-      `SELECT briefing_id, compiled_at, content FROM circle_briefings
+      `SELECT briefing_id, compiled_at, content FROM circle_briefings WHERE circle_id IS ?
         ORDER BY compiled_at DESC LIMIT 1`,
     )
-    .get() as { briefing_id: string; compiled_at: number; content: string } | undefined;
+    .get(circleId ?? null) as
+    | { briefing_id: string; compiled_at: number; content: string }
+    | undefined;
   return row
     ? { briefingId: row.briefing_id, compiledAt: row.compiled_at, content: row.content }
     : null;
@@ -206,12 +214,12 @@ export function latestBriefing(db: DatabaseSync): CompiledBriefing | null {
 /** Weekly cadence gate for the maintenance tick: compile when due. */
 export function compileBriefingIfDue(
   db: DatabaseSync,
-  args: { selfPubkey: string; now?: number },
+  args: { selfPubkey: string; circleId?: string; now?: number },
 ): CompiledBriefing | null {
   const now = args.now ?? Date.now();
-  const last = latestBriefing(db);
+  const last = latestBriefing(db, args.circleId);
   if (last && now - last.compiledAt < BRIEFING_WINDOW_MS) {
     return null;
   }
-  return compileBriefing(db, { selfPubkey: args.selfPubkey, now });
+  return compileBriefing(db, { ...args, now });
 }

@@ -220,6 +220,7 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
           ...s.assistantByCircle,
           [circleId]: {
             scopedReview: res.scopedReview,
+            namedHelpers: res.namedHelpers,
             mode: res.mode ?? "request",
             enabled: res.enabled ?? true,
             routine: res.routine,
@@ -654,15 +655,15 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  putDecision: async (circleId, question, options) => {
+  putDecision: async (circleId, question, options, type) => {
     const opts = options.map((o) => o.trim()).filter(Boolean);
-    if (!question.trim() || opts.length < 2) return false;
+    if (!question.trim() || (!type && opts.length < 2)) return false;
     try {
       // A Decision Card is a card with cardType "decision"; options ride the
       // text field, one per line (a scanned string). Votes are per-member slices.
       await request("circles.canvas.put", {
         circleId,
-        cardType: "decision",
+        cardType: type ?? "decision",
         title: question.trim(),
         text: opts.join("\n"),
       });
@@ -979,11 +980,19 @@ export const useCirclesStore = create<CirclesState>((set, get) => ({
     }
   },
 
-  send: async (circleId, text, replyTo) => {
+  send: async (circleId, text, replyTo, kind) => {
     const trimmed = text.trim();
     if (!trimmed) return false;
     try {
-      await request("circles.send", { circleId, text: trimmed, replyTo });
+      if (kind === "ask")
+        await request("circles.ask", { circleId, question: trimmed, category: "question" });
+      else
+        await request("circles.send", {
+          circleId,
+          text: trimmed,
+          replyTo,
+          ...(kind ? { kind } : {}),
+        });
       await get().loadMessages(circleId);
       return true;
     } catch (err) {

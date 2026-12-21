@@ -61,7 +61,10 @@ export function InviteTrustPrompt({
           Members see what you share. They may choose messages for their own assistant, including a
           remote model.
         </p>
-        <p>Shared work loads from available members. Earlier chat isn’t included.</p>
+        <p>
+          Shared work loads from available members. Earlier chat is available only when its author
+          shares it.
+        </p>
         {preview.expiresAt && <p>Invite expires {new Date(preview.expiresAt).toLocaleString()}.</p>}
       </div>
       <div className="flex items-center gap-2 justify-end">

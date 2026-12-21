@@ -496,7 +496,9 @@ export function buildCanvasContextSummary(
     nameOf: (pubkey: string) => string;
   },
 ): string {
-  const cards = computeCanvasCards(db, args.circleId).slice(0, SUMMARY_CARDS_CAP);
+  const cards = computeCanvasCards(db, args.circleId)
+    .filter((c) => c.cardType !== "perspectives")
+    .slice(0, SUMMARY_CARDS_CAP);
   if (cards.length === 0) return "";
   const sessions = new Map(
     computeSandboxSessions(db, args.circleId).map((s) => [s.cardId, s] as const),
@@ -507,7 +509,9 @@ export function buildCanvasContextSummary(
     const session = sessions.get(card.cardId);
     lines.push(`- [${card.cardType}] ${title} (shared by ${args.nameOf(card.authorPubkey)})`);
     if (card.text) lines.push(`  Shared text: ${contextExcerpt(card.text, SUMMARY_NOTE_CAP)}`);
-    for (const slice of card.slices.slice(0, SUMMARY_SLICES_CAP)) {
+    for (const slice of card.slices
+      .filter((s) => s.slot !== "perspective")
+      .slice(0, SUMMARY_SLICES_CAP)) {
       lines.push(
         `  Contribution from ${args.nameOf(slice.authorPubkey)} (${slice.slot}): ${contextExcerpt(slice.value, 400)}${slice.note ? ` — ${contextExcerpt(slice.note, SUMMARY_TEXT_CAP)}` : ""}`,
       );

@@ -176,7 +176,10 @@ export function computeCanvasState(db: DatabaseSync, circleId: string): CanvasSt
     list.push({
       slot: typeof body.slot === "string" ? body.slot.slice(0, 32) : "",
       value: typeof body.value === "string" ? body.value.slice(0, 2000) : "",
-      note: typeof body.note === "string" ? body.note.slice(0, 500) : "",
+      note:
+        typeof body.note === "string"
+          ? body.note.slice(0, body.slot === "perspective" ? 1000 : 500)
+          : "",
       authorPubkey: w.row.author_pubkey,
       updatedAt: w.updatedAt,
     });

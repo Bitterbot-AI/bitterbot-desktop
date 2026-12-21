@@ -70,10 +70,14 @@ export function PrivateAssistant({
   }, [running, id, loadDrafts]);
   const drafts = useCirclesStore((s) => s.draftsByCircle[id]);
   const outbound = useCirclesStore((s) => s.outboundByCircle[id]);
-  const cards = useCirclesStore((s) => s.cardsByCircle[id]) ?? [];
+  const cards = (useCirclesStore((s) => s.cardsByCircle[id]) ?? []).filter(
+    (c) => c.cardType !== "perspectives",
+  );
   const messages = useCirclesStore((s) => s.messagesByCircle[id]) ?? [];
   const target = useCirclesStore((s) => s.assistantTarget);
   const store = useCirclesStore.getState();
+  const [helper, setHelper] = useState<NonNullable<AssistantScope["helper"]> | "">("");
+  const [budget, setBudget] = useState(400);
   const [action, setAction] = useState<AssistantScope["action"]>("reply");
   const [source, setSource] = useState<"recent" | "unread" | "selected" | "none">("recent");
   const instructions = useCirclesStore((s) => s.privateNotes?.[id] ?? "");
@@ -151,6 +155,14 @@ export function PrivateAssistant({
     try {
       const accepted = await store.requestChatDraft(id, {
         action,
+        ...(config?.namedHelpers && helper ? { helper, maxTokens: budget, approved: true } : {}),
+        ...(config?.namedHelpers &&
+        action === "reply" &&
+        context.length === 1 &&
+        context[0].kind === "ask" &&
+        context[0].threadId
+          ? { answerTo: context[0].envelopeId! }
+          : {}),
         cardIds: chosen,
         ...(config?.scopedReview
           ? {
@@ -247,6 +259,44 @@ export function PrivateAssistant({
               Selected sources and instructions go to {config.model}, which may run remotely.
               Sharing requires a separate review.
             </p>
+            {config.namedHelpers && (
+              <fieldset className="space-y-1">
+                <legend className="sr-only">Private helper</legend>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    aria-label="Private helper"
+                    className="rounded-md border bg-background px-2 min-h-11 flex-1"
+                    value={helper}
+                    onChange={(e) => setHelper(e.target.value as typeof helper)}
+                  >
+                    <option value="">My assistant</option>
+                    <option value="Scout">Scout · Evidence</option>
+                    <option value="Editor">Editor · Clarity</option>
+                    <option value="Skeptic">Skeptic · Counterpoints</option>
+                  </select>
+                  {helper && (
+                    <select
+                      aria-label="Maximum output tokens"
+                      className="rounded-md border bg-background px-2 min-h-11"
+                      value={budget}
+                      onChange={(e) => setBudget(Number(e.target.value))}
+                    >
+                      {[200, 400, 700].map((n) => (
+                        <option key={n} value={n}>
+                          {n} tokens
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                {helper && (
+                  <p className="text-xs text-muted-foreground">
+                    One private request to {helper} using your configured model. Up to {budget}{" "}
+                    output tokens. No tools or automatic sharing.
+                  </p>
+                )}
+              </fieldset>
+            )}
             {!config.scopedReview && (
               <p className="text-xs text-muted-foreground">
                 This gateway cannot verify source changes before sharing. Update it for automatic
@@ -511,6 +561,7 @@ export function PrivateAssistant({
               {d.scope && (
                 <div className="flex flex-wrap gap-2 mb-1 text-xs">
                   <span>
+                    {d.scope.helper && d.scope.helper + " · " + d.scope.maxTokens + " tokens · "}
                     {d.scope.weekly ? "Weekly · " : ""}
                     {actions[d.scope.action]} · Sources
                   </span>
@@ -562,7 +613,11 @@ export function PrivateAssistant({
             }
             onClick={() => void request()}
           >
-            {busy ? "Requesting…" : "Ask privately"}
+            {busy
+              ? "Requesting…"
+              : config.namedHelpers && helper
+                ? "Approve & ask " + helper
+                : "Ask privately"}
           </button>
         </div>
       )}

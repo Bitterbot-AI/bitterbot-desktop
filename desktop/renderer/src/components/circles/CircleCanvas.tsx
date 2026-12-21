@@ -21,6 +21,7 @@ import { CardLiveLayer } from "./CardLiveLayer";
 import { CircleHistoryStatus } from "./CircleHistoryStatus";
 import { CircleMarkdown } from "./CircleMarkdown";
 import { EditCircleNoteDialog } from "./EditCircleNoteDialog";
+import { IndependentAnswers } from "./IndependentAnswers";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { StudyGuideCard } from "./StudyGuideCard";
 import { WorkCardActions, Poll, WorkComposer } from "./WorkCards";
@@ -34,7 +35,7 @@ import { TaskSummary } from "./WorkCards";
 // injection-scanned on receipt; notes use restricted Markdown without raw HTML
 // or image loads, just like messages.
 
-type Mode = "note" | "decision" | "study" | "diagram" | null;
+type Mode = "perspectives" | "note" | "decision" | "study" | "diagram" | null;
 
 function nameFor(circle: Circle, pubkey: string, selfPubkey: string | undefined): string {
   if (pubkey === selfPubkey) return "You";
@@ -138,9 +139,12 @@ export function CircleCanvas({
 
   const submitDecision = async () => {
     const opts = options.map((o) => o.trim()).filter(Boolean);
-    if (!question.trim() || opts.length < 2 || saving) return;
+    if (!question.trim() || (mode !== "perspectives" && opts.length < 2) || saving) return;
     setSaving(true);
-    const ok = await putDecision(circle.circleId, question, opts);
+    const ok =
+      mode === "perspectives"
+        ? await putDecision(circle.circleId, question, [], "perspectives")
+        : await putDecision(circle.circleId, question, opts);
     setSaving(false);
     if (ok) reset();
   };
@@ -194,6 +198,13 @@ export function CircleCanvas({
               className="text-xs font-medium text-circle-you flex items-center gap-1"
             >
               <ListChecks className="w-3.5 h-3.5" /> Decision
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("perspectives")}
+              className="text-xs font-medium text-circle-you flex items-center gap-1"
+            >
+              <ListChecks className="size-3.5" /> Independent answers
             </button>
             <button
               type="button"
@@ -335,6 +346,45 @@ export function CircleCanvas({
           </div>
         )}
 
+        {mode === "perspectives" && (
+          <form
+            className="space-y-2 rounded-xl border bg-card p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitDecision();
+            }}
+          >
+            <label className="text-sm font-semibold">
+              Ask for independent views
+              <input
+                autoFocus
+                className="mt-2 p-2 w-full border rounded-lg bg-background"
+                value={question}
+                maxLength={200}
+                placeholder="What should each person consider?"
+                onChange={(e) => setQuestion(e.target.value)}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Each member can share an answer with evidence or pass. Responses are attributed and
+              separate from votes.
+            </p>
+            <button
+              className="min-h-11 rounded-lg bg-circle-you text-circle-you-fg px-3 text-sm disabled:opacity-50"
+              disabled={saving || !question.trim()}
+            >
+              Invite answers
+            </button>
+            <button
+              className="px-3 min-h-11 text-sm"
+              type="button"
+              disabled={saving}
+              onClick={reset}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
         {mode === "decision" && (
           <div className="rounded-lg border bg-card p-2.5 space-y-2">
             <input
@@ -481,6 +531,18 @@ export function CircleCanvas({
               </DropdownMenu>
             </div>
           );
+          if (card.cardType === "perspectives")
+            return (
+              <section
+                key={card.cardId}
+                id={"canvas-card-" + card.cardId}
+                tabIndex={-1}
+                className={"relative rounded-xl border bg-card p-3 " + focusRing(card.cardId)}
+              >
+                {actions}
+                <IndependentAnswers key={card.revision} card={card} circle={circle} />
+              </section>
+            );
           if (card.cardType === "decision") {
             return (
               <div

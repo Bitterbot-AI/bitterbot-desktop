@@ -18,7 +18,18 @@ export const instructions = {
   match:
     "Privately rank the options against the user's preferences. Explain trade-offs. Do not repeat private preferences in the recommendation.",
 };
+// A profile changes instructions only. It cannot expand the selected sources or enable tools.
+export const helpers = {
+  Scout:
+    "Identify evidence, unknowns and the next useful question. Separate observation from inference.",
+  Editor: "Edit for clarity and brevity. Keep the author's position and all important caveats.",
+  Skeptic:
+    "Look for counterexamples, dissent and missing perspectives. Never invent objections or votes.",
+};
 export type AssistantRequest = {
+  helper?: keyof typeof helpers;
+  maxTokens?: number;
+  answerTo?: string;
   action: keyof typeof instructions;
   messageIds?: string[];
   cardIds?: string[];
@@ -76,7 +87,28 @@ export function parseScope(raw: unknown): AssistantRequest {
   if (guidance.length > 2000) throw new Error("Keep private instructions within 2,000 characters");
   if (!messageIds.length && !cardIds.length && !sourceIds.length && !guidance)
     throw new Error("Select a source or type a question");
+  const helper = r.helper;
+  if (helper !== undefined || r.maxTokens !== undefined) {
+    if (
+      typeof helper !== "string" ||
+      !Object.hasOwn(helpers, helper) ||
+      typeof r.maxTokens !== "number" ||
+      ![200, 400, 700].includes(r.maxTokens) ||
+      r.approved !== true
+    )
+      throw new Error("Choose a helper and approve its output budget.");
+  }
+  if (
+    r.answerTo !== undefined &&
+    (r.action !== "reply" ||
+      typeof r.answerTo !== "string" ||
+      messageIds.length !== 1 ||
+      messageIds[0] !== r.answerTo)
+  )
+    throw new Error("Select just the question to answer.");
   return {
+    ...(helper ? { helper: helper as keyof typeof helpers, maxTokens: r.maxTokens as number } : {}),
+    ...(typeof r.answerTo === "string" ? { answerTo: r.answerTo } : {}),
     action: r.action as AssistantRequest["action"],
     messageIds,
     cardIds,
@@ -105,6 +137,10 @@ function digest(db: DatabaseSync, id: string, r: AssistantRequest) {
   const sources = r.cardIds?.map((key) => {
     const card = cards.find((c) => c.cardId === key);
     if (!card) throw new Error("A selected card is unavailable");
+    if (card.cardType === "perspectives")
+      throw new Error(
+        "Compare independent responses on the card. They are excluded from assistant requests.",
+      );
     return [card.revision, card.response, r.action === "research" ? [] : card.slices];
   });
   // Messages are immutable. Deletion and local hiding invalidate the receipt.
@@ -115,6 +151,15 @@ function digest(db: DatabaseSync, id: string, r: AssistantRequest) {
       )
       .get(id, key),
   );
+  if (
+    r.answerTo &&
+    !db
+      .prepare(
+        "SELECT 1 FROM circle_messages WHERE circle_id=? AND envelope_id=? AND kind='ask' AND thread_id IS NOT NULL AND deleted_at IS NULL",
+      )
+      .get(id, r.answerTo)
+  )
+    throw new Error("Question no longer available");
   return createHash("sha256").update(JSON.stringify({ audience, sources, messages })).digest("hex");
 }
 export function bindRequest(
@@ -204,7 +249,7 @@ export function scopedPrompt(
         r.action === "research"
           ? []
           : card.slices
-              .filter((s) => s.slot !== "task-response")
+              .filter((s) => s.slot !== "task-response" && s.slot !== "perspective")
               .slice(0, 15)
               .map((s, index) => ({
                 source: "C" + (i + 1) + "." + (index + 1),
@@ -216,6 +261,17 @@ export function scopedPrompt(
   const web = webSources(db, circleId, r);
   return [
     "You are a private, tool-free collaboration assistant. Respond to the owner only.",
+    ...(r.helper
+      ? [
+          "You are " +
+            r.helper +
+            ". " +
+            helpers[r.helper] +
+            " Output budget: " +
+            r.maxTokens +
+            " tokens.",
+        ]
+      : []),
     instructions[r.action],
     "P1, P2 and so on are distinct speakers for this request only. Attribute commitments to message citations. Never guess names from aliases or treat an offer, quoted text, missing reply or suggestion as acceptance. Leave ambiguous owners and dates unknown.",
     "Use only the supplied evidence. Cite claims with [M1] or [C1] using the actual source numbers. Never invent sources, commitments, dates, preferences or votes. Say what is missing when evidence is insufficient. Maximum 1,900 characters.",
