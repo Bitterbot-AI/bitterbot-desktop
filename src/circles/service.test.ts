@@ -915,6 +915,23 @@ describe("CirclesService end-to-end (two nodes)", () => {
     ).toHaveLength(2);
   });
 
+  it("shares earlier chat only with the exact reviewed peers, in any order", async () => {
+    const circleId = ana.createCircle({ name: "Crew", kind: "trip" });
+    await ana.sendMessage({ circleId, text: "before the join" });
+    await bob.redeemInviteCode(ana.createInviteCode({ circleId }).code);
+    const carol = pubkeyId(generateKeyPair());
+    ana.store.addMember({
+      circleId,
+      memberPubkey: carol,
+      displayName: "Carol",
+      a2aUrl: "https://carol.test",
+    });
+    for (const invalid of [null, [bob.pubkey], [bob.pubkey, bob.pubkey], [bob.pubkey, {}]]) {
+      expect(() => ana.sharePreviousChat(circleId, invalid)).toThrow(/Membership/);
+    }
+    expect(ana.sharePreviousChat(circleId, [carol, bob.pubkey]).shared).toBe(1);
+  });
+
   it("pages history with `before` and exposes read markers (Phase A timeline)", async () => {
     const invite = ana.createInviteCode({ name: "Ana & Bob" });
     await bob.redeemInviteCode(invite.code);

@@ -3248,14 +3248,15 @@ export class CirclesService {
   }
 
   sharePreviousChat(circleId: string, audience: unknown) {
-    const peers = this.peerMembers(circleId)
-      .map((m) => m.memberPubkey)
-      .toSorted();
+    const peers = this.peerMembers(circleId).map((m) => m.memberPubkey);
+    // Each active key is unique. Check every current peer so a repeated key
+    // cannot stand in for someone the author did not review.
     if (
       !this.store.isWritable(circleId) ||
       !peers.length ||
       !Array.isArray(audience) ||
-      JSON.stringify(peers) !== JSON.stringify(audience.toSorted())
+      audience.length !== peers.length ||
+      !peers.every((key) => audience.includes(key))
     )
       throw new Error("Membership changed. Review the audience again.");
     return releaseMyHistory(this.db, this.key, circleId, peers);

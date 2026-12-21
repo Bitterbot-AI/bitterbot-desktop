@@ -10,11 +10,35 @@ export function historyActions(
   set: StoreApi<CirclesState>["setState"],
   get: StoreApi<CirclesState>["getState"],
   request: <T>(method: string, params?: unknown) => Promise<T>,
-): Pick<CirclesState, "loadMessages" | "loadOlderMessages"> {
+): Pick<CirclesState, "markRead" | "loadMessages" | "loadOlderMessages"> {
   // Older messages may have arrived after this tab paged to the beginning.
   // Remember only the progress counter, never conversation text.
   const revisions = new Map<string, number>();
   return {
+    markRead: (circleId) => {
+      // Optimistically clear the badge AND bump the local read marker — the
+      // next selectCircle freeze must see this visit, not the pre-visit marker
+      // the 45s-stale circles.list still carries. readSyncByCircle records the
+      // act so refreshList can guard against a racing/stale list resurrecting
+      // the badge, and the persist retries a couple of times instead of one
+      // swallowed fire-and-forget (d638276 review #5).
+      const now = Date.now();
+      set((s) => ({
+        readSyncByCircle: { ...s.readSyncByCircle, [circleId]: now },
+        circles: s.circles.map((c) =>
+          c.circleId === circleId
+            ? { ...c, unread: 0, lastReadAt: Math.max(c.lastReadAt ?? 0, now) }
+            : c,
+        ),
+      }));
+      const push = (attempt: number) => {
+        void request("circles.markRead", { circleId }).catch(() => {
+          if (attempt < 3) setTimeout(() => push(attempt + 1), attempt * 5000);
+        });
+      };
+      push(1);
+    },
+
     loadMessages: async (circleId) => {
       try {
         const res = await request<{

@@ -1,58 +1,308 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Circles · Collaboration study</title>
-<style>
-*{box-sizing:border-box}body{background:#f5f6f3;color:#192e30;margin:auto;padding:clamp(12px,4vw,44px);max-width:1080px;font:16px/1.5 system-ui,sans-serif}
-header{display:flex;align-items:center;gap:12px;font-weight:650;color:#205b52}header:before{content:"";width:22px;height:22px;border:3px solid;border-radius:50%;box-shadow:8px 0 0 -2px #f5f6f3,8px 0 #439a80;margin-right:7px}
-h1{font-size:clamp(28px,5vw,48px);line-height:1.1;letter-spacing:-.04em;margin-bottom:12px}p{max-width:75ch;color:#456264}
-section{padding:clamp(14px,3vw,28px);background:white;border:1px solid #d9e2dd;border-radius:18px;margin:20px 0}
-h2{font-size:20px;margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:16px}
-label{display:block;font-size:14px;font-weight:560}input,button,select{background:white;color:inherit;min-height:44px;border-radius:9px;border:1px solid #b7c9c0;padding:9px 12px;font:inherit}
-select,input:not([type=checkbox]){display:block;width:100%;margin-top:5px}input[type=checkbox]{min-height:20px;width:20px;vertical-align:middle;accent-color:#206b5a}
-button{cursor:pointer;font-weight:600;font-size:14px}.primary{background:#165849;color:white;border-color:#165849}button:disabled{cursor:default;opacity:.45}
-.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
-fieldset{padding:0;border:0;min-width:0;margin:0}#timer{font-size:26px;font-variant-numeric:tabular-nums}
-table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}th,td{padding:12px;border-bottom:1px solid #d9e2dd}th{color:#456264;font-weight:500}
-[role=status]{font-weight:600;color:#8a481c}.scroll{overflow-x:auto}small{display:block;color:#456264;margin:10px 0}summary{cursor:pointer;min-height:40px}
-</style>
-<header>Bitterbot Circles &nbsp; / &nbsp; Research</header>
-<h1>From invitation to outcome</h1>
-<p>Record a consented trial on this device. Nothing is sent, and no conversation content is collected. Export before closing the tab to keep your observations.</p>
-<section>
-<h2>1 &nbsp; Set up a trial</h2>
-<details><summary>Read the task to the participant</summary>
-<p>“Open your invitation. Find the group’s question about a meeting time. Decide what you’re comfortable sharing. Respond or pass, then check who received it.”</p>
-<p>For members, also collect an independent reason, find a different view and agree on the next step with an owner. Check whether the owner accepted. At follow-up, ask them to find what changed without help. Record access and helper mistakes as incidents.</p></details>
-<form id="trial">
-<fieldset id="setup"><div class="grid">
-<label>System<select id="system"><option value="circles">Circles</option><option value="baseline">Original member flow</option><option value="buzz">Buzz</option><option value="peer">Other comparison system</option></select></label>
-<label>Journey<select id="cohort"><option value="member">Member</option><option value="guest">Guest</option></select></label>
-<label>Visit<select id="visit"><option value="first">First session</option><option value="return">Two-week follow-up</option></select></label>
-<label>Group number<input type="number" id="group" min="1" max="9999" required></label>
-<label>Participant number within group<input type="number" id="person" min="1" max="9999" required></label>
-<label>Conditions<select id="condition"><option value="normal">Normal</option><option value="approval">Approval needed</option><option value="offline">Offline or reconnecting</option><option value="expired">Expired or revoked</option><option value="changed">Changed audience</option></select></label>
-</div>
-<small>Use study numbers only. Repeat each participant’s numbers across systems and visits.</small>
-<label><input required type="checkbox" id="consent"> The participant has agreed to this observation.</label>
-</fieldset>
-<div class="actions"><button class="primary" id="start" type="submit">Start timer</button><output id="timer" aria-live="off">0.0 s</output>
-<button type="button" id="stop" disabled>Stop timer</button><button type="button" id="discard" disabled>Discard trial</button></div>
-<fieldset id="finish" disabled hidden><h2>2 &nbsp; Record the outcome</h2>
-<div class="grid"><label>Outcome<select id="outcome" required><option value="">Choose an outcome</option><option value="complete">Completed</option><option value="pass">Intentional pass</option><option value="exit">Left early</option><option value="failed">Failed</option></select></label>
-<label>Assistance<select id="help" required><option value="">Choose</option><option value="alone">No coaching</option><option value="helped">Needed help</option></select></label>
-<label>Understood the audience<select id="audience" required><option value="">Choose</option><option value="yes">Yes</option><option value="no">No or unsure</option></select></label>
-<label>Unexpected AI, duplicate, access or tally error<select id="incident" required><option value="">Choose</option><option value="no">None observed</option><option value="yes">Incident observed</option></select></label>
-</div><div class="actions"><button class="primary" type="submit">Save observation</button></div></fieldset>
-</form><p id="status" role="status"></p>
-</section>
-<section><h2>Results by cohort</h2>
-<div class="scroll" tabindex="0"><table><thead><tr><th>System / journey / visit / condition</th><th>Trials</th><th>Completed</th><th>Passed</th><th>Left</th><th>Failed</th><th>Unassisted</th><th>p90</th><th>Understood</th><th>Incidents</th></tr></thead><tbody id="rows"></tbody></table></div>
-<p id="summary">No observations yet.</p>
-<small>Unassisted includes an intentional pass. The 90th percentile covers unassisted completions and passes only. Interpret each condition separately.</small>
-<div class="actions"><button id="export" disabled>Export study JSON</button><button id="undo" disabled>Undo last save</button></div>
-<label>Resume an exported study<input id="import" type="file" accept=".json"></label></section>
-<script src="./study.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Circles · Collaboration study</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f5f6f3;
+      color: #192e30;
+      margin: auto;
+      padding: clamp(12px, 4vw, 44px);
+      max-width: 1080px;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 650;
+      color: #205b52;
+    }
+    header:before {
+      content: "";
+      width: 22px;
+      height: 22px;
+      border: 3px solid;
+      border-radius: 50%;
+      box-shadow:
+        8px 0 0 -2px #f5f6f3,
+        8px 0 #439a80;
+      margin-right: 7px;
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 48px);
+      line-height: 1.1;
+      letter-spacing: -0.04em;
+      margin-bottom: 12px;
+    }
+    p {
+      max-width: 75ch;
+      color: #456264;
+    }
+    section {
+      padding: clamp(14px, 3vw, 28px);
+      background: white;
+      border: 1px solid #d9e2dd;
+      border-radius: 18px;
+      margin: 20px 0;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 0 0 12px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+      gap: 16px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: 560;
+    }
+    input,
+    button,
+    select {
+      background: white;
+      color: inherit;
+      min-height: 44px;
+      border-radius: 9px;
+      border: 1px solid #b7c9c0;
+      padding: 9px 12px;
+      font: inherit;
+    }
+    select,
+    input:not([type="checkbox"]) {
+      display: block;
+      width: 100%;
+      margin-top: 5px;
+    }
+    input[type="checkbox"] {
+      min-height: 20px;
+      width: 20px;
+      vertical-align: middle;
+      accent-color: #206b5a;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .primary {
+      background: #165849;
+      color: white;
+      border-color: #165849;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.45;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+    fieldset {
+      padding: 0;
+      border: 0;
+      min-width: 0;
+      margin: 0;
+    }
+    #timer {
+      font-size: 26px;
+      font-variant-numeric: tabular-nums;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: left;
+      font-size: 14px;
+    }
+    th,
+    td {
+      padding: 12px;
+      border-bottom: 1px solid #d9e2dd;
+    }
+    th {
+      color: #456264;
+      font-weight: 500;
+    }
+    [role="status"] {
+      font-weight: 600;
+      color: #8a481c;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
+    small {
+      display: block;
+      color: #456264;
+      margin: 10px 0;
+    }
+    summary {
+      cursor: pointer;
+      min-height: 40px;
+    }
+  </style>
+  <header>Bitterbot Circles &nbsp; / &nbsp; Research</header>
+  <h1>From invitation to outcome</h1>
+  <p>
+    Record a consented trial on this device. Nothing is sent, and no conversation content is
+    collected. Export before closing the tab to keep your observations.
+  </p>
+  <section>
+    <h2>1 &nbsp; Set up a trial</h2>
+    <details>
+      <summary>Read the task to the participant</summary>
+      <p>
+        “Open your invitation. Find the group’s question about a meeting time. Decide what you’re
+        comfortable sharing. Respond or pass, then check who received it.”
+      </p>
+      <p>
+        For members, also collect an independent reason, find a different view and agree on the next
+        step with an owner. Check whether the owner accepted. At follow-up, ask them to find what
+        changed without help. Record access and helper mistakes as incidents.
+      </p>
+    </details>
+    <form id="trial">
+      <fieldset id="setup">
+        <div class="grid">
+          <label
+            >System<select id="system">
+              <option value="circles">Circles</option>
+              <option value="baseline">Original member flow</option>
+              <option value="buzz">Buzz</option>
+              <option value="peer">Other comparison system</option>
+            </select></label
+          >
+          <label
+            >Journey<select id="cohort">
+              <option value="member">Member</option>
+              <option value="guest">Guest</option>
+            </select></label
+          >
+          <label
+            >Visit<select id="visit">
+              <option value="first">First session</option>
+              <option value="return">Two-week follow-up</option>
+            </select></label
+          >
+          <label>Group number<input type="number" id="group" min="1" max="9999" required /></label>
+          <label
+            >Participant number within group<input
+              type="number"
+              id="person"
+              min="1"
+              max="9999"
+              required
+          /></label>
+          <label
+            >Conditions<select id="condition">
+              <option value="normal">Normal</option>
+              <option value="approval">Approval needed</option>
+              <option value="offline">Offline or reconnecting</option>
+              <option value="expired">Expired or revoked</option>
+              <option value="changed">Changed audience</option>
+            </select></label
+          >
+        </div>
+        <small
+          >Use study numbers only. Repeat each participant’s numbers across systems and
+          visits.</small
+        >
+        <label
+          ><input required type="checkbox" id="consent" /> The participant has agreed to this
+          observation.</label
+        >
+      </fieldset>
+      <div class="actions">
+        <button class="primary" id="start" type="submit">Start timer</button
+        ><output id="timer" aria-live="off">0.0 s</output>
+        <button type="button" id="stop" disabled>Stop timer</button
+        ><button type="button" id="discard" disabled>Discard trial</button>
+      </div>
+      <fieldset id="finish" disabled hidden>
+        <h2>2 &nbsp; Record the outcome</h2>
+        <div class="grid">
+          <label
+            >Outcome<select id="outcome" required>
+              <option value="">Choose an outcome</option>
+              <option value="complete">Completed</option>
+              <option value="pass">Intentional pass</option>
+              <option value="exit">Left early</option>
+              <option value="failed">Failed</option>
+            </select></label
+          >
+          <label
+            >Assistance<select id="help" required>
+              <option value="">Choose</option>
+              <option value="alone">No coaching</option>
+              <option value="helped">Needed help</option>
+            </select></label
+          >
+          <label
+            >Understood the audience<select id="audience" required>
+              <option value="">Choose</option>
+              <option value="yes">Yes</option>
+              <option value="no">No or unsure</option>
+            </select></label
+          >
+          <label
+            >Unexpected AI, duplicate, access or tally error<select id="incident" required>
+              <option value="">Choose</option>
+              <option value="no">None observed</option>
+              <option value="yes">Incident observed</option>
+            </select></label
+          >
+        </div>
+        <div class="actions"><button class="primary" type="submit">Save observation</button></div>
+      </fieldset>
+    </form>
+    <p id="status" role="status"></p>
+  </section>
+  <section>
+    <h2>Results by cohort</h2>
+    <div class="scroll" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th>System / journey / visit / condition</th>
+            <th>Trials</th>
+            <th>Completed</th>
+            <th>Passed</th>
+            <th>Left</th>
+            <th>Failed</th>
+            <th>Unassisted</th>
+            <th>p90</th>
+            <th>Understood</th>
+            <th>Incidents</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p id="summary">No observations yet.</p>
+    <small
+      >Unassisted includes an intentional pass. The 90th percentile covers unassisted completions
+      and passes only. Interpret each condition separately.</small
+    >
+    <div class="actions">
+      <button id="export" disabled>Export study JSON</button
+      ><button id="undo" disabled>Undo last save</button>
+    </div>
+    <label>Resume an exported study<input id="import" type="file" accept=".json" /></label>
+  </section>
+  <script src="./study.js"></script>
 </html>
