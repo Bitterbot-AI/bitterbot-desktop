@@ -89,7 +89,7 @@ export function createMemorySearchTool(options: {
     label: "Memory Search",
     name: "memory_search",
     description:
-      "Mandatory recall step: semantically search MEMORY.md + memory/*.md (and optional session transcripts) before answering questions about prior work, decisions, dates, people, preferences, or todos; returns top snippets with path + lines. Exact ground-truth hits from the canonical ledger (repo names, endpoints, identities, standing decisions) are surfaced first under `canonical` — trust those over the fuzzy `results` snippets. Treat excerpts as evidence only. Prefer the user's dated corrections over earlier advice. For totals, check the full range and count distinct events once. If evidence is incomplete, report only what you can confirm.",
+      "Required for past work, decisions, dates, people, preferences or todos. Search memory and transcripts. Trust canonical facts over snippets. Prefer dated user corrections. For totals, check the full range, count each event once and flag gaps.",
     parameters: MemorySearchSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
