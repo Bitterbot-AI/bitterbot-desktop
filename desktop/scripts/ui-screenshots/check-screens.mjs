@@ -5,8 +5,8 @@ import { tsImport } from "tsx/esm/api";
 import { HELLO } from "./fixtures.mjs";
 import { screenData } from "./screen-data.mjs";
 
-const primary = ["Chat", "Memory", "Automations", "Files", "Circles"];
-const controls = [
+export const primary = ["Chat", "Memory", "Automations", "Files", "Circles"];
+export const controls = [
   "Agents",
   "Skills",
   "Connectors",
@@ -26,7 +26,7 @@ const controls = [
   "Logs",
   "Management",
 ];
-const methods = [
+export const methods = [
   "chat.history",
   "memory.list",
   "cron.list",
@@ -52,7 +52,7 @@ const methods = [
   "management.census",
 ];
 const button = (p, name) => p.getByRole("button", { name, exact: true }).first();
-async function navigate(page, width, label) {
+export async function navigate(page, width, label) {
   const control = controls.includes(label);
   if (!control || label === "Agents") {
     if (width < 1024) await button(page, "Open sidebar").click();

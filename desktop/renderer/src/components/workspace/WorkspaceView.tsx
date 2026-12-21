@@ -257,7 +257,7 @@ export function WorkspaceView() {
 
   // Load tree on mount / when connected
   useEffect(() => {
-    if (isConnected && !useWorkspaceStore.getState().treeLoading) void loadTree();
+    if (isConnected) void loadTree();
   }, [isConnected, loadTree]);
 
   // Subscribe to workspace file change events for auto-refresh
@@ -265,7 +265,7 @@ export function WorkspaceView() {
     const { subscribe } = useGatewayStore.getState();
     const unsub = subscribe((evt) => {
       if (evt.event === "workspace.fileChanged") {
-        loadTree();
+        void loadTree(undefined, true);
       }
     });
     return unsub;

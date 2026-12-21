@@ -9,7 +9,8 @@
 // It is not a pixel-diff gate.
 //
 //   node desktop/scripts/ui-screenshots/capture.mjs [--out <dir>] [--no-build]
-//        [--check | --screens | --benchmark] [--only <state,...>] [--theme light|dark]
+//        [--check | --connection | --screens | --benchmark] [--only <state,...>] [--theme light|dark]
+// --connection runs just the credential, login and mobile recovery checks.
 // --check exercises chat and file workflows at five sizes. --screens walks
 // the navigation with --only populated,empty,failure at 1280 and 390 px.
 // Set BITTERBOT_SCREEN_WIDTHS=1440,1024,820 for other screen widths.
@@ -83,6 +84,7 @@ function parseArgs(argv) {
     else if (a === "--benchmark") out.benchmark = true;
     else if (a === "--screens") out.screens = true;
     else if (a === "--check") out.check = true;
+    else if (a === "--connection") out.connection = true;
     else if (a === "--only") out.only = new Set(argv[++i].split(",").map((s) => s.trim()));
     else if (a === "--theme") out.themes = [argv[++i]];
     else if (a === "--serve") out.serve = Number(argv[++i] ?? 5199);
@@ -357,6 +359,11 @@ async function main() {
       const { checkScreens } = await import("./check-screens.mjs");
       await checkScreens(browser, gateway, args, unanswered);
       return;
+    }
+    if (args.check || args.connection) {
+      const { checkConnections } = await import("./check-connections.mjs");
+      await checkConnections(browser, gateway);
+      if (args.connection) return;
     }
     if (args.check) {
       const { checkWorkflows } = await import("./check-workflows.mjs");

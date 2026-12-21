@@ -34,13 +34,16 @@ function ControlApp() {
   // same-origin handoff endpoint, which replaces the old build-time
   // VITE_GATEWAY_TOKEN define. Only when both come up empty do we render
   // <FirstRun>, so we never flash a "Disconnected" badge at a new user.
-  // `undefined` means "still deciding" and renders nothing.
-  const [hasCredentials, setHasCredentials] = useState<boolean | undefined>(() =>
-    readStoredGatewayToken() !== null ? true : undefined,
+  const [boot, setBoot] = useState<"stored" | "checking" | "manual" | "started">(() =>
+    readStoredGatewayToken() !== null ? "stored" : "checking",
   );
 
   useEffect(() => {
-    if (hasCredentials !== undefined) return;
+    if (boot === "stored") {
+      connect(readStoredGatewayUrl());
+      return;
+    }
+    if (boot !== "checking") return;
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -49,10 +52,14 @@ function ControlApp() {
       clearTimeout(timer);
       if (cancelled) return;
       if (token) {
-        persistGatewayCredentials({ url: readStoredGatewayUrl(), token });
-        setHasCredentials(true);
+        const url = readStoredGatewayUrl();
+        persistGatewayCredentials({ url, token });
+        // Private browsing or a full store can prevent persistence. The
+        // handoff still authenticated this page for the current session.
+        connect(url, readStoredGatewayToken() === token ? undefined : token);
+        setBoot("started");
       } else {
-        setHasCredentials(false);
+        setBoot("manual");
       }
     })();
     return () => {
@@ -60,13 +67,7 @@ function ControlApp() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [hasCredentials]);
-
-  useEffect(() => {
-    if (hasCredentials !== true) return;
-    const url = readStoredGatewayUrl();
-    connect(url);
-  }, [connect, hasCredentials]);
+  }, [boot, connect]);
 
   // bitterbot:// deep links (Tauri shell only; no-op in the browser).
   // Registered at app boot so a cold-start link (the app was LAUNCHED by
@@ -76,10 +77,10 @@ function ControlApp() {
   }, []);
 
   const handleFirstRunComplete = useCallback(() => {
-    setHasCredentials(true);
+    setBoot("started");
   }, []);
 
-  if (hasCredentials === undefined) {
+  if (boot === "checking") {
     return (
       <div
         role="status"
@@ -90,7 +91,7 @@ function ControlApp() {
     );
   }
 
-  if (!hasCredentials) {
+  if (boot === "manual") {
     return (
       <>
         <FirstRun onComplete={handleFirstRunComplete} />

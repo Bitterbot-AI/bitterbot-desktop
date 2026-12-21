@@ -29,7 +29,7 @@ import {
   useGatewayStore,
 } from "../../stores/gateway-store";
 
-type Phase = "idle" | "testing" | "success" | "failed";
+type Phase = "idle" | "testing" | "failed";
 
 export function FirstRun({ onComplete }: { onComplete: () => void }) {
   const [url, setUrl] = useState(() => readStoredGatewayUrl());
@@ -42,42 +42,36 @@ export function FirstRun({ onComplete }: { onComplete: () => void }) {
   const connect = useGatewayStore((s) => s.connect);
   const disconnect = useGatewayStore((s) => s.disconnect);
 
-  // Watch store status while testing. When we see "connected" the
-  // credentials are good. If we see "disconnected" with an error (and
-  // we were testing), surface it. Anything else is transient.
+  // Hand off the authenticated socket directly. The store stays in
+  // "connecting" on failed attempts so normal sessions can reconnect.
   useEffect(() => {
     if (phase !== "testing") return;
     if (status === "connected") {
-      setPhase("success");
-      setErrorMsg(null);
-      persistGatewayCredentials({ url, token });
-      // Give the user a beat to see the success state, then hand off
-      // to AppShell. The store is already connected, so no re-dial
-      // is needed on the other side.
-      const handoff = setTimeout(() => onComplete(), 600);
-      return () => clearTimeout(handoff);
-    }
-    if (status === "disconnected" && storeError) {
+      persistGatewayCredentials({ url: url.trim(), token: token.trim() });
+      onComplete();
+    } else if (storeError) {
+      disconnect();
       setPhase("failed");
       setErrorMsg(storeError);
     }
-  }, [phase, status, storeError, url, token, onComplete]);
-
-  // If the user cancels mid-test, stop the client.
-  useEffect(() => {
-    return () => {
-      if (phase === "testing") disconnect();
-    };
-  }, [phase, disconnect]);
+  }, [phase, status, storeError, url, token, onComplete, disconnect]);
 
   const handleTest = () => {
     if (!url.trim() || !token.trim()) {
       setErrorMsg("Enter both a gateway URL and a token.");
       return;
     }
-    setErrorMsg(null);
-    setPhase("testing");
-    connect(url.trim(), token.trim());
+    try {
+      const endpoint = new URL(url.trim());
+      if (!["ws:", "wss:"].includes(endpoint.protocol) || endpoint.hash) throw new Error();
+      setErrorMsg(null);
+      setPhase("testing");
+      connect(url.trim(), token.trim());
+    } catch {
+      disconnect();
+      setPhase("failed");
+      setErrorMsg("Enter a valid ws:// or wss:// gateway URL.");
+    }
   };
 
   const handleReset = () => {
@@ -130,7 +124,7 @@ export function FirstRun({ onComplete }: { onComplete: () => void }) {
               type="text"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              disabled={phase === "testing" || phase === "success"}
+              disabled={phase === "testing"}
               className="w-full px-3 py-2 rounded-md border border-border bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
               placeholder="ws://127.0.0.1:19001"
               spellCheck={false}
@@ -147,7 +141,7 @@ export function FirstRun({ onComplete }: { onComplete: () => void }) {
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              disabled={phase === "testing" || phase === "success"}
+              disabled={phase === "testing"}
               className="w-full px-3 py-2 rounded-md border border-border bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
               placeholder="paste from ~/.bitterbot/bitterbot.json"
               spellCheck={false}
@@ -156,39 +150,40 @@ export function FirstRun({ onComplete }: { onComplete: () => void }) {
           </div>
 
           {errorMsg ? (
-            <div className="px-3 py-2 rounded-md border border-danger/30 bg-danger/10 text-sm text-danger">
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-md border border-danger/30 bg-danger/10 text-sm text-danger"
+            >
               {errorMsg}
             </div>
           ) : null}
 
           {phase === "testing" ? (
-            <div className="px-3 py-2 rounded-md border border-warning/30 bg-warning/10 text-sm text-warning">
+            <div
+              role="status"
+              className="px-3 py-2 rounded-md border border-warning/30 bg-warning/10 text-sm text-warning"
+            >
               Testing connection…
             </div>
           ) : null}
 
-          {phase === "success" ? (
-            <div className="px-3 py-2 rounded-md border border-success/30 bg-success/10 text-sm text-success">
-              Connected. Loading Control UI…
-            </div>
-          ) : null}
-
           <div className="flex gap-3 pt-2">
-            {phase === "failed" ? (
+            {phase === "testing" ? (
               <button
+                key="cancel"
                 type="button"
                 onClick={handleReset}
                 className="px-4 py-2 rounded-md border border-border bg-muted text-sm font-medium hover:bg-muted/90"
               >
-                Try again
+                Cancel
               </button>
             ) : (
               <button
+                key="connect"
                 type="submit"
-                disabled={phase === "testing" || phase === "success"}
                 className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {phase === "testing" ? "Testing…" : "Connect"}
+                {phase === "failed" ? "Try again" : "Connect"}
               </button>
             )}
           </div>

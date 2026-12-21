@@ -34,6 +34,25 @@ describe("isSensitiveConfigPath", () => {
 });
 
 describe("mapSensitivePaths", () => {
+  it("keeps the original hints unchanged when collecting nested flags across branches", () => {
+    const field = Object.freeze({ label: "Credential", sensitive: false });
+    const base = Object.freeze({ "account.key": field, unrelated: { label: "Help" } });
+    const schema = z.object({
+      account: z.union([
+        z.object({ key: z.string().register(sensitive) }),
+        z.object({ key: z.number(), items: z.array(z.string().register(sensitive)) }),
+      ]),
+    });
+
+    const result = mapSensitivePaths(schema, "", base);
+    expect(result).not.toBe(base);
+    expect(result["account.key"]).toEqual({ label: "Credential", sensitive: true });
+    expect(result["account.items[]"]).toEqual({ sensitive: true });
+    expect(result.unrelated).toEqual(base.unrelated);
+    expect(base["account.key"].sensitive).toBe(false);
+    expect(Object.keys(base)).toHaveLength(2);
+  });
+
   it("should detect sensitive fields nested inside all structural Zod types", () => {
     const GrandSchema = z.object({
       simple: z.string().register(sensitive).optional(),
