@@ -319,6 +319,8 @@ and an update script. Paste it as the server's user data when you create it.
 Unlike the compose file above, it publishes the P2P port on all interfaces,
 because a VPS has a public IP.
 
+A VM can show as running [before its SSH port accepts connections](https://nocthost.com/deploy-time). Once you can log in, run `cloud-init status --wait` before opening the Control UI. The template starts the gateway during cloud-init.
+
 - With a domain: set `BITTERBOT_DOMAIN` in `/opt/bitterbot/settings.env` (before
   first boot, or later followed by `systemctl restart bitterbot`) to a name that
   points at the server. Caddy serves the Control UI on that name over HTTPS.
