@@ -418,6 +418,7 @@ async function runOnboardingWizardInner(
     const { detectSetupKeys, detectSignedInProfiles } = await import("./setup-keys.js");
     const { detectSetupServiceSupport } = await import("./setup-service.js");
     const ctx = {
+      firstSetup: !snapshot.exists || firstBootOnly,
       effective: baseConfig,
       keys: detectSetupKeys(),
       profiles: detectSignedInProfiles(),
@@ -559,6 +560,7 @@ async function runOnboardingWizardInner(
     {
       const { setupP2pForOnboarding } = await import("./onboarding.p2p.js");
       nextConfig = await setupP2pForOnboarding({
+        firstSetup: !snapshot.exists || firstBootOnly,
         config: nextConfig,
         flow,
         prompter,

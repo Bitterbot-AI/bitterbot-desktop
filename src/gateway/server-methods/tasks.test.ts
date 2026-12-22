@@ -88,6 +88,15 @@ describe("tasks.list", () => {
 });
 
 describe("tasks.stop", () => {
+  it("keeps scheduled wakeups visible when the task record is stopped", async () => {
+    state.tasks = [t("working", "running", 0)];
+    state.scheduled.add("working");
+    const [ok, payload] = await call("tasks.stop", { id: "working" });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({ id: "working", status: "stopped", hasWakeup: true });
+    expect(payload).not.toHaveProperty("workerStopped");
+  });
+
   it("stops an unfinished task", async () => {
     state.tasks = [t("orphan", "waiting_external", 3 * day)];
 

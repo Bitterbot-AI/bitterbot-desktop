@@ -7,7 +7,7 @@
  *   1. Tell the user what it means without being preachy
  *   2. Ask for network consent in EVERY flow (PLAN-41 Phase 1, p0-10):
  *      declining applies the Local-only preset — p2p, circles, a2a,
- *      update.checkOnStart and models.liveDiscovery all explicitly off,
+ *      update.checkOnStart, live pricing and models.liveDiscovery off,
  *      no new config key
  *   3. Probe orchestrator binary availability and surface the same
  *      4-path priority that OrchestratorBridge.resolveBinary uses
@@ -36,30 +36,13 @@ import {
 } from "../infra/orchestrator-binary.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { formatDocsLink } from "../terminal/links.js";
+import { applyLocalOnlyPreset } from "./onboarding.first-boot.js";
 import type { WizardFlow } from "./onboarding.types.js";
 import type { WizardPrompter } from "./prompts.js";
-
-/**
- * The Local-only preset (PLAN-41 Phase 1, p0-10): every ambient network
- * surface off explicitly, so the config file documents the choice and each
- * flag can be flipped back individually. Deliberately not a new config key.
- * Shared by the terminal P2P step and the setup step model (setup-steps.ts).
- */
-export function applyLocalOnlyPreset(config: BitterbotConfig): BitterbotConfig {
-  return {
-    ...config,
-    p2p: { ...config.p2p, enabled: false },
-    circles: { ...config.circles, enabled: false },
-    a2a: { ...config.a2a, enabled: false },
-    update: { ...config.update, checkOnStart: false },
-    models: {
-      ...config.models,
-      liveDiscovery: { ...config.models?.liveDiscovery, enabled: false },
-    },
-  };
-}
+export { applyLocalOnlyPreset };
 
 export async function setupP2pForOnboarding(params: {
+  firstSetup?: boolean;
   config: BitterbotConfig;
   flow: WizardFlow;
   prompter: WizardPrompter;
@@ -92,8 +75,8 @@ export async function setupP2pForOnboarding(params: {
       "weather — is assigned manually by the network's existing operators",
       "via genesis trust list, never via this wizard.",
       "",
-      "If you want fully local operation, decline next and everything",
-      "network-facing switches off in one gesture.",
+      "Decline to disable background network features. Any cloud model",
+      "or integration you use still receives requests.",
     ].join("\n"),
     "P2P Network",
   );
@@ -102,7 +85,7 @@ export async function setupP2pForOnboarding(params: {
   let nextConfig = config;
   const joinNetwork = await prompter.confirm({
     message: "Join the P2P network? (skills marketplace + circles; you can leave anytime)",
-    initialValue: config.p2p?.enabled !== false,
+    initialValue: !params.firstSetup && config.p2p?.enabled !== false,
   });
   if (!joinNetwork) {
     // Local-only preset: every ambient network surface off explicitly, so
@@ -112,10 +95,10 @@ export async function setupP2pForOnboarding(params: {
     await prompter.note(
       [
         "Local-only mode. Switched off: P2P mesh, circles, agent-to-agent",
-        "HTTP, boot-time update check, live model discovery.",
+        "HTTP, boot-time update check, live model discovery and pricing refresh.",
         "Re-enable any of them later in Settings or the gateway config",
         "(p2p.enabled, circles.enabled, a2a.enabled, update.checkOnStart,",
-        "models.liveDiscovery.enabled).",
+        "models.liveDiscovery.enabled, usage.pricing.liveRefresh).",
       ].join("\n"),
       "Local-only",
     );

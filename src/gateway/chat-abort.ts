@@ -1,6 +1,7 @@
 import { isAbortTrigger } from "../auto-reply/reply/abort.js";
 
 export type ChatAbortControllerEntry = {
+  chatBinding?: { sessionId: string; projectId?: string };
   controller: AbortController;
   sessionId: string;
   sessionKey: string;

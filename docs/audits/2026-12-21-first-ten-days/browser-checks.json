@@ -1,0 +1,84 @@
+[
+  {
+    "htmlHash": "6912fdaa92bdc9aad3fa820fb78871ac0dce6fb58cc8129e32e53d1a056bbc6e",
+    "results": [
+      {
+        "ui": "release",
+        "host": "release",
+        "supported": ["chat.delivery", "tasks.stop"],
+        "renderMs": 301,
+        "checks": ["first-step", "legacy-chat"]
+      },
+      {
+        "ui": "release",
+        "host": "candidate",
+        "supported": [
+          "chat.delivery",
+          "chat.draft",
+          "chat.review",
+          "chat.receipts",
+          "chat.stopTree",
+          "cron.preview",
+          "cron.sample",
+          "cron.private",
+          "tasks.stop",
+          "workspace.save",
+          "circles.drafts.review",
+          "circles.drafts.publishReviewed"
+        ],
+        "renderMs": 299,
+        "checks": ["first-step", "legacy-chat"]
+      }
+    ]
+  },
+  {
+    "htmlHash": "ae92f1cf40408447d7f0cbd61057c5500f726b9a1f791875dceb4a898229f69b",
+    "results": [
+      {
+        "ui": "candidate",
+        "host": "release",
+        "supported": ["chat.delivery", "tasks.stop"],
+        "renderMs": 251,
+        "checks": [
+          "first-step",
+          "draft-disabled",
+          "sample-1280",
+          "sample-390",
+          "sample-320",
+          "desktop-reconcile",
+          "phone-reconcile",
+          "provider-refusal"
+        ]
+      },
+      {
+        "ui": "candidate",
+        "host": "candidate",
+        "supported": [
+          "chat.delivery",
+          "chat.draft",
+          "chat.review",
+          "chat.receipts",
+          "chat.stopTree",
+          "cron.preview",
+          "cron.sample",
+          "cron.private",
+          "tasks.stop",
+          "workspace.save",
+          "circles.drafts.review",
+          "circles.drafts.publishReviewed"
+        ],
+        "renderMs": 286,
+        "checks": [
+          "first-step",
+          "draft-enabled",
+          "sample-1280",
+          "sample-390",
+          "sample-320",
+          "desktop-reconcile",
+          "phone-reconcile",
+          "provider-refusal"
+        ]
+      }
+    ]
+  }
+]

@@ -198,7 +198,7 @@ Open [http://127.0.0.1:19001](http://127.0.0.1:19001) in your browser to chat, v
 
 ## P2P network
 
-Bitterbot joins a decentralized P2P mesh for skill trading, reputation, and bounties. The orchestrator listens on **TCP port 9100** by default.
+New setups recommend Local-only. If you join the decentralized P2P mesh for skill trading, reputation and bounties, the orchestrator listens on **TCP port 9100** by default.
 
 <Tip>
 Port 9100 open (inbound TCP) gives the best P2P performance, but is **not required**. Nodes behind NAT or firewalls automatically use circuit relay through the bootstrap node, so no manual configuration is needed.

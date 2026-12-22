@@ -9,6 +9,7 @@ import type { SessionEntry } from "../config/sessions.js";
 import type { CronJob } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
+  task: vi.fn(),
   callGateway: vi.fn(),
   deliver: vi.fn(async (_params: Record<string, unknown>) => []),
   enqueueSystemEvent: vi.fn(),
@@ -19,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   announced: vi.fn(),
   beginJobAnnouncement: vi.fn(),
 }));
+
+vi.mock("../tasks/store.js", () => ({ getActiveTaskStore: () => ({ get: mocks.task }) }));
 
 vi.mock("../gateway/call.js", () => ({ callGateway: mocks.callGateway }));
 vi.mock("../infra/outbound/deliver.js", () => ({ deliverOutboundPayloads: mocks.deliver }));
@@ -68,6 +71,7 @@ function job(overrides: Partial<CronJob> = {}): CronJob {
 }
 
 beforeEach(() => {
+  mocks.task.mockReset();
   mocks.callGateway.mockReset();
   mocks.callGateway.mockImplementation(async (request: { method: string }) =>
     request.method === "agent" ? { runId: "run-1" } : { status: "ok" },
@@ -82,6 +86,34 @@ beforeEach(() => {
 });
 
 describe("isolated cron run delivery", () => {
+  const wakeup = () =>
+    job({
+      payload: { kind: "agentTurn", message: "Brief", taskId: "saved" },
+      delivery: { mode: "announce", channel: "telegram", to: "fixture" },
+    });
+  it.each(["stopped", "completed", "failed", undefined])(
+    "never wakes an ended or missing task (%s)",
+    async (status) => {
+      vi.stubEnv("BITTERBOT_TASKS_CONCURRENCY_GATE", "0");
+      mocks.task.mockReturnValue(status ? { status } : undefined);
+      await expect(runIsolatedJob(wakeup())).rejects.toThrow("Task missing or ended");
+      expect(mocks.callGateway).not.toHaveBeenCalled();
+      expect(mocks.deliver).not.toHaveBeenCalled();
+    },
+  );
+  it.each([1, 2])("withholds the announcement when stopped after check %i", async (count) => {
+    mocks.task.mockReturnValue({ status: "stopped" });
+    for (let i = 0; i < count; i++) mocks.task.mockReturnValueOnce({ status: "running" });
+    await expect(runIsolatedJob(wakeup())).rejects.toThrow("Task missing or ended");
+    expect(mocks.callGateway).toHaveBeenCalled();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.enqueueSystemEvent).not.toHaveBeenCalled();
+  });
+  it("still allows the result of a task finished by this turn", async () => {
+    mocks.task.mockReturnValueOnce({ status: "running" }).mockReturnValue({ status: "completed" });
+    await runIsolatedJob(wakeup());
+    expect(mocks.deliver).toHaveBeenCalledOnce();
+  });
   it("uses a separate tool-free sample session, suppresses notification, and rejects changed delivery", async () => {
     const { job } = privatePlan({
       requestId: "private-job-123",

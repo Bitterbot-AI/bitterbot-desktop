@@ -25,6 +25,7 @@ import { type AnnouncePlan, resolveAnnouncePlan } from "./announce-plan.js";
 import { beginJobAnnouncement } from "./job-practices.js";
 import { assertPrivateJob } from "./private-plan.js";
 import { lateNoteFor } from "./schedule.js";
+import { checkTaskWakeup } from "./task-wakeup-guard.js";
 import type { CronJob, CronPayloadAgentTurn } from "./types.js";
 
 const log = createSubsystemLogger("gateway/cron");
@@ -39,6 +40,7 @@ export async function runIsolatedJob(job: CronJob): Promise<void> {
   if (job.payload.kind !== "agentTurn") {
     throw new Error('isolated jobs require payload.kind = "agentTurn"');
   }
+  checkTaskWakeup(job, "start");
   if (scriptDraftRequested(job.payload.message) && job.delivery?.mode !== "none") {
     throw new Error("Script drafts require private delivery. Set delivery to none.");
   }
@@ -109,6 +111,7 @@ export async function runIsolatedJob(job: CronJob): Promise<void> {
   }
   if (job.privateVersion && !reply?.trim())
     throw Error("No private draft was returned. Check the run session.");
+  checkTaskWakeup(job, "announce");
   await finishIsolatedRun({ job, plan, reply, agentId, sessionKey, runStartedAt });
 }
 
@@ -158,6 +161,7 @@ async function finishIsolatedRun(args: {
     reply,
     runStartedAt: args.runStartedAt ?? Date.now(),
   });
+  checkTaskWakeup(job, "announce");
 
   if (plan.kind === "main-only") {
     log.info(`cron ${job.jobId}: ${plan.reason}; result kept in the main session`);

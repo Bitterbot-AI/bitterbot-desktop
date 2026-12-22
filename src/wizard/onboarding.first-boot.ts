@@ -1,3 +1,31 @@
+import type { BitterbotConfig } from "../config/config.js";
+
+// Shared by the startup overlay and the persistent choice in both wizards.
+export function applyLocalOnlyPreset(config: BitterbotConfig): BitterbotConfig {
+  return {
+    ...config,
+    p2p: { ...config.p2p, enabled: false },
+    circles: { ...config.circles, enabled: false },
+    a2a: { ...config.a2a, enabled: false },
+    update: { ...config.update, checkOnStart: false },
+    usage: { ...config.usage, pricing: { ...config.usage?.pricing, liveRefresh: false } },
+    models: {
+      ...config.models,
+      liveDiscovery: { ...config.models?.liveDiscovery, enabled: false },
+    },
+  };
+}
+
+// A setup gateway starts before its owner sees the network choice. Do not
+// persist these overrides or use them as the baseline for config reloads.
+export function gatewayBootConfig(
+  config: BitterbotConfig,
+  snapshot: { exists: boolean; resolved: unknown },
+  setupInProgress: boolean,
+) {
+  return isSetUpSnapshot(snapshot, { setupInProgress }) ? config : applyLocalOnlyPreset(config);
+}
+
 /**
  * True when a config file holds nothing but what a first gateway start
  * writes on its own: the generated `gateway.auth` token (container first

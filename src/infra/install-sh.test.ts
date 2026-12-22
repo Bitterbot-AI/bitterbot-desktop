@@ -345,6 +345,15 @@ describeInstaller("scripts/install.sh", () => {
     expect(fs.readlinkSync(path.join(res.home, ".bitterbot", "app", "current"))).toBe("1.5.0");
   });
 
+  it("quotes the copyable onboarding command for a home with spaces", () => {
+    freshReleases();
+    publish("1.5.0");
+    const home = path.join(freshHome(), "Service reports");
+    const res = runInstaller([], { BITTERBOT_INSTALL_TEST_VERIFIER: "none" }, home);
+    expect(res.status, res.out).toBe(0);
+    expect(res.out).toContain("Service\\ reports/.local/bin/bitterbot onboard");
+  });
+
   it("installs a signed beta only when pinned and keeps stable discovery unchanged", () => {
     freshReleases();
     publish("1.5.0");
@@ -780,11 +789,11 @@ describeInstaller("scripts/install.sh", () => {
         }
         const res = spawnSync(
           "script",
-          ["-qec", `bash ${INSTALL_SH} --no-onboard --no-switch`, "/dev/null"],
+          ["-qec", 'bash "$INSTALL_SH" --no-onboard --no-switch', "/dev/null"],
           {
             encoding: "utf8",
             input,
-            env: baseEnv(home, { BITTERBOT_INSTALL_TEST_VERIFIER: "none" }),
+            env: baseEnv(home, { BITTERBOT_INSTALL_TEST_VERIFIER: "none", INSTALL_SH }),
           },
         );
         return { out: `${res.stdout}${res.stderr}`, home };

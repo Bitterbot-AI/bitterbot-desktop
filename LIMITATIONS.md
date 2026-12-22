@@ -212,9 +212,9 @@ open an issue.
   SHA-256 from `checksums.txt` fetched over HTTPS, says so, and runs
   `gh attestation verify` only if `gh` is installed and logged in. Install
   minisign or pass `--require-signature` to refuse that fallback.
-- **Platforms.** Tarballs exist for Linux x64/arm64 with glibc 2.28 or newer
-  (the bundled Node 22's floor) and Apple-silicon macOS, from release 1.5.0
-  on. Intel Macs, musl Linux and older glibc use Docker. Windows installs
+- **Platforms.** See the [release support table](docs/start/install-script.md#supported-machines).
+  Archives cover Apple silicon and Intel Macs and Linux x64/arm64 with
+  glibc 2.28 or newer. Use Docker on musl or older glibc. Windows installs
   inside WSL2 (`install.ps1` runs `install.sh` in the default WSL2
   distribution) or uses Docker Desktop.
 - **Tarballs lag the release.** Each release's tarballs are signed only after
@@ -251,8 +251,8 @@ open an issue.
     switches `current` back but cannot start the old version.
   - Updating to a version older than the in-place updater (`--tag`) is refused:
     it cannot run the activation check. Use `install.sh --version` for that.
-- **Size.** A tarball is about 390 MB to download and 1.5 GB unpacked (the
-  Claude Agent SDK's bundled binary alone is about 230 MB). GPU builds of
+- **Size.** Allow room for both the download and unpacked release.
+  Browser automation and model weights may need extra downloads. GPU builds of
   llama.cpp are left out, so local embeddings run on the CPU in an
   installer-based install; a source install or Docker keeps them.
 - **Not OS-signed.** The binaries in the tarball are not Apple-notarized or
@@ -268,12 +268,10 @@ open an issue.
   mount makes boots dramatically slower (measured 43x on one machine).
 - The Tauri desktop shell is experimental and not part of this release;
   the supported UI is the Control UI served by the gateway.
-- Supported install paths: Docker, the installer (release tarballs, from
-  1.5.0), `npm install -g bitterbot` (from 1.6.0, Node 22.12 or newer), and
-  a source checkout, where `bitterbot update` tracks your git checkout. An
-  npm install leaves out the optional `node-llama-cpp` (local embeddings,
-  about 700 MB); without it, memory search needs a remote embeddings key
-  until you run `npm install -g node-llama-cpp@3.15.1`.
+- Supported paths include Docker, release archives, npm and source.
+  Since 1.6.2 the [npm launcher](docs/start/npm.md) needs Node 18+ and
+  downloads the same signed archive on first use. It includes Node and the
+  local embedding runtime. A source checkout needs Node 22.12+ and pnpm.
 
 ## Operational honesty
 

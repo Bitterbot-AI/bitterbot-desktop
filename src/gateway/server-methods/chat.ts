@@ -38,7 +38,13 @@ import {
   validateChatInjectParams,
   validateChatSendParams,
 } from "../protocol/index.js";
-import { beginEvidence, finishEvidence, listEvidence, markEvidence } from "../run-evidence.js";
+import {
+  beginEvidence,
+  finishEvidence,
+  listEvidence,
+  markEvidence,
+  recordedDelivery,
+} from "../run-evidence.js";
 import { getMaxChatHistoryMessagesBytes } from "../server-constants.js";
 import {
   capArrayByJsonBytes,
@@ -50,7 +56,7 @@ import { formatForLog } from "../ws-log.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { canOpenProjectSessions } from "./project-access.js";
-import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
+import type { GatewayClient, GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 
 type TranscriptAppendResult = {
   ok: boolean;
@@ -416,13 +422,40 @@ function broadcastChatError(params: {
   params.context.agentRunSeq.delete(params.runId);
 }
 
+function matchesBinding(
+  binding: { sessionId: string; projectId?: string } | undefined,
+  current: { sessionId: string; projectId?: string } | undefined,
+) {
+  return (
+    !binding ||
+    (binding.sessionId === current?.sessionId && binding.projectId === current.projectId)
+  );
+}
+
 // A missing receipt (including after restart) is never permission to resend.
-function deliveryStatus(context: GatewayRequestContext, sessionKey: string, runId: string) {
+function deliveryStatus(
+  context: GatewayRequestContext,
+  sessionKey: string,
+  runId: string,
+  client: GatewayClient | null,
+) {
   const active = context.chatAbortControllers.get(runId);
   const cached = context.dedupe.get(`chat:${runId}`);
-  if (active?.sessionKey === sessionKey) return "in_flight";
-  if (cached?.sessionKey !== sessionKey) return "unknown";
-  return cached.ok ? "ok" : "error";
+  const { entry, canonicalKey } = loadSessionEntry(sessionKey);
+  if (entry?.projectId && (!canOpenProjectSessions(client) || !getProject(entry.projectId)))
+    return "unknown";
+  if (active)
+    return active.sessionKey === sessionKey && matchesBinding(active.chatBinding, entry)
+      ? "in_flight"
+      : "unknown";
+  if (cached) {
+    if (cached.sessionKey !== sessionKey || !matchesBinding(cached.chatBinding, entry))
+      return "unknown";
+    return cached.ok ? "ok" : "error";
+  }
+  return canOpenProjectSessions(client) && client?.connect?.scopes?.includes("operator.admin")
+    ? recordedDelivery(canonicalKey, runId, entry)
+    : "unknown";
 }
 
 export const chatHandlers: GatewayRequestHandlers = {
@@ -452,11 +485,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const { sessionKey, runId } = params;
-    const restricted =
-      !canOpenProjectSessions(client) && loadSessionEntry(sessionKey).entry?.projectId;
     respond(true, {
       runId,
-      status: restricted ? "unknown" : deliveryStatus(context, sessionKey, runId),
+      status: deliveryStatus(context, sessionKey, runId, client),
     });
   },
   "chat.history": async ({ params, respond, context, client }) => {
@@ -677,11 +708,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // A status probe must never record another user turn or dispatch work.
     // A cache miss after restart or eviction is ambiguous, not a refusal.
     if (p.resumeOnly) {
-      const restricted =
-        !canOpenProjectSessions(client) && loadSessionEntry(p.sessionKey).entry?.projectId;
-      const status = restricted
-        ? "unknown"
-        : deliveryStatus(context, p.sessionKey, p.idempotencyKey);
+      const status = deliveryStatus(context, p.sessionKey, p.idempotencyKey, client);
       respond(true, { runId: p.idempotencyKey, status });
       return;
     }
@@ -804,8 +831,11 @@ export const chatHandlers: GatewayRequestHandlers = {
     const cached = context.dedupe.get(`chat:${clientRunId}`);
     const activeExisting = context.chatAbortControllers.get(clientRunId);
     if (
-      (cached && cached.sessionKey !== rawSessionKey) ||
-      (activeExisting && activeExisting.sessionKey !== rawSessionKey)
+      (cached &&
+        (cached.sessionKey !== rawSessionKey || !matchesBinding(cached.chatBinding, entry))) ||
+      (activeExisting &&
+        (activeExisting.sessionKey !== rawSessionKey ||
+          !matchesBinding(activeExisting.chatBinding, entry)))
     ) {
       respond(
         false,
@@ -826,6 +856,35 @@ export const chatHandlers: GatewayRequestHandlers = {
         cached: true,
         runId: clientRunId,
       });
+      return;
+    }
+
+    // Reserve before any side effect. A retained ID, including an interrupted
+    // run, cannot fall through to a second dispatch after a process restart.
+    const chatBinding = entry?.sessionId ? { sessionId: entry.sessionId, projectId } : undefined;
+    const recorded = !!chatBinding && client?.connect?.scopes?.includes("operator.admin") === true;
+    if (
+      recorded &&
+      !beginEvidence({
+        runId: clientRunId,
+        sessionKey,
+        ...chatBinding,
+        started: now,
+        state: "started",
+        mode: p.proposalOnly ? "review" : draftOnly ? "draft" : "standard",
+        images: parsedImages.length,
+        tools: 0,
+        errors: 0,
+      })
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          "Cannot reserve this request. It may have already run. Check recent work and gateway storage before starting another request.",
+        ),
+      );
       return;
     }
 
@@ -860,6 +919,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     try {
       const abortController = new AbortController();
       context.chatAbortControllers.set(clientRunId, {
+        chatBinding,
         controller: abortController,
         sessionId: entry?.sessionId ?? clientRunId,
         sessionKey: rawSessionKey,
@@ -885,21 +945,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         runId: clientRunId,
         status: "started" as const,
       };
-      const recorded =
-        client?.connect?.scopes?.includes("operator.admin") && entry?.sessionId
-          ? beginEvidence({
-              runId: clientRunId,
-              sessionKey,
-              sessionId: entry.sessionId,
-              projectId,
-              started: now,
-              state: "started",
-              mode: p.proposalOnly ? "review" : draftOnly ? "draft" : "standard",
-              images: parsedImages.length,
-              tools: 0,
-              errors: 0,
-            })
-          : false;
       respond(true, recorded ? { ...ackPayload, receiptKey: sessionKey } : ackPayload, undefined, {
         runId: clientRunId,
       });
@@ -1048,6 +1093,7 @@ export const chatHandlers: GatewayRequestHandlers = {
               .join("\n\n")
               .trim();
             let message: Record<string, unknown> | undefined;
+            let saved = false;
             if (combinedReply) {
               const { storePath: latestStorePath, entry: latestEntry } =
                 loadSessionEntry(sessionKey);
@@ -1061,6 +1107,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 createIfMissing: true,
               });
               if (appended.ok) {
+                saved = true;
                 message = appended.message;
               } else {
                 context.logGateway.warn(
@@ -1078,7 +1125,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                 };
               }
             }
-            if (recorded) finishEvidence(clientRunId, message ? "reply" : "check");
+            if (recorded) finishEvidence(clientRunId, saved ? "reply" : "check");
             broadcastChatFinal({
               context,
               runId: clientRunId,
@@ -1087,6 +1134,7 @@ export const chatHandlers: GatewayRequestHandlers = {
             });
           }
           context.dedupe.set(`chat:${clientRunId}`, {
+            chatBinding,
             sessionKey: rawSessionKey,
             ts: Date.now(),
             ok: true,
@@ -1096,6 +1144,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         .catch((err) => {
           const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
           context.dedupe.set(`chat:${clientRunId}`, {
+            chatBinding,
             sessionKey: rawSessionKey,
             ts: Date.now(),
             ok: false,
@@ -1127,12 +1176,15 @@ export const chatHandlers: GatewayRequestHandlers = {
         });
     } catch (err) {
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
+      context.chatAbortControllers.delete(clientRunId);
+      if (recorded) finishEvidence(clientRunId, "failed");
       const payload = {
         runId: clientRunId,
         status: "error" as const,
         summary: String(err),
       };
       context.dedupe.set(`chat:${clientRunId}`, {
+        chatBinding,
         sessionKey: rawSessionKey,
         ts: Date.now(),
         ok: false,

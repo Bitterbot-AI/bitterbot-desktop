@@ -84,6 +84,8 @@ function parseArgs(argv) {
     else if (a === "--benchmark") out.benchmark = true;
     else if (a === "--screens") out.screens = true;
     else if (a === "--check") out.check = true;
+    else if (a === "--qualify") out.qualify = true;
+    else if (a === "--released-ui") out.released = true;
     else if (a === "--connection") out.connection = true;
     else if (a === "--only") out.only = new Set(argv[++i].split(",").map((s) => s.trim()));
     else if (a === "--theme") out.themes = [argv[++i]];
@@ -350,6 +352,11 @@ async function main() {
   const gateway = await startFakeGateway(unanswered);
   const browser = await launchBrowser();
   try {
+    if (args.qualify) {
+      const { qualify } = await import("./qualify.mjs");
+      await qualify(browser, gateway, args, repoRoot, distDir);
+      return;
+    }
     if (args.benchmark) {
       const { benchmark } = await import("./benchmark.mjs");
       await benchmark(browser, gateway, args.outDir);

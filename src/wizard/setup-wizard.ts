@@ -25,8 +25,10 @@
  */
 
 import type { BitterbotConfig } from "../config/config.js";
+import { setupInProgress } from "../gateway/setup-token.js";
 import type { InstallKind } from "../infra/install-kind.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { isSetUpSnapshot } from "./onboarding.first-boot.js";
 import type { WizardPrompter } from "./prompts.js";
 import { detectSetupKeys, detectSignedInProfiles, type SetupKeyEnv } from "./setup-keys.js";
 import type { SetupServiceInstallResult, SetupServiceSupport } from "./setup-service.js";
@@ -218,6 +220,7 @@ export async function runSetupWizard(
   const base: BitterbotConfig = snapshot.exists ? snapshot.config : {};
   const keyEnv = deps.keyEnv ?? { env };
   const ctx: SetupContext = {
+    firstSetup: !isSetUpSnapshot(snapshot, { setupInProgress: setupInProgress() }),
     effective: loadConfig(),
     keys: detectSetupKeys(keyEnv),
     profiles: detectSignedInProfiles(keyEnv.agentDir),

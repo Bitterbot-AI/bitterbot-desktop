@@ -223,6 +223,7 @@ async function appendModelAnswer() {
 
 beforeEach(async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bitterbot-chat-note-"));
+  vi.stubEnv("BITTERBOT_STATE_DIR", dir);
   state.transcriptPath = path.join(dir, "sess-main.jsonl");
   state.sessionId = "sess-main";
   state.projectId = undefined;
@@ -245,6 +246,65 @@ afterEach(() => {
 });
 
 describe("project membership and session receipts", () => {
+  it("recovers a completed reply without a second provider call or second inbox item", async () => {
+    const inbox: string[] = [];
+    state.dispatch = async ({ dispatcher }) => {
+      inbox.push("synthetic effect");
+      dispatcher.sendFinalReply({ text: "Synthetic reply" });
+    };
+    const params = { sessionKey: "main", message: "test", idempotencyKey: "recover" };
+    const client = { connect: { scopes: ["operator.admin"] } };
+    const first = createContext();
+    // Drop the original acknowledgment, wait for the result, then discard
+    // every in-memory controller and cache before either client reconnects.
+    await chatHandlers["chat.send"]({ params, context: first, respond: vi.fn(), client } as never);
+    await vi.waitFor(() => expect(first.dedupe.has("chat:recover")).toBe(true));
+    const context = createContext();
+    const probe = async (scope: string, method = "chat.delivery", ctx = context) => {
+      const respond = vi.fn();
+      await chatHandlers[method]({
+        params:
+          method === "chat.delivery"
+            ? { sessionKey: "main", runId: "recover" }
+            : { ...params, message: "", resumeOnly: true },
+        context: ctx,
+        respond,
+        client: { connect: { scopes: [scope] } },
+      } as never);
+      return respond.mock.calls[0][1].status;
+    };
+    expect(await probe("operator.admin")).toBe("ok");
+    expect(await probe("operator.admin", "chat.send")).toBe("ok");
+    expect(await probe("operator.write")).toBe("unknown");
+    const duplicate = vi.fn();
+    await chatHandlers["chat.send"]({ params, context, respond: duplicate, client } as never);
+    expect(duplicate.mock.calls[0][0]).toBe(false);
+    expect(context.chatAbortControllers.size).toBe(0);
+    state.projectId = "research";
+    expect(await probe("operator.admin")).toBe("unknown");
+    expect(await probe("operator.admin", "chat.delivery", first)).toBe("unknown");
+    state.projectId = undefined;
+    state.sessionId = "rotated";
+    expect(await probe("operator.admin")).toBe("unknown");
+    expect(inbox).toEqual(["synthetic effect"]);
+    expect(assistantTexts(await readTranscript())).toEqual(["Synthetic reply"]);
+  });
+
+  it("refuses dispatch if the owner receipt cannot be reserved", async () => {
+    vi.stubEnv("BITTERBOT_STATE_DIR", state.transcriptPath);
+    state.dispatch = vi.fn();
+    const context = createContext();
+    const respond = vi.fn();
+    await chatHandlers["chat.draft"]({
+      params: { sessionKey: "main", message: "test", idempotencyKey: "no-storage" },
+      context,
+      respond,
+      client: { connect: { scopes: ["operator.admin"] } },
+    } as never);
+    expect(respond.mock.calls[0][0]).toBe(false);
+    expect(context.chatAbortControllers.size).toBe(0);
+    expect(state.dispatch).not.toHaveBeenCalled();
+  });
   it.each([
     [undefined, "research", "operator.admin"],
     ["research", "other", "operator.admin"],

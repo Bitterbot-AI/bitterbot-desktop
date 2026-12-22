@@ -33,7 +33,7 @@ import {
   type TemperamentLevel,
 } from "../memory/genome-parser.js";
 import { resolveUserPath } from "../utils.js";
-import { applyLocalOnlyPreset } from "./onboarding.p2p.js";
+import { applyLocalOnlyPreset } from "./onboarding.first-boot.js";
 import { WizardCancelledError, type WizardPrompter } from "./prompts.js";
 import {
   type DetectedKey,
@@ -184,6 +184,7 @@ const WEB_SEARCH_PASTE: Array<{
 ];
 
 export type SetupContext = {
+  firstSetup?: boolean;
   /** Effective config (load-time defaults applied): read current values here. */
   effective: BitterbotConfig;
   /** Keys setup may offer (names and masked suffixes only). */
@@ -808,12 +809,13 @@ function p2pEnabled(config: BitterbotConfig): boolean {
 const p2pStep: SetupStepDef = {
   id: "p2p",
   title: "P2P network",
-  // The current value, never a new default (p2p.enabled default: PLAN-56 D2).
-  recommended: (ctx) => (p2pEnabled(ctx.effective) ? "join" : "local"),
+  recommended: (ctx) => (!ctx.firstSetup && p2pEnabled(ctx.effective) ? "join" : "local"),
   describe: (ctx) =>
-    p2pEnabled(ctx.effective)
-      ? `P2P network: join (the current setting). ${P2P_EGRESS_SENTENCE}`
-      : "P2P network: stay local-only (the current setting)",
+    ctx.firstSetup
+      ? `P2P network stays local-only. Select "Choose each step" to join. ${P2P_EGRESS_SENTENCE}`
+      : p2pEnabled(ctx.effective)
+        ? `P2P network: join (the current setting). ${P2P_EGRESS_SENTENCE}`
+        : "P2P network: stay local-only (the current setting)",
   ask: async (ctx, draft, prompter) => {
     const choice = await prompter.select({
       message: `${P2P_EGRESS_SENTENCE} Every outbound connection and its off switch: docs/network/egress.md.`,
@@ -826,17 +828,17 @@ const p2pStep: SetupStepDef = {
         {
           value: "local",
           label: "Local-only",
-          hint: "P2P, circles, agent-to-agent HTTP, update check on start and live model discovery off",
+          hint: "Turns off P2P, Circles, agent-to-agent HTTP, startup updates, live model discovery and pricing refresh",
         },
       ],
       initialValue: p2pStep.recommended(ctx, draft),
     });
-    return { choice: choice === "local" ? "local" : "join" };
+    return { choice: choice === "join" ? "join" : "local" };
   },
   apply: (ctx, draft, answer) => {
     draft.answers.p2p = answer.choice;
     const currentlyOn = p2pEnabled(ctx.effective);
-    if (answer.choice === "local" && currentlyOn) {
+    if (answer.choice === "local" && (ctx.firstSetup || currentlyOn)) {
       draft.config = applyLocalOnlyPreset(draft.config);
     } else if (answer.choice === "join" && !currentlyOn) {
       draft.config = { ...draft.config, p2p: { ...draft.config.p2p, enabled: true } };

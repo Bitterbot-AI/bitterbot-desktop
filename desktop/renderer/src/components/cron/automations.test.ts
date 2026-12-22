@@ -71,6 +71,9 @@ describe("describeTask", () => {
     expect(describeTask(task({ status: "running" })).text).toBe("Working on it");
     expect(describeTask(task({ status: "completed" })).text).toBe("Done");
     expect(describeTask(task({ status: "failed" })).tone).toBe("bad");
-    expect(describeTask(task({ status: "stopped" })).text).toBe("Stopped");
+    expect(describeTask(task({ status: "stopped" })).text).toContain("Worker exit is unconfirmed");
+    expect(describeTask(task({ status: "stopped", hasWakeup: true })).text).toContain(
+      "still scheduled",
+    );
   });
 });

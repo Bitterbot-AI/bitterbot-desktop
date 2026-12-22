@@ -48,19 +48,27 @@ switches a running gateway over (see
 
 ## Supported machines
 
-| Platform                  | Installer | Otherwise                              |
-| ------------------------- | --------- | -------------------------------------- |
-| Linux x64 (glibc 2.28+)   | yes       |                                        |
-| Linux arm64 (glibc 2.28+) | yes       |                                        |
-| macOS, Apple silicon      | yes       |                                        |
-| macOS, Intel              | yes       |                                        |
-| Linux with musl (Alpine)  | no        | [Docker](/platforms/docker)            |
-| Windows                   | via WSL2  | [install.ps1](#windows-wsl2) or Docker |
+<!-- release-support:start -->
+
+Published archives for [v1.18.0](https://github.com/Bitterbot-AI/bitterbot-desktop/releases/tag/v1.18.0). The installer includes Node. The optional npm launcher requires Node >=18.
+
+| This computer               | Requirement                        |               Download |
+| --------------------------- | ---------------------------------- | ---------------------: |
+| macOS · Apple silicon       | Native archive                     |               430.7 MB |
+| macOS · Intel               | Native archive                     |               447.7 MB |
+| Linux · arm64               | glibc 2.28+                        |               427.4 MB |
+| Linux · x64                 | glibc 2.28+                        |               442.4 MB |
+| Windows                     | [WSL2 distribution](#windows-wsl2) | Matching Linux archive |
+| Alpine, musl or older glibc | [Docker](/platforms/docker)        |        Container image |
+| Existing server             | Browser and access to your gateway |            Web UI only |
+
+Archive sizes exclude optional browser and model downloads. Archive verification does not establish Apple notarization or Windows code signing.
+<!-- release-support:end -->
 
 On an unsupported machine the installer stops before downloading anything and
 points at Docker. glibc 2.28 is the floor of the bundled Node 22 (Debian 10,
-Ubuntu 18.10, RHEL 8 and later). The installer also refuses to run as root:
-Bitterbot runs as your user (`--allow-root` overrides this).
+Ubuntu 18.10, RHEL 8 and later). Run as your own user. The installer refuses an accidental sudo install
+unless you explicitly pass `--allow-root`.
 
 ## What it does
 
@@ -128,8 +136,8 @@ open (not inside Docker, where the data folder is often shared with the host). S
 Each tarball contains the built gateway and Control UI, its production
 dependencies for that platform, the P2P orchestrator binary, an official
 Node.js 22 LTS runtime (used only by Bitterbot), a `bin/bitterbot` launcher,
-and a `manifest.json` listing the SHA-256 of every file. Expect a download of
-about 390 MB (1.5 GB unpacked). GPU builds of llama.cpp are not included:
+and a `manifest.json` listing the SHA-256 of every file. See [Supported machines](#supported-machines) for archive sizes.
+Allow space for unpacking, retained versions and optional model downloads. GPU builds of llama.cpp are not included:
 local embeddings run on the CPU, which is enough for the small embedding
 model.
 

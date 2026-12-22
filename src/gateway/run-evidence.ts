@@ -118,6 +118,29 @@ export function listEvidence(lookup: Lookup) {
       });
   });
 }
+
+// A recovered reply only confirms the gateway produced an answer. It is
+// never evidence of an external effect, or permission to repeat a send.
+export function recordedDelivery(
+  key: string,
+  id: string,
+  binding: ReturnType<Lookup>,
+): "ok" | "error" | "unknown" {
+  if (!binding?.sessionId || id.length > 160 || key.length > 512) return "unknown";
+  try {
+    return withStore((db) => {
+      const raw = db.prepare("SELECT data FROM runs WHERE id=?").get(id);
+      if (!raw) return "unknown";
+      const row = JSON.parse(String(raw.data)) as RunEvidence;
+      if (row.source || row.runId !== id || row.sessionKey !== key || !visible(row, () => binding))
+        return "unknown";
+      if (row.state === "reply") return "ok";
+      return row.state === "failed" ? "error" : "unknown";
+    });
+  } catch {
+    return "unknown";
+  }
+}
 export function markEvidence(
   lookup: Lookup,
   key: string,
