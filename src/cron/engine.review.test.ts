@@ -133,12 +133,12 @@ describe("task-wakeup deferral (review)", () => {
     const run = await first.runJob("wake", "due");
     expect(run.status).toBe("skipped");
     expect(first.getJob("wake")?.enabled).toBe(false);
-    first.stop();
+    await first.stop();
     const restarted = engineFor(store, runner);
     await restarted.start();
     expect(restarted.getJob("wake")?.enabled).toBe(false);
     expect(runner).toHaveBeenCalledOnce();
-    restarted.stop();
+    await restarted.stop();
   });
   it("the deferred wakeup survives the bookkeeping of the run that deferred it", async () => {
     // runIsolatedJob defers a task wakeup at capacity by upserting a copy
