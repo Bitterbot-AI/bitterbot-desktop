@@ -15,7 +15,7 @@ connection is documented and switchable.** It does not claim "no telemetry"
 — it shows you each dial so you can verify and disable them yourself.
 
 The onboarding wizard's P2P consent prompt is the master gesture: declining
-it applies the Local-only preset, which turns off items 2, 3, 5, and 6
+it applies the Local-only preset, which turns off items 2, 3, 5, 6 and 7
 below in one step. Setup (in the browser or the terminal) states what
 joining sends in one sentence, quoted here word for word:
 
@@ -26,7 +26,7 @@ joining sends in one sentence, quoted here word for word:
 > only) once per dream cycle; and skills you mark shared or public.
 
 The setup step keeps your current `p2p.enabled` value preselected; it does
-not change the default.
+not change the default. Model requests still go to the provider you select.
 
 ## 1. GitHub Releases — orchestrator binary (install time)
 

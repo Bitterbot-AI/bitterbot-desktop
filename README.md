@@ -65,13 +65,15 @@ Talk through the **Control UI, WhatsApp, Telegram, Discord, Signal, Slack, or em
 
 ## Quick Start
 
-One command. Paste it into a terminal on macOS (Apple silicon or Intel) or Linux (x64/arm64) and it takes you straight into setup:
+**Existing server.** Open the Control UI URL supplied by your operator over HTTPS or a [local SSH tunnel](docs/gateway/remote.md). Sign in to that gateway. Skip local installation and onboarding.
+
+**This computer.** On macOS (Apple silicon or Intel) or Linux (x64/arm64), paste this command into a terminal to install Bitterbot and start setup.
 
 ```bash
 curl -fsSL https://github.com/Bitterbot-AI/bitterbot-desktop/releases/latest/download/install.sh | bash
 ```
 
-It downloads a signed release with its own Node runtime (no Node, no `sudo`, nothing else to install), verifies it, and runs the setup wizard, which asks for a model key, offers web search, and opens the Control UI at **[http://127.0.0.1:19001](http://127.0.0.1:19001)**. What it verifies, and how to pin, roll back, or remove: [install script guide](docs/start/install-script.md).
+It downloads a signed release with its own Node runtime (no system Node or `sudo` required), verifies it, and runs the setup wizard, which asks for a model key, offers web search, and opens the Control UI at **[http://127.0.0.1:19001](http://127.0.0.1:19001)**. What it verifies, and how to pin, roll back, or remove: [install script guide](docs/start/install-script.md).
 
 **Windows:** open **PowerShell** (not Ubuntu/WSL) and run this. It installs inside WSL2 for you (no administrator rights needed once WSL2 is set up):
 
@@ -81,7 +83,7 @@ irm https://raw.githubusercontent.com/Bitterbot-AI/bitterbot-desktop/main/script
 
 Already in an Ubuntu/WSL terminal? Use the macOS/Linux line instead, and run it from your Linux home (`cd ~`), not from `/mnt/c`.
 
-**Server (Docker).** The compose file is attached to every release:
+**Server deployment (Docker).** Run on the server. The compose file is attached to every release:
 
 ```bash
 mkdir bitterbot && cd bitterbot
@@ -106,7 +108,7 @@ Later, start a fresh conversation and ask what it remembers about the project.
 | Installed with | Update                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------ |
 | Installer      | `bitterbot update`, or rerun the installer: it switches a running older Bitterbot to the new version for you |
-| npm            | `bitterbot update` (updates the app in place), or `npm install -g bitterbot@latest`                          |
+| npm            | `bitterbot update` updates the app. `npm install -g bitterbot@latest` updates only the launcher.             |
 | Docker         | `docker compose pull && docker compose up -d`                                                                |
 | Source         | `pnpm bitterbot update` in the checkout                                                                      |
 

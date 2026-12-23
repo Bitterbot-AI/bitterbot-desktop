@@ -1,3 +1,27 @@
+import type { BitterbotConfig } from "../config/config.js";
+
+/**
+ * The Local-only preset (PLAN-41 Phase 1, p0-10): every ambient network
+ * surface off explicitly, so the config file documents the choice and each
+ * flag can be flipped back individually. Deliberately not a new config key.
+ * Applied only when the owner chooses Local-only in setup; never a default.
+ * Shared by the terminal P2P step and the setup step model (setup-steps.ts).
+ */
+export function applyLocalOnlyPreset(config: BitterbotConfig): BitterbotConfig {
+  return {
+    ...config,
+    p2p: { ...config.p2p, enabled: false },
+    circles: { ...config.circles, enabled: false },
+    a2a: { ...config.a2a, enabled: false },
+    update: { ...config.update, checkOnStart: false },
+    usage: { ...config.usage, pricing: { ...config.usage?.pricing, liveRefresh: false } },
+    models: {
+      ...config.models,
+      liveDiscovery: { ...config.models?.liveDiscovery, enabled: false },
+    },
+  };
+}
+
 /**
  * True when a config file holds nothing but what a first gateway start
  * writes on its own: the generated `gateway.auth` token (container first

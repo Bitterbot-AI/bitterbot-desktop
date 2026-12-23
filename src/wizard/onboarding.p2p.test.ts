@@ -39,7 +39,7 @@ describe("setupP2pForOnboarding — network consent (PLAN-41 Phase 1, p0-10)", (
     expect((params.prompter as { confirm: ReturnType<typeof vi.fn> }).confirm).toHaveBeenCalled();
   });
 
-  it("declining applies the Local-only preset: five surfaces explicitly off", async () => {
+  it("declining applies the Local-only preset including price refresh", async () => {
     const params = baseParams("quickstart", false, {
       p2p: { bootstrapDns: "x.example" },
       models: { mode: "merge" as const },
@@ -50,6 +50,7 @@ describe("setupP2pForOnboarding — network consent (PLAN-41 Phase 1, p0-10)", (
     expect(out.a2a?.enabled).toBe(false);
     expect(out.update?.checkOnStart).toBe(false);
     expect(out.models?.liveDiscovery?.enabled).toBe(false);
+    expect(out.usage?.pricing?.liveRefresh).toBe(false);
     // Existing keys survive the preset spread.
     expect(out.p2p?.bootstrapDns).toBe("x.example");
     expect(out.models?.mode).toBe("merge");

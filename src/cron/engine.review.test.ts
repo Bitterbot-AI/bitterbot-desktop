@@ -11,6 +11,7 @@ import { CronEngine } from "./engine.js";
 import { deferredJobId } from "./isolated-agent.js";
 import { buildJobFromParams } from "./normalize.js";
 import { loadJobsFile, saveJobsFile } from "./store.js";
+import { TaskWakeupSkipped } from "./task-wakeup-guard.js";
 import type { CronJob } from "./types.js";
 
 const HOUR = 60 * 60_000;
@@ -121,6 +122,24 @@ describe("missed one-shot (review)", () => {
 });
 
 describe("task-wakeup deferral (review)", () => {
+  it("keeps a skipped one-shot as disabled history with no retry after restart", async () => {
+    const store = await tempStore();
+    const runner = vi.fn(async () => {
+      throw new TaskWakeupSkipped("task stopped");
+    });
+    const first = engineFor(store, runner);
+    await first.start();
+    await first.upsertJob(oneShot("wake", NOW, { retryUntilMs: NOW + HOUR }));
+    const run = await first.runJob("wake", "due");
+    expect(run.status).toBe("skipped");
+    expect(first.getJob("wake")?.enabled).toBe(false);
+    await first.stop();
+    const restarted = engineFor(store, runner);
+    await restarted.start();
+    expect(restarted.getJob("wake")?.enabled).toBe(false);
+    expect(runner).toHaveBeenCalledOnce();
+    await restarted.stop();
+  });
   it("the deferred wakeup survives the bookkeeping of the run that deferred it", async () => {
     // runIsolatedJob defers a task wakeup at capacity by upserting a copy
     // under a new job id and returning normally; the engine then deletes the

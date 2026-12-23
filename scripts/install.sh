@@ -1057,17 +1057,20 @@ main() {
   fi
   bb_finish_versions "$install_dir" "$version" "$previous"
 
+  # Keep copyable hints safe for spaces and shell metacharacters in HOME.
+  local command_hint
+  printf -v command_hint '%q' "$bin_cmd"
   case $BB_SWITCH_STATE in
     declined | pending)
-      bb_say "Next: $bin_cmd gateway switch, then $bin_cmd onboard"
+      bb_say "Next: $command_hint gateway switch, then $command_hint onboard"
       return 0
       ;;
     blocked)
-      bb_say "Next: once that is sorted out, $bin_cmd onboard"
+      bb_say "Next: once that is sorted out, $command_hint onboard"
       return 0
       ;;
     portinuse)
-      bb_say "Next: free the port (or set another one with gateway.port), then $bin_cmd onboard"
+      bb_say "Next: free the port (or set another one with gateway.port), then $command_hint onboard"
       return 0
       ;;
   esac
@@ -1088,16 +1091,16 @@ main() {
           stty sane </dev/tty 2>/dev/null || true
         fi
         if [ "$onboard_rc" = "137" ]; then
-          bb_warn "setup was killed (exit 137), which usually means the machine ran out of memory. Close some programs and run: $bin_cmd onboard"
+          bb_warn "setup was killed (exit 137), which usually means the machine ran out of memory. Close some programs and run: $command_hint onboard"
         else
-          bb_warn "onboarding did not finish; run '$bin_cmd onboard' to resume."
+          bb_warn "onboarding did not finish; run $command_hint onboard to resume."
         fi
       fi
     else
-      bb_say "No terminal for setup; run: $bin_cmd onboard (it prints a setup link)"
+      bb_say "No terminal for setup; run: $command_hint onboard (it prints a setup link)"
     fi
   else
-    bb_say "Next: $bin_cmd onboard (opens a setup page in your browser)"
+    bb_say "Next: $command_hint onboard (opens a setup page in your browser)"
   fi
 }
 

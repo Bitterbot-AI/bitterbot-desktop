@@ -1,0 +1,7 @@
+slot,route,input,consent,install_seconds,all_in_seconds,first_result_seconds,help_required,correct_totals,verified_rows,privacy_understood,scope_understood,missing_row_blocked,undo_ok,desktop_recovered,phone_recovered,duplicate_effects,stop_understood,first_blocker
+1,local,keyboard,,,,,,,,,,,,,,,,
+2,server,keyboard,,,,,,,,,,,,,,,,
+3,local,screen_reader,,,,,,,,,,,,,,,,
+4,server,screen_reader,,,,,,,,,,,,,,,,
+5,local,preferred,,,,,,,,,,,,,,,,
+6,server,preferred,,,,,,,,,,,,,,,,

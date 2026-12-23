@@ -33,7 +33,7 @@ import {
   type TemperamentLevel,
 } from "../memory/genome-parser.js";
 import { resolveUserPath } from "../utils.js";
-import { applyLocalOnlyPreset } from "./onboarding.p2p.js";
+import { applyLocalOnlyPreset } from "./onboarding.first-boot.js";
 import { WizardCancelledError, type WizardPrompter } from "./prompts.js";
 import {
   type DetectedKey,
@@ -826,7 +826,7 @@ const p2pStep: SetupStepDef = {
         {
           value: "local",
           label: "Local-only",
-          hint: "P2P, circles, agent-to-agent HTTP, update check on start and live model discovery off",
+          hint: "Turns off P2P, Circles, agent-to-agent HTTP, startup updates, live model discovery and pricing refresh",
         },
       ],
       initialValue: p2pStep.recommended(ctx, draft),

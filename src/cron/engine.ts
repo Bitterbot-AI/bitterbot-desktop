@@ -13,6 +13,7 @@ import {
   saveJobsFile,
   type CronStorePaths,
 } from "./store.js";
+import { TaskWakeupSkipped } from "./task-wakeup-guard.js";
 import type { CronEngineStatus, CronJob, CronRun, CronRunStatus } from "./types.js";
 import { postFinishedRunWebhook, type CronWebhookConfig } from "./webhook.js";
 
@@ -334,7 +335,7 @@ export class CronEngine {
       return { status: "ok", durationMs: this.nowMs() - started };
     } catch (err) {
       return {
-        status: "error",
+        status: err instanceof TaskWakeupSkipped ? "skipped" : "error",
         durationMs: this.nowMs() - started,
         error: formatErr(err),
       };
@@ -411,7 +412,7 @@ export class CronEngine {
     if (outcome) {
       this.emit({ kind: outcome, run, job: { ...job } });
     }
-    if (!job.privateVersion && job.notify && this.opts.webhook) {
+    if (run.status !== "skipped" && !job.privateVersion && job.notify && this.opts.webhook) {
       const cfg: CronWebhookConfig = {
         webhook: this.opts.webhook,
         webhookToken: this.opts.webhookToken,

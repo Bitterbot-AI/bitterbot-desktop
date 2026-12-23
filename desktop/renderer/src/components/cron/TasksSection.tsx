@@ -37,7 +37,12 @@ export function describeTask(task: TaskRow): {
     case "failed":
       return { tone: "bad", text: "Failed" };
     case "stopped":
-      return { tone: "idle", text: "Stopped" };
+      return {
+        tone: "warn",
+        text: task.hasWakeup
+          ? "Task marked stopped. A wakeup is still scheduled. Worker exit is unconfirmed."
+          : "Task marked stopped. Worker exit is unconfirmed.",
+      };
     default:
       return { tone: "idle", text: "Not started" };
   }
@@ -80,10 +85,18 @@ export function TasksSection() {
 
   const stop = async (id: string) => {
     try {
-      await request("tasks.stop", { id });
+      const saved = await request<TaskRow>("tasks.stop", { id });
+      if (saved.id !== id || saved.status !== "stopped") {
+        toast.warning("Stop unconfirmed. Check the task before trying again.");
+      } else {
+        toast.warning(describeTask(saved).text);
+      }
       await refresh();
     } catch (err) {
-      toast.error("Could not stop the task", { description: describeError(err) });
+      toast.error("Stop unconfirmed. Check the task before trying again.", {
+        description: describeError(err),
+      });
+      await refresh();
     }
   };
 
@@ -122,7 +135,8 @@ export function TasksSection() {
       <div>
         <h2 className="text-lg font-semibold text-foreground">Tasks</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Longer pieces of work your agent is carrying across conversations.
+          Stop marks the task record. Work already running may continue. Check scheduled jobs
+          separately.
         </p>
       </div>
       {active.length === 0 ? (

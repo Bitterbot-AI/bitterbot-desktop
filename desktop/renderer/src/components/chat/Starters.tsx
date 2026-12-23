@@ -3,6 +3,7 @@ import { selectAttachments, useAttachmentStore } from "../../stores/attachment-s
 import { useDraftStore } from "../../stores/draft-store";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useModelsStore } from "../../stores/models-store";
+import { ReportSample } from "../sample/ReportSample";
 const examples = [
   [
     "Compare two files",
@@ -29,7 +30,14 @@ export function Starters({ sessionKey }: { sessionKey: string }) {
   const text = useDraftStore((s) => s.drafts[sessionKey]);
   const model = useModelsStore((s) => s.sessionModels[sessionKey]);
   const files = useAttachmentStore(selectAttachments(sessionKey));
-  if (!available || hidden) return null;
+  if (hidden) return null;
+  if (!available)
+    return (
+      <div className="text-center text-sm pb-3">
+        <ReportSample key={sessionKey} />
+        <p className="mt-2 text-muted-foreground">Draft only needs a newer gateway.</p>
+      </div>
+    );
   return (
     <section
       aria-label="First steps"
@@ -37,6 +45,7 @@ export function Starters({ sessionKey }: { sessionKey: string }) {
     >
       {!text && (
         <div className="flex flex-wrap justify-center gap-2 pb-3">
+          <ReportSample key={sessionKey} />
           {examples.map(([title, prompt]) => (
             <button
               type="button"

@@ -23,6 +23,7 @@ import {
   setupGatewayWsUrl,
   takeSetupToken,
 } from "../../lib/setup-route";
+import { ReportSample } from "../sample/ReportSample";
 import { Button } from "../ui/button";
 import { type SetupStep, SetupStepView } from "./SetupStepView";
 
@@ -284,6 +285,8 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
             Models &amp; Keys.
           </p>
         </header>
+
+        {phase === "running" && <ReportSample />}
 
         {phase === "connecting" ? (
           <p className="text-sm text-muted-foreground" data-testid="setup-connecting">

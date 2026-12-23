@@ -1,0 +1,126 @@
+{
+  "observedLocalDate": "2026-12-21",
+  "candidateBase": "8e22928547f4a456de6a22b08cb7da0628434382",
+  "release": "1.18.0",
+  "reference": {
+    "product": "Nous Research Hermes Agent",
+    "version": "1.0.8",
+    "commit": "a6a705983d77be85fa50121eb5f7768f4f6c321d",
+    "run": false
+  },
+  "installer": {
+    "route": "this-computer",
+    "host": "Windows with existing Ubuntu WSL2",
+    "target": "linux-x64",
+    "profile": "empty temporary home with spaces and non-ASCII text",
+    "version": "1.18.0",
+    "archiveBytes": 442386493,
+    "installedAppBytes": 1370634973,
+    "bundledNode": "22.24.0",
+    "verification": "minisign pinned key and SHA-256",
+    "durationMs": 122932,
+    "states": ["downloaded", "verified", "unpacked", "linked", "version-checked"],
+    "excludes": [
+      "WSL provisioning",
+      "shell profile edit",
+      "service switch",
+      "onboarding",
+      "provider",
+      "model downloads",
+      "reboot"
+    ]
+  },
+  "firstStep": [
+    {
+      "gateway": "release",
+      "ui": "release",
+      "route": "setup",
+      "auth": "temporary loopback admin",
+      "methodCount": 341,
+      "helloMs": 252,
+      "wizardStepMs": 1106,
+      "renderedMs": 1827
+    },
+    {
+      "gateway": "release",
+      "ui": "candidate",
+      "route": "setup",
+      "auth": "temporary loopback admin",
+      "methodCount": 341,
+      "helloMs": 906,
+      "wizardStepMs": 907,
+      "renderedMs": 1447
+    },
+    {
+      "gateway": "candidate",
+      "ui": "candidate",
+      "route": "setup",
+      "auth": "temporary loopback admin",
+      "methodCount": 351,
+      "helloMs": 1739,
+      "wizardStepMs": 3881,
+      "renderedMs": 4092
+    },
+    {
+      "gateway": "candidate",
+      "ui": "release",
+      "route": "setup",
+      "auth": "temporary loopback admin",
+      "methodCount": 351,
+      "helloMs": 2224,
+      "wizardStepMs": 2225,
+      "renderedMs": 2233
+    }
+  ],
+  "observations": [
+    {
+      "route": "install",
+      "build": "release",
+      "code": "UNQUOTED_HOME_HINT"
+    },
+    {
+      "route": "gateway",
+      "build": "release",
+      "code": "PEER_RELAY_BEFORE_WIZARD"
+    },
+    {
+      "route": "gateway",
+      "build": "release",
+      "code": "PRICE_REFRESH_WITH_PREVIOUS_LOCAL_PRESET"
+    },
+    {
+      "route": "setup",
+      "build": "test harness",
+      "code": "INTERCEPTED_HTML_LOCAL_NETWORK_BLOCK",
+      "recovered": true
+    },
+    {
+      "route": "gateway",
+      "build": "Windows source",
+      "code": "COLD_START_OVER_210_SECONDS"
+    },
+    {
+      "route": "gateway",
+      "build": "Windows bundle",
+      "code": "NOT_LISTENING_AT_95_SECONDS"
+    }
+  ],
+  "candidateFixture": {
+    "os": "Ubuntu x64 in WSL2",
+    "node": "22.22.1",
+    "gateway": "Windows-built entry.js with release Linux runtime dependencies",
+    "advertisedVersion": "dev",
+    "disabled": [
+      "channels",
+      "Gmail watcher",
+      "browser control",
+      "orchestrator download",
+      "bundled plugins"
+    ],
+    "peerOrPricingLogMatches": 0
+  },
+  "setupPngSha256": {
+    "candidate": "9345b79bdd48e94c2b8ad7213d5b477b4d40287b233b5c7a2e88b79f3b3b3ab1",
+    "release": "dde63ee90de43fef2f7615fc0588787cc22afc884e41974fec0f5665dab1b850"
+  }
+}

@@ -77,7 +77,9 @@ export const taskHandlers: GatewayRequestHandlers = {
     }
     try {
       const stopped = store.update(id, { status: "stopped" });
-      respond(true, toWire(stopped, new Set(), Date.now()));
+      // A terminal task record does not acknowledge a worker exit or remove
+      // an independent cron job. Report the same wakeups as tasks.list.
+      respond(true, toWire(stopped, scheduledWakeupTaskIds(), Date.now()));
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
     }

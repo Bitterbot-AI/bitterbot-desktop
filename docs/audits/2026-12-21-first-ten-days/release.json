@@ -1,0 +1,72 @@
+{
+  "tag": "v1.18.0",
+  "commit": "d968e51e1e35c8b815ca2ecffbee8458f94482fd",
+  "url": "https://github.com/Bitterbot-AI/bitterbot-desktop/releases/tag/v1.18.0",
+  "assets": [
+    {
+      "name": "bitterbot-1.18.0-darwin-arm64.manifest.json",
+      "size": 23643389,
+      "digest": "sha256:0b3516c32423091ac94a611ec5000d073bea09d8d8f27bdba4060ba1b2ed9322"
+    },
+    {
+      "name": "bitterbot-1.18.0-darwin-arm64.tar.gz",
+      "size": 430699384,
+      "digest": "sha256:beb08c2d52a36aa742e03a0f7c9e661ea0ed0b1de1dd1d9f4a2ed646a4ef5a90"
+    },
+    {
+      "name": "bitterbot-1.18.0-darwin-x64.manifest.json",
+      "size": 23649671,
+      "digest": "sha256:ad3cee4ce9807616f688cfa1a8d5dcd1af05fa389202e6a492dd9b5cd42fe432"
+    },
+    {
+      "name": "bitterbot-1.18.0-darwin-x64.tar.gz",
+      "size": 447698009,
+      "digest": "sha256:4888548623cec5847b298898dc646db027154bb3702f44aa0595fdea3616e4f5"
+    },
+    {
+      "name": "bitterbot-1.18.0-linux-arm64.manifest.json",
+      "size": 23642452,
+      "digest": "sha256:0f9e5d613156d7c4e2b58f1f35fd86994917b05524c679a93c11fbdaebc9b5e6"
+    },
+    {
+      "name": "bitterbot-1.18.0-linux-arm64.tar.gz",
+      "size": 427375892,
+      "digest": "sha256:f60ee224c9346652ef5d62f85f23aa53ed53efd3366ff0dc60aaae3dfa6b1a9f"
+    },
+    {
+      "name": "bitterbot-1.18.0-linux-x64.manifest.json",
+      "size": 23651841,
+      "digest": "sha256:9c0adac051291024b77a1f9b535d215e0855e4020d5f2a43439980bbbf4451e8"
+    },
+    {
+      "name": "bitterbot-1.18.0-linux-x64.tar.gz",
+      "size": 442386493,
+      "digest": "sha256:c93d1861ff33e3320993fdb3d526622476fc561ec7bb67d23aca17ce34e7e45c"
+    },
+    {
+      "name": "checksums.txt",
+      "size": 995,
+      "digest": "sha256:b39adca25d01df557761fcc51f210e88d36aa77a920395391c08f2486e9a5d35"
+    },
+    {
+      "name": "checksums.txt.minisig",
+      "size": 271,
+      "digest": "sha256:7189cfdab3cbb26faab5a6b8e0d8001a649f46b18ea333970c503cd2da29be86"
+    },
+    {
+      "name": "docker-compose.yml",
+      "size": 5855,
+      "digest": "sha256:cb61bed4fdfc85b8d89df282eec744991f4d653643b6dd71408972a747a189a7"
+    },
+    {
+      "name": "install.ps1",
+      "size": 13934,
+      "digest": "sha256:d355ff8e3ce5c3887722d03f7b04c90b927b230585ee1117ca6cdf49deade6a2"
+    },
+    {
+      "name": "install.sh",
+      "size": 44216,
+      "digest": "sha256:219eae185635a56f1db8a4c66c5a44522abc6a950d3ea11228a689073323442d"
+    }
+  ]
+}

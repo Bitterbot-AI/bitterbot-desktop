@@ -1,0 +1,34 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { ReportSample } from "./ReportSample";
+
+it("supports preview, decline, apply and undo, flags a missing row and resets on close", () => {
+  render(<ReportSample />);
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  click("Try a private report");
+  const report = () => screen.getByRole("status").textContent;
+  expect(report()).toContain("140 → 140");
+  click("Preview correction");
+  expect(report()).toContain("120 → 132");
+  expect(report()).toContain("+12 (+10%)");
+  expect(report()).toContain("20 → 8");
+  click("Keep revision 1");
+  expect(report()).toContain("Revision 1");
+  click("Preview correction");
+  click("Apply correction");
+  expect(report()).toContain("Revision 2");
+  fireEvent.click(screen.getByText("Inspect rows and calculation"));
+  const tables = screen.getAllByRole("table");
+  expect(within(tables[1]).getByText("80 + 52 = 132")).toBeTruthy();
+  const missing = screen.getByRole("checkbox");
+  fireEvent.click(missing);
+  expect(report()).toContain("missing B3");
+  expect(screen.queryByText(/132/)).toBeNull();
+  fireEvent.click(missing);
+  click("Undo correction");
+  expect(report()).toContain("140 → 140");
+  click("Preview correction");
+  click("Close");
+  click("Try a private report");
+  expect(report()).toContain("140 → 140");
+});

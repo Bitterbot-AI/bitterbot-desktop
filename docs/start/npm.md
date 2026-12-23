@@ -33,7 +33,7 @@ not `sudo`.
 Since 1.6.2 the npm package is a small launcher. It has no dependencies and
 no install scripts, so `npm install -g bitterbot` finishes in seconds and
 prints no warnings. The first time you run `bitterbot`, the launcher
-downloads the same signed release the installer uses (about 410 MB, with its
+downloads the same signed release the installer uses ([sizes by platform](/start/install-script#supported-machines), with its
 own Node runtime), verifies it, and starts it:
 
 ```text
@@ -195,7 +195,7 @@ and the upgrade itself is `bitterbot update`. Details:
 Those versions installed the whole app through npm (a long install with many
 warnings). Updating them (`bitterbot update`, or
 `npm install -g bitterbot@latest`) replaces the package with the launcher.
-The release itself (about 410 MB) is downloaded during the update's
+The release itself is downloaded during the update's
 shell-completion step, with progress shown on your terminal, or otherwise
 on the next `bitterbot` run. A gateway service installed from the old
 package keeps working: the files it points at forward to the launcher.
