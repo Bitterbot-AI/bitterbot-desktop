@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.19.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.18.0...v1.19.0) (2026-12-23)
+
+
+### Features
+
+* **circles:** add independent views, approved helpers, signed recovery and local beta tools ([89230d2](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/89230d274482147f41c37cfb562e947cbdd56fab))
+* **circles:** add scoped browser guest answers, host approval and signed receipts (12A) ([430ba01](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/430ba014e6163b7664aa0a3110344ca168f06691))
+* **circles:** separate private assistance and link chat, offers and personal work (phases 9–12) ([8cd0b2b](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/8cd0b2bb2a4e5ae5278968d01c7521b17f1d6199))
+* **ui:** make delegated work reviewable, recoverable and easier to resume ([becd042](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/becd0428f07848198573583ac7135602f2f9694e))
+* **ui:** preview a private report, recover scoped chat receipts and guard stopped task wakeups ([#471](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/471)) ([5071564](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/507156478517c04a37e4da8e99d6f6cae3c37d00))
+
+
+### Bug Fixes
+
+* **agents:** report actions only after their tool call, and do not run fresh scripts unasked ([#461](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/461)) ([9981c30](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/9981c3013d51f0081ad5708bbc7644607f6d8155))
+* **circles:** verify the reviewed audience and restore CI checks ([16f204b](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/16f204be8e789699494ebd52540b7051ec6423c6))
+* **gateway:** send the preview receipt to the UI so a new preview opens the pane ([#468](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/468)) ([e7cac06](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/e7cac06eb6dff290dfab1bd22e6333c661427ce7))
+* **memory:** condense search guidance within the chat tool budget ([1d06737](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/1d06737d348eb119e3a1e4c344b280be375665ec))
+* **memory:** ground explicit owner recall in dated, attributable transcript turns ([f86bae6](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/f86bae6d4b664591576b37da4d6318e8acb4dd10))
+* **memory:** keep evidence instructions in the search tool within prompt limits ([0dd70c8](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/0dd70c828affa5be30904166744e53c6971545b2))
+* **memory:** keep the lexical fallback query vector typed across manager mixins ([b652923](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/b652923a3edf99bb0a7af91f5cb836847d70cad5))
+* **ui:** open the Computer pane when the agent makes a preview ([#466](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/466)) ([4d9003a](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/4d9003adec6aa282d7e0fb9ba09534528c9d3bb3))
+
 ## [1.18.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.17.0...v1.18.0) (2026-12-18)
 
 
