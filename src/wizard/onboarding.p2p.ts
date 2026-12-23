@@ -42,7 +42,6 @@ import type { WizardPrompter } from "./prompts.js";
 export { applyLocalOnlyPreset };
 
 export async function setupP2pForOnboarding(params: {
-  firstSetup?: boolean;
   config: BitterbotConfig;
   flow: WizardFlow;
   prompter: WizardPrompter;
@@ -85,7 +84,7 @@ export async function setupP2pForOnboarding(params: {
   let nextConfig = config;
   const joinNetwork = await prompter.confirm({
     message: "Join the P2P network? (skills marketplace + circles; you can leave anytime)",
-    initialValue: !params.firstSetup && config.p2p?.enabled !== false,
+    initialValue: config.p2p?.enabled !== false,
   });
   if (!joinNetwork) {
     // Local-only preset: every ambient network surface off explicitly, so

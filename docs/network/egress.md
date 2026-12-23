@@ -25,10 +25,8 @@ joining sends in one sentence, quoted here word for word:
 > question at most once per consolidation cycle; experience scores (numbers
 > only) once per dream cycle; and skills you mark shared or public.
 
-On a fresh installation, setup recommends Local-only. The gateway applies
-the preset at startup for missing, token-only and unfinished wizard profiles.
-Choose custom setup to join. Completed installations keep their existing
-settings. Model requests still go to the provider you select.
+The setup step keeps your current `p2p.enabled` value preselected; it does
+not change the default. Model requests still go to the provider you select.
 
 ## 1. GitHub Releases — orchestrator binary (install time)
 

@@ -202,29 +202,9 @@ describe("setup over the wizard session (the RPC renderer)", () => {
 
     // Only what setup chose: no load-time defaults frozen into the file.
     expect(Object.keys(written).toSorted()).toEqual(
-      [
-        "agents",
-        "auth",
-        "gateway",
-        "hooks",
-        "meta",
-        "wizard",
-        "p2p",
-        "circles",
-        "models",
-        "update",
-        "usage",
-      ].toSorted(),
+      ["agents", "auth", "gateway", "hooks", "meta", "wizard"].toSorted(),
     );
-    const { loadConfig } = await import("../config/config.js");
-    expect(loadConfig().usage?.pricing?.liveRefresh).toBe(false);
-    expect(loadConfig()).toMatchObject({
-      p2p: { enabled: false },
-      circles: { enabled: false },
-      a2a: { enabled: false },
-      update: { checkOnStart: false },
-      models: { liveDiscovery: { enabled: false } },
-    });
+    expect(written).not.toHaveProperty("p2p");
     expect(written).not.toHaveProperty("tools");
     // The recommended Anthropic model is the Control UI picker's default.
     expect(
@@ -262,7 +242,7 @@ describe("setup over the wizard session (the RPC renderer)", () => {
     expect(status).toBe("done");
     const sections = [...new Set(steps.map((s) => s.section?.id).filter(Boolean))];
     expect(sections).toEqual([...SETUP_STEP_IDS]);
-    expect(steps.find((s) => s.section?.id === "p2p")?.initialValue).toBe("local");
+    expect(steps.find((s) => s.section?.id === "p2p")?.initialValue).toBe("join");
     const done = steps.find((s) => dataKind(s) === "done");
     expect(done?.data).toMatchObject({
       channelsNext: true,

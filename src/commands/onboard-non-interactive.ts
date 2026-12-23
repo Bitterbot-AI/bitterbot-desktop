@@ -3,7 +3,6 @@ import type { BitterbotConfig } from "../config/config.js";
 import { readConfigFileSnapshot } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
-import { isFirstBootOnlyConfig } from "../wizard/onboarding.first-boot.js";
 import { runNonInteractiveOnboardingLocal } from "./onboard-non-interactive/local.js";
 import { runNonInteractiveOnboardingRemote } from "./onboard-non-interactive/remote.js";
 import type { OnboardOptions } from "./onboard-types.js";
@@ -34,10 +33,5 @@ export async function runNonInteractiveOnboarding(
     return;
   }
 
-  await runNonInteractiveOnboardingLocal({
-    opts,
-    runtime,
-    baseConfig,
-    firstSetup: !snapshot.exists || isFirstBootOnlyConfig(snapshot.resolved),
-  });
+  await runNonInteractiveOnboardingLocal({ opts, runtime, baseConfig });
 }

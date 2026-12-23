@@ -1,6 +1,12 @@
 import type { BitterbotConfig } from "../config/config.js";
 
-// Shared by the startup overlay and the persistent choice in both wizards.
+/**
+ * The Local-only preset (PLAN-41 Phase 1, p0-10): every ambient network
+ * surface off explicitly, so the config file documents the choice and each
+ * flag can be flipped back individually. Deliberately not a new config key.
+ * Applied only when the owner chooses Local-only in setup; never a default.
+ * Shared by the terminal P2P step and the setup step model (setup-steps.ts).
+ */
 export function applyLocalOnlyPreset(config: BitterbotConfig): BitterbotConfig {
   return {
     ...config,
@@ -14,16 +20,6 @@ export function applyLocalOnlyPreset(config: BitterbotConfig): BitterbotConfig {
       liveDiscovery: { ...config.models?.liveDiscovery, enabled: false },
     },
   };
-}
-
-// A setup gateway starts before its owner sees the network choice. Do not
-// persist these overrides or use them as the baseline for config reloads.
-export function gatewayBootConfig(
-  config: BitterbotConfig,
-  snapshot: { exists: boolean; resolved: unknown },
-  setupInProgress: boolean,
-) {
-  return isSetUpSnapshot(snapshot, { setupInProgress }) ? config : applyLocalOnlyPreset(config);
 }
 
 /**

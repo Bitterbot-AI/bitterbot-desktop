@@ -4,6 +4,8 @@
 
 The candidate starts at [main 8e229285](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/8e22928547f4a456de6a22b08cb7da0628434382), rechecked against upstream after implementation. It is 24 commits past [Bitterbot 1.18.0](https://github.com/Bitterbot-AI/bitterbot-desktop/releases/tag/v1.18.0). The reference for the next matched trial is [Hermes Agent 1.0.8](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.8). No participant or matched Hermes run took place here.
 
+> **Update, 2026-12-22.** The merged change keeps the existing network defaults. The audited candidate held peer networking until setup finished and recommended Local-only on a fresh install; that startup hold and recommendation were removed before merge. A gateway with no finished setup still starts the P2P mesh, Circles, agent-to-agent HTTP and the update check as in 1.18.0, and setup preselects the current `p2p.enabled` value. The statements below about the candidate logging no peer start, the wizard test checking saved Local-only flags, and the P0 "Peer networking before setup choice" row describe the audited candidate, not the merged code. That finding stays open.
+
 ## Try the result
 
 [Released first screen](shipped-setup.png) · [Candidate on the same gateway](candidate-setup.png) · [Corrected report at 390 px](sample-390.png)

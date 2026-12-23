@@ -24,7 +24,6 @@ import { applyNonInteractiveSkillsConfig } from "./local/skills-config.js";
 import { resolveNonInteractiveWorkspaceDir } from "./local/workspace.js";
 
 export async function runNonInteractiveOnboardingLocal(params: {
-  firstSetup?: boolean;
   opts: OnboardOptions;
   runtime: RuntimeEnv;
   baseConfig: BitterbotConfig;
@@ -79,7 +78,6 @@ export async function runNonInteractiveOnboardingLocal(params: {
       await import("../../wizard/setup-steps.js");
     const { detectSetupKeys, detectSignedInProfiles } = await import("../../wizard/setup-keys.js");
     const ctx = {
-      firstSetup: params.firstSetup,
       effective: baseConfig,
       keys: detectSetupKeys(),
       profiles: detectSignedInProfiles(),

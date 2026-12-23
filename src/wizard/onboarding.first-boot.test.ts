@@ -1,33 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  gatewayBootConfig,
-  isFirstBootOnlyConfig,
-  isSetUpSnapshot,
-} from "./onboarding.first-boot.js";
-
-it("holds peer startup on fresh, token-only and interrupted setup without changing saved choices", () => {
-  const config = {
-    p2p: { enabled: true },
-    circles: { enabled: true },
-    update: { checkOnStart: true },
-  };
-  const existing = { exists: true, resolved: config };
-  for (const snapshot of [
-    { exists: false, resolved: {} },
-    { exists: true, resolved: { gateway: { auth: { token: "test" } } } },
-  ]) {
-    expect(gatewayBootConfig(config, snapshot, false)).toMatchObject({
-      p2p: { enabled: false },
-      circles: { enabled: false },
-      update: { checkOnStart: false },
-      a2a: { enabled: false },
-      models: { liveDiscovery: { enabled: false } },
-    });
-  }
-  expect(gatewayBootConfig(config, existing, true).p2p?.enabled).toBe(false);
-  expect(gatewayBootConfig(config, existing, false)).toBe(config);
-  expect(config.p2p.enabled).toBe(true);
-});
+import { isFirstBootOnlyConfig, isSetUpSnapshot } from "./onboarding.first-boot.js";
 
 describe("isFirstBootOnlyConfig", () => {
   it("a container first-boot file (token + meta + commands) is not a setup", () => {

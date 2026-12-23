@@ -61,7 +61,6 @@ import { registerJudgeFromConfig } from "../tasks/judge-provider.js";
 import { startTaskStallSweep } from "../tasks/stall-sweep.js";
 import { startTaskStore } from "../tasks/store.js";
 import { VERSION } from "../version.js";
-import { gatewayBootConfig } from "../wizard/onboarding.first-boot.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startGatewayConfigReloader } from "./config-reload.js";
 import type { EventLoopMonitorHandle } from "./event-loop-monitor.js";
@@ -102,7 +101,6 @@ import {
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
-import { setupInProgress } from "./setup-token.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
@@ -293,7 +291,7 @@ export async function startGatewayServer(
     }
   }
 
-  const cfgAtStart = gatewayBootConfig(loadConfig(), configSnapshot, setupInProgress());
+  const cfgAtStart = loadConfig();
   bootStep("config-load");
 
   // PLAN-17 Phase 1: wire the long-horizon Task Judge to a real LLM provider.
