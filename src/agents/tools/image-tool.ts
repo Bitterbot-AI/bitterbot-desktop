@@ -28,7 +28,7 @@ import {
 
 const DEFAULT_PROMPT = "Describe the image.";
 const ANTHROPIC_IMAGE_PRIMARY = "anthropic/claude-opus-4-6";
-const ANTHROPIC_IMAGE_FALLBACK = "anthropic/claude-opus-4-5";
+const ANTHROPIC_IMAGE_FALLBACK = "anthropic/claude-sonnet-4-6";
 const DEFAULT_MAX_IMAGES = 20;
 
 export const __testing = {
@@ -135,14 +135,14 @@ export function resolveImageModelConfigForTool(params: {
   } else if (primary.provider === "zai" && providerOk) {
     preferred = "zai/glm-4.6v";
   } else if (primary.provider === "openai" && openaiOk) {
-    preferred = "openai/gpt-5-mini";
+    preferred = "openai/gpt-5.4-mini";
   } else if (primary.provider === "anthropic" && anthropicOk) {
     preferred = ANTHROPIC_IMAGE_PRIMARY;
   }
 
   if (preferred?.trim()) {
     if (openaiOk) {
-      addFallback("openai/gpt-5-mini");
+      addFallback("openai/gpt-5.4-mini");
     }
     if (anthropicOk) {
       addFallback(ANTHROPIC_IMAGE_FALLBACK);
@@ -161,7 +161,7 @@ export function resolveImageModelConfigForTool(params: {
       addFallback(ANTHROPIC_IMAGE_FALLBACK);
     }
     return {
-      primary: "openai/gpt-5-mini",
+      primary: "openai/gpt-5.4-mini",
       ...(fallbacks.length ? { fallbacks } : {}),
     };
   }
