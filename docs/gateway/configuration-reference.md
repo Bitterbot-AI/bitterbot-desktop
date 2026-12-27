@@ -601,10 +601,10 @@ Time format in system prompt. Default: `auto` (OS preference).
 
 | Alias          | Model                           |
 | -------------- | ------------------------------- |
-| `opus`         | `anthropic/claude-opus-4-6`     |
-| `sonnet`       | `anthropic/claude-sonnet-4-5`   |
+| `opus`         | `anthropic/claude-opus-4-8`     |
+| `sonnet`       | `anthropic/claude-sonnet-4-6`   |
 | `gpt`          | `openai/gpt-5.2`                |
-| `gpt-mini`     | `openai/gpt-5-mini`             |
+| `gpt-mini`     | `openai/gpt-5.4-mini`           |
 | `gemini`       | `google/gemini-3-pro-preview`   |
 | `gemini-flash` | `google/gemini-3-flash-preview` |
 

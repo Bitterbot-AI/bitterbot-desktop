@@ -192,7 +192,7 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
     }
     const defaultId =
       provider === "openai"
-        ? "gpt-5-mini"
+        ? "gpt-5.4-mini"
         : provider === "anthropic"
           ? "claude-opus-4-6"
           : provider === "google"
