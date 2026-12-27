@@ -35,7 +35,7 @@ Save to `~/.bitterbot/bitterbot.json` and you can DM the bot from that number.
   },
   agent: {
     workspace: "~/.bitterbot/workspace",
-    model: { primary: "anthropic/claude-sonnet-4-5" },
+    model: { primary: "anthropic/claude-sonnet-4-6" },
   },
   channels: {
     whatsapp: {
@@ -234,11 +234,11 @@ Save to `~/.bitterbot/bitterbot.json` and you can DM the bot from that number.
       workspace: "~/.bitterbot/workspace",
       userTimezone: "America/Chicago",
       model: {
-        primary: "anthropic/claude-sonnet-4-5",
+        primary: "anthropic/claude-sonnet-4-6",
         fallbacks: ["anthropic/claude-opus-4-6", "openai/gpt-5.2"],
       },
       imageModel: {
-        primary: "openrouter/anthropic/claude-sonnet-4-5",
+        primary: "openrouter/anthropic/claude-sonnet-4.6",
       },
       models: {
         "anthropic/claude-opus-4-6": { alias: "opus" },
@@ -267,7 +267,7 @@ Save to `~/.bitterbot/bitterbot.json` and you can DM the bot from that number.
       maxConcurrent: 3,
       heartbeat: {
         every: "30m",
-        model: "anthropic/claude-sonnet-4-5",
+        model: "anthropic/claude-sonnet-4-6",
         target: "last",
         to: "+15555550123",
         prompt: "HEARTBEAT",
@@ -507,7 +507,7 @@ If more than one person can DM your bot (multiple entries in `allowFrom`, pairin
   agent: {
     workspace: "~/.bitterbot/workspace",
     model: {
-      primary: "anthropic/claude-sonnet-4-5",
+      primary: "anthropic/claude-sonnet-4-6",
       fallbacks: ["anthropic/claude-opus-4-6"],
     },
   },
