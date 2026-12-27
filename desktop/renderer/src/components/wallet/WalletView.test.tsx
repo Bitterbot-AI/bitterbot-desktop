@@ -54,13 +54,13 @@ const moneyView = {
   note: "Your balance is the live on-chain total.",
 };
 
-function setup(uiDollars: boolean) {
+function setup(uiDollars: boolean, network = "base", addressNetwork = network, address = ADDR) {
   requestMock.mockImplementation((method: string, params?: { token?: string }) => {
     switch (method) {
       case "wallet.getConfig":
-        return Promise.resolve(baseConfig(uiDollars));
+        return Promise.resolve({ ...baseConfig(uiDollars), network });
       case "wallet.getAddress":
-        return Promise.resolve({ address: ADDR, network: "base" });
+        return Promise.resolve({ address, network: addressNetwork });
       case "wallet.getBalance":
         return params?.token === "ETH"
           ? Promise.resolve({ token: "ETH", balance: "0.01" })
@@ -100,6 +100,42 @@ describe("WalletView — dollar view (PLAN-49 Phase 1)", () => {
     await waitFor(() => expect(screen.getByText("$18.60")).toBeTruthy());
     await user.click(screen.getByText(/Show crypto details/i));
     await waitFor(() => expect(screen.getByText(ADDR)).toBeTruthy());
+  });
+
+  it("offers private, optional Base routes only in crypto details", async () => {
+    setup(true);
+    const user = userEvent.setup();
+    render(<WalletView />);
+    await screen.findByText("$18.60");
+    expect(screen.queryByText("Bring USDC to Base")).toBeNull();
+    await user.click(screen.getByText(/Show crypto details/i));
+    const summary = await screen.findByText("Bring USDC to Base");
+    expect(summary.closest("details")?.open).toBe(false);
+    await user.click(summary);
+    expect(screen.getByText(/third party that may charge a fee/)).toBeTruthy();
+    for (const [name, path] of [
+      ["Swap ETH on Base for USDC", "swap/base/eth/usdc/"],
+      ["Bridge USDC from Arbitrum", "bridge/arbitrum/usdc/base/usdc/"],
+    ]) {
+      const link = screen.getByRole("link", { name });
+      expect(link.getAttribute("href")).toBe("https://www.bitpont.com/" + path);
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+    expect(requestMock.mock.calls.some(([method]) => method === "wallet.fund")).toBe(false);
+  });
+
+  it.each([
+    ["base-sepolia", "base-sepolia", ADDR],
+    ["base", "base-sepolia", ADDR],
+    ["base-sepolia", "base", ADDR],
+    ["base", "base", "invalid-address"],
+    ["base", "base", "0x" + "0".repeat(40)],
+  ])("omits routes for config %s, address network %s and address %s", async (net, actual, addr) => {
+    setup(false, net, actual, addr);
+    render(<WalletView />);
+    await screen.findByText(addr);
+    expect(screen.queryByText("Bring USDC to Base")).toBeNull();
   });
 
   it("falls back to the crypto-first view when uiDollars is off", async () => {

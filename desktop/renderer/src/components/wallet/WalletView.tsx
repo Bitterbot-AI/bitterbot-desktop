@@ -565,6 +565,40 @@ export function WalletView() {
             </div>
           </div>
           {copied && <p className="text-xs text-success mt-2">Address copied!</p>}
+          {gwStatus === "connected" &&
+            !loading &&
+            !error &&
+            walletConfig?.enabled &&
+            walletConfig.network === "base" &&
+            network === "base" &&
+            /^0x(?!0{40}$)[0-9a-f]{40}$/i.test(address) && (
+              <details className="mt-3 border-t border-border/10 pt-3 text-xs text-muted-foreground">
+                <summary className="cursor-pointer text-foreground">Bring USDC to Base</summary>
+                <p className="mt-2">
+                  Send native USDC on Base to the address above. If you need to convert funds first,
+                  you can review a route on Bitpont, a third party that may charge a fee. Check the
+                  destination and amount received. Your wallet address is not included in the link.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  <a
+                    className="text-brand underline"
+                    href="https://www.bitpont.com/swap/base/eth/usdc/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Swap ETH on Base for USDC
+                  </a>
+                  <a
+                    className="text-brand underline"
+                    href="https://www.bitpont.com/bridge/arbitrum/usdc/base/usdc/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Bridge USDC from Arbitrum
+                  </a>
+                </div>
+              </details>
+            )}
         </div>
       )}
 
