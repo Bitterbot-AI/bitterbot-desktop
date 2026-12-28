@@ -46,7 +46,7 @@ python3 {baseDir}/scripts/gen.py --model gpt-image-2.6-sunburst --background tra
 
 ## Model-Specific Parameters
 
-Different models support different parameter values. The script automatically selects appropriate defaults based on the model.
+The script targets the current GPT image models and fills in defaults when a flag is omitted. The DALL-E models and `gpt-image-1`, `gpt-image-1-mini` and `gpt-image-1.5` have been shut down by OpenAI and are no longer supported here.
 
 ### Size
 

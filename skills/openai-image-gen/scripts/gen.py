@@ -64,14 +64,7 @@ def pick_prompts(count: int) -> list[str]:
 
 def get_model_defaults(model: str) -> tuple[str, str]:
     """Return (default_size, default_quality) for the given model."""
-    if model == "dall-e-2":
-        # quality will be ignored
-        return ("1024x1024", "standard")
-    elif model == "dall-e-3":
-        return ("1024x1024", "standard")
-    else:
-        # GPT image or future models
-        return ("1024x1024", "high")
+    return ("1024x1024", "high")
 
 
 def request_images(
@@ -82,31 +75,21 @@ def request_images(
     quality: str,
     background: str = "",
     output_format: str = "",
-    style: str = "",
 ) -> dict:
     url = "https://api.openai.com/v1/images/generations"
     args = {
         "model": model,
         "prompt": prompt,
         "size": size,
+        "quality": quality,
         "n": 1,
     }
-
-    # Quality parameter - dall-e-2 doesn't accept this parameter
-    if model != "dall-e-2":
-        args["quality"] = quality
-
-    # Note: response_format no longer supported by OpenAI Images API
-    # dall-e models now return URLs by default
 
     if model.startswith("gpt-image"):
         if background:
             args["background"] = background
         if output_format:
             args["output_format"] = output_format
-
-    if model == "dall-e-3" and style:
-        args["style"] = style
 
     body = json.dumps(args).encode("utf-8")
     req = urllib.request.Request(
@@ -165,11 +148,10 @@ def main() -> int:
     ap.add_argument("--prompt", help="Single prompt. If omitted, random prompts are generated.")
     ap.add_argument("--count", type=int, default=8, help="How many images to generate.")
     ap.add_argument("--model", default="gpt-image-2.6-flare", help="Image model id (e.g. gpt-image-2.6-flare, gpt-image-2.6-sunburst, gpt-image-2.5-flare).")
-    ap.add_argument("--size", default="", help="Image size (e.g. 1024x1024, 1536x1024). Defaults based on model if not specified.")
-    ap.add_argument("--quality", default="", help="Image quality (e.g. high, standard). Defaults based on model if not specified.")
+    ap.add_argument("--size", default="", help="Image size (e.g. 1024x1024, 1536x1024). Defaults to 1024x1024 if not specified.")
+    ap.add_argument("--quality", default="", help="Image quality (e.g. high, medium, low, auto). Defaults to high if not specified.")
     ap.add_argument("--background", default="", help="Background transparency (GPT models only): transparent, opaque, or auto.")
     ap.add_argument("--output-format", default="", help="Output format (GPT models only): png, jpeg, or webp.")
-    ap.add_argument("--style", default="", help="Image style (dall-e-3 only): vivid or natural.")
     ap.add_argument("--out-dir", default="", help="Output directory (default: ./tmp/openai-image-gen-<ts>).")
     args = ap.parse_args()
 
@@ -184,9 +166,6 @@ def main() -> int:
     quality = args.quality or default_quality
 
     count = args.count
-    if args.model == "dall-e-3" and count > 1:
-        print(f"Warning: dall-e-3 only supports generating 1 image at a time. Reducing count from {count} to 1.", file=sys.stderr)
-        count = 1
 
     out_dir = Path(args.out_dir).expanduser() if args.out_dir else default_out_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -210,7 +189,6 @@ def main() -> int:
             quality,
             args.background,
             args.output_format,
-            args.style,
         )
         data = res.get("data", [{}])[0]
         image_b64 = data.get("b64_json")
