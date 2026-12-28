@@ -117,6 +117,10 @@ const NATIVE_EXTERNALS = [
   // the agent should see is replaced by an "omitted image payload" note.
   "sharp",
   "@img/*",
+  // Baileys 7.2.4 added an optional SQLite auth store that does
+  // `await import("better-sqlite3")`. We do not use that store and do not
+  // depend on the package, so there is nothing to resolve at bundle time.
+  "better-sqlite3",
 ];
 
 const LAZY_EXTERNALS = [
