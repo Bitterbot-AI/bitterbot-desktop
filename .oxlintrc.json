@@ -33,6 +33,12 @@
     // non-call expressions. All 19 hits are the deliberate "retained for
     // API compatibility / mark as used" idiom, no bugs among them.
     "typescript/no-meaningless-void-operator": "off",
+    // oxlint 1.98 extended this rule from `#private` members to TypeScript
+    // `private` ones. 24 of the 29 hits are the memory manager's mixin classes
+    // (manager.ts, manager-sync-ops.ts, manager-embedding-ops.ts), whose
+    // members are used from sibling classes merged onto one prototype, which
+    // the rule cannot see.
+    "eslint/no-unused-private-class-members": "off",
     // `_`-prefixed parameters are deliberately unused.
     "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
     "typescript/no-extraneous-class": "off",
