@@ -1,6 +1,6 @@
 # Save a recurring evidence check
 
-Use a private administrator chat to get a short, timestamped answer to a question you ask often. Saved checks run only when asked. They never schedule work, write to the service or authorize a follow-up action.
+Recurring check discovery is on by default in eligible private administrator chats. Eligible learned mirrors also save verified observations by default. You still approve each shortcut before Bitterbot starts using it. Saved checks run only when asked. They never schedule work, write to the service or authorize a follow-up action.
 
 ## Try it
 

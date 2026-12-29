@@ -59,6 +59,29 @@ function turn(text: string, session = sessionKey) {
     signal: new AbortController().signal,
   });
 }
+it("offers recurring checks and publishes verified evidence by default, only after approval", async () => {
+  const ask = (text: string, session = sessionKey) =>
+    decisionTurn({
+      text,
+      agentId,
+      cfg: {},
+      sessionKey: session,
+      runId: session,
+      signal: new AbortController().signal,
+    });
+  const question = "Is npm demo@1.2.3 latest?";
+  expect(await ask(question, "agent:main:chat-first")).toEqual({});
+  expect(await ask(question, "agent:main:chat-second")).toEqual({});
+  const offer = await ask(question);
+  const code = offer.note?.match(/approve check ([a-f0-9]{10})/)?.[1];
+  expect(code).toBeTruthy();
+  expect((await ask(question)).reply).toBeUndefined();
+  expect((await ask("approve check " + code)).reply).toMatch(/^Saved/);
+  expect(guarded).not.toHaveBeenCalled();
+  expect((await ask(question)).reply).toMatch(/^Yes\..*npm \(live\)/);
+  expect(guarded).toHaveBeenCalledTimes(2);
+  expect(db.prepare("SELECT count(*) AS n FROM decision_publications").get()?.n).toBe(1);
+});
 it("learns an exact question only after a verified configured tool was used across independent chats", async () => {
   const question = "Is my release available to everyone?";
   const session = ["agent:main:chat-a", "agent:main:chat-b", sessionKey];
