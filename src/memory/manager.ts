@@ -3316,6 +3316,12 @@ export class MemoryIndexManager implements MemorySearchManager {
     // Reassemble a config with functions for the DreamEngine constructor only
     const engineCfg = {
       ...safeDreamCfg,
+      counterfactual: canonicalLedgerEnabled(this.cfg.memory?.canonicalLedger)
+        ? (dreamCfg?.counterfactual ??
+          (this.cfg.memory?.decisionEvidence?.some((b) => b.agentId === this.agentId)
+            ? ("active" as const)
+            : ("off" as const)))
+        : ("off" as const),
       ...(builtLlmCall ? { llmCall: builtLlmCall } : {}),
       ...(builtSynthesisLlmCall ? { synthesisLlmCall: builtSynthesisLlmCall } : {}),
       ...(builtLocalLlmCall ? { localLlmCall: builtLocalLlmCall } : {}),

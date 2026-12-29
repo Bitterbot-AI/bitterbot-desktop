@@ -1,0 +1,2446 @@
+{
+  "seeds": [
+    3668339987,
+    2027808452,
+    387276917,
+    3041712678,
+    1401181143,
+    4055616904,
+    2415085369,
+    774553834,
+    3428989595,
+    1788458060
+  ],
+  "ages": [
+    4,
+    18,
+    58,
+    140,
+    255
+  ],
+  "rates": {
+    "stable": [
+      0.001,
+      0.001,
+      0.001,
+      0.001,
+      0.001
+    ],
+    "moderate": [
+      0.002,
+      0.003,
+      0.006,
+      0.18,
+      0.32
+    ],
+    "fast": [
+      0.004,
+      0.12,
+      0.22,
+      0.35,
+      0.45
+    ],
+    "noisy": [
+      0.18,
+      0.18,
+      0.18,
+      0.18,
+      0.18
+    ]
+  },
+  "primary": {
+    "summary": {
+      "cases": 14400,
+      "local": {
+        "correct": 0.837986,
+        "wrong": 0.119028,
+        "unknown": 0.042986,
+        "calls": 0,
+        "reads": 1.957014,
+        "questions": 0
+      },
+      "direct": {
+        "correct": 0.929861,
+        "wrong": 0,
+        "unknown": 0.070139,
+        "calls": 1.929861,
+        "reads": 1.929861,
+        "questions": 0
+      },
+      "hints": {
+        "correct": 0.929861,
+        "wrong": 0,
+        "unknown": 0.070139,
+        "calls": 1.929861,
+        "reads": 2.929861,
+        "questions": 0
+      },
+      "fixed30": {
+        "correct": 0.934375,
+        "wrong": 0.022708,
+        "unknown": 0.042917,
+        "calls": 1.192361,
+        "reads": 2.574722,
+        "questions": 0
+      },
+      "fixed300": {
+        "correct": 0.877847,
+        "wrong": 0.119028,
+        "unknown": 0.003125,
+        "calls": 0.082847,
+        "reads": 2.039861,
+        "questions": 0
+      },
+      "learned": {
+        "correct": 0.944236,
+        "wrong": 0.000833,
+        "unknown": 0.054931,
+        "calls": 1.504097,
+        "reads": 3.409306,
+        "questions": 0
+      },
+      "windows": {
+        "0": 7278,
+        "10": 1982,
+        "30": 328,
+        "90": 1781,
+        "180": 233,
+        "300": 2179
+      },
+      "liveAudits": 824,
+      "matches": 8270,
+      "disagreements": 1590,
+      "localUses": 3175
+    },
+    "first60": {
+      "cases": 2400,
+      "local": {
+        "correct": 0.835833,
+        "wrong": 0.12375,
+        "unknown": 0.040417,
+        "calls": 0,
+        "reads": 1.959583,
+        "questions": 0
+      },
+      "direct": {
+        "correct": 0.932083,
+        "wrong": 0,
+        "unknown": 0.067917,
+        "calls": 1.932083,
+        "reads": 1.932083,
+        "questions": 0
+      },
+      "hints": {
+        "correct": 0.932083,
+        "wrong": 0,
+        "unknown": 0.067917,
+        "calls": 1.932083,
+        "reads": 2.932083,
+        "questions": 0
+      },
+      "fixed30": {
+        "correct": 0.94,
+        "wrong": 0.018333,
+        "unknown": 0.041667,
+        "calls": 1.228333,
+        "reads": 2.593333,
+        "questions": 0
+      },
+      "fixed300": {
+        "correct": 0.87375,
+        "wrong": 0.12375,
+        "unknown": 0.0025,
+        "calls": 0.078333,
+        "reads": 2.037917,
+        "questions": 0
+      },
+      "learned": {
+        "correct": 0.932083,
+        "wrong": 0,
+        "unknown": 0.067917,
+        "calls": 1.932083,
+        "reads": 3.82625,
+        "questions": 0
+      },
+      "windows": {
+        "0": 2303,
+        "10": 0,
+        "30": 0,
+        "90": 0,
+        "180": 0,
+        "300": 0
+      },
+      "liveAudits": 0,
+      "matches": 1868,
+      "disagreements": 278,
+      "localUses": 0
+    },
+    "last60": {
+      "cases": 2400,
+      "local": {
+        "correct": 0.829583,
+        "wrong": 0.119167,
+        "unknown": 0.05125,
+        "calls": 0,
+        "reads": 1.94875,
+        "questions": 0
+      },
+      "direct": {
+        "correct": 0.930417,
+        "wrong": 0,
+        "unknown": 0.069583,
+        "calls": 1.930417,
+        "reads": 1.930417,
+        "questions": 0
+      },
+      "hints": {
+        "correct": 0.930417,
+        "wrong": 0,
+        "unknown": 0.069583,
+        "calls": 1.930417,
+        "reads": 2.930417,
+        "questions": 0
+      },
+      "fixed30": {
+        "correct": 0.934167,
+        "wrong": 0.0225,
+        "unknown": 0.043333,
+        "calls": 1.184167,
+        "reads": 2.570417,
+        "questions": 0
+      },
+      "fixed300": {
+        "correct": 0.877083,
+        "wrong": 0.119167,
+        "unknown": 0.00375,
+        "calls": 0.09875,
+        "reads": 2.0475,
+        "questions": 0
+      },
+      "learned": {
+        "correct": 0.949583,
+        "wrong": 0.001667,
+        "unknown": 0.04875,
+        "calls": 1.259583,
+        "reads": 3.163333,
+        "questions": 0
+      },
+      "windows": {
+        "0": 561,
+        "10": 556,
+        "30": 79,
+        "90": 503,
+        "180": 8,
+        "300": 570
+      },
+      "liveAudits": 221,
+      "matches": 1083,
+      "disagreements": 256,
+      "localUses": 830
+    },
+    "profiles": {
+      "stable": {
+        "all": {
+          "cases": 3600,
+          "local": {
+            "correct": 0.9575,
+            "wrong": 0.000833,
+            "unknown": 0.041667,
+            "calls": 0,
+            "reads": 1.958333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.929722,
+            "wrong": 0,
+            "unknown": 0.070278,
+            "calls": 1.929722,
+            "reads": 1.929722,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.929722,
+            "wrong": 0,
+            "unknown": 0.070278,
+            "calls": 1.929722,
+            "reads": 2.929722,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.958056,
+            "wrong": 0.000556,
+            "unknown": 0.041389,
+            "calls": 1.193611,
+            "reads": 2.576111,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.996389,
+            "wrong": 0.000833,
+            "unknown": 0.002778,
+            "calls": 0.080556,
+            "reads": 2.038889,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.966667,
+            "wrong": 0.000833,
+            "unknown": 0.0325,
+            "calls": 0.931389,
+            "reads": 2.86,
+            "questions": 0
+          },
+          "windows": {
+            "0": 1006,
+            "10": 31,
+            "30": 43,
+            "90": 23,
+            "180": 168,
+            "300": 2179
+          },
+          "liveAudits": 491,
+          "matches": 1478,
+          "disagreements": 0,
+          "localUses": 1865
+        },
+        "cold": {
+          "cases": 600,
+          "local": {
+            "correct": 0.961667,
+            "wrong": 0,
+            "unknown": 0.038333,
+            "calls": 0,
+            "reads": 1.961667,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.926667,
+            "wrong": 0,
+            "unknown": 0.073333,
+            "calls": 1.926667,
+            "reads": 1.926667,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.926667,
+            "wrong": 0,
+            "unknown": 0.073333,
+            "calls": 1.926667,
+            "reads": 2.926667,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.955,
+            "wrong": 0,
+            "unknown": 0.045,
+            "calls": 1.218333,
+            "reads": 2.586667,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.995,
+            "wrong": 0,
+            "unknown": 0.005,
+            "calls": 0.071667,
+            "reads": 2.033333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.926667,
+            "wrong": 0,
+            "unknown": 0.073333,
+            "calls": 1.926667,
+            "reads": 3.82,
+            "questions": 0
+          },
+          "windows": {
+            "0": 577,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 0,
+          "matches": 536,
+          "disagreements": 0,
+          "localUses": 0
+        },
+        "beforeSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.966667,
+            "wrong": 0,
+            "unknown": 0.033333,
+            "calls": 0,
+            "reads": 1.966667,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.913333,
+            "wrong": 0,
+            "unknown": 0.086667,
+            "calls": 1.913333,
+            "reads": 1.913333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.913333,
+            "wrong": 0,
+            "unknown": 0.086667,
+            "calls": 1.913333,
+            "reads": 2.913333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.96,
+            "wrong": 0,
+            "unknown": 0.04,
+            "calls": 1.14,
+            "reads": 2.55,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.998333,
+            "wrong": 0,
+            "unknown": 0.001667,
+            "calls": 0.065,
+            "reads": 2.031667,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.975,
+            "wrong": 0,
+            "unknown": 0.025,
+            "calls": 0.568333,
+            "reads": 2.511667,
+            "questions": 0
+          },
+          "windows": {
+            "0": 0,
+            "10": 4,
+            "30": 21,
+            "90": 14,
+            "180": 133,
+            "300": 408
+          },
+          "liveAudits": 110,
+          "matches": 144,
+          "disagreements": 0,
+          "localUses": 422
+        },
+        "afterSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.955,
+            "wrong": 0.001667,
+            "unknown": 0.043333,
+            "calls": 0,
+            "reads": 1.956667,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.93,
+            "wrong": 0,
+            "unknown": 0.07,
+            "calls": 1.93,
+            "reads": 1.93,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.93,
+            "wrong": 0,
+            "unknown": 0.07,
+            "calls": 1.93,
+            "reads": 2.93,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.953333,
+            "wrong": 0.001667,
+            "unknown": 0.045,
+            "calls": 1.191667,
+            "reads": 2.573333,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.996667,
+            "wrong": 0.001667,
+            "unknown": 0.001667,
+            "calls": 0.085,
+            "reads": 2.041667,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.983333,
+            "wrong": 0.001667,
+            "unknown": 0.015,
+            "calls": 0.468333,
+            "reads": 2.411667,
+            "questions": 0
+          },
+          "windows": {
+            "0": 0,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 574
+          },
+          "liveAudits": 119,
+          "matches": 111,
+          "disagreements": 0,
+          "localUses": 455
+        },
+        "last": {
+          "cases": 600,
+          "local": {
+            "correct": 0.948333,
+            "wrong": 0.001667,
+            "unknown": 0.05,
+            "calls": 0,
+            "reads": 1.95,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.945,
+            "wrong": 0,
+            "unknown": 0.055,
+            "calls": 1.945,
+            "reads": 1.945,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.945,
+            "wrong": 0,
+            "unknown": 0.055,
+            "calls": 1.945,
+            "reads": 2.945,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.968333,
+            "wrong": 0.001667,
+            "unknown": 0.03,
+            "calls": 1.17,
+            "reads": 2.57,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.996667,
+            "wrong": 0.001667,
+            "unknown": 0.001667,
+            "calls": 0.098333,
+            "reads": 2.048333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.983333,
+            "wrong": 0.001667,
+            "unknown": 0.015,
+            "calls": 0.491667,
+            "reads": 2.428333,
+            "questions": 0
+          },
+          "windows": {
+            "0": 0,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 570
+          },
+          "liveAudits": 122,
+          "matches": 114,
+          "disagreements": 0,
+          "localUses": 448
+        }
+      },
+      "moderate": {
+        "all": {
+          "cases": 3600,
+          "local": {
+            "correct": 0.864444,
+            "wrong": 0.091944,
+            "unknown": 0.043611,
+            "calls": 0,
+            "reads": 1.956389,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.928333,
+            "wrong": 0,
+            "unknown": 0.071667,
+            "calls": 1.928333,
+            "reads": 1.928333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.928333,
+            "wrong": 0,
+            "unknown": 0.071667,
+            "calls": 1.928333,
+            "reads": 2.928333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.956111,
+            "wrong": 0.000278,
+            "unknown": 0.043611,
+            "calls": 1.2075,
+            "reads": 2.581944,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.905278,
+            "wrong": 0.091944,
+            "unknown": 0.002778,
+            "calls": 0.084444,
+            "reads": 2.040833,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.943333,
+            "wrong": 0.002222,
+            "unknown": 0.054444,
+            "calls": 1.410556,
+            "reads": 3.315278,
+            "questions": 0
+          },
+          "windows": {
+            "0": 1363,
+            "10": 45,
+            "30": 212,
+            "90": 1758,
+            "180": 65,
+            "300": 0
+          },
+          "liveAudits": 249,
+          "matches": 1991,
+          "disagreements": 303,
+          "localUses": 963
+        },
+        "cold": {
+          "cases": 600,
+          "local": {
+            "correct": 0.858333,
+            "wrong": 0.101667,
+            "unknown": 0.04,
+            "calls": 0,
+            "reads": 1.96,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.938333,
+            "wrong": 0,
+            "unknown": 0.061667,
+            "calls": 1.938333,
+            "reads": 1.938333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.938333,
+            "wrong": 0,
+            "unknown": 0.061667,
+            "calls": 1.938333,
+            "reads": 2.938333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.968333,
+            "wrong": 0,
+            "unknown": 0.031667,
+            "calls": 1.241667,
+            "reads": 2.605,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.896667,
+            "wrong": 0.101667,
+            "unknown": 0.001667,
+            "calls": 0.078333,
+            "reads": 2.038333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.938333,
+            "wrong": 0,
+            "unknown": 0.061667,
+            "calls": 1.938333,
+            "reads": 3.838333,
+            "questions": 0
+          },
+          "windows": {
+            "0": 576,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 0,
+          "matches": 481,
+          "disagreements": 59,
+          "localUses": 0
+        },
+        "beforeSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.851667,
+            "wrong": 0.095,
+            "unknown": 0.053333,
+            "calls": 0,
+            "reads": 1.946667,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.938333,
+            "wrong": 0,
+            "unknown": 0.061667,
+            "calls": 1.938333,
+            "reads": 1.938333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.938333,
+            "wrong": 0,
+            "unknown": 0.061667,
+            "calls": 1.938333,
+            "reads": 2.938333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.963333,
+            "wrong": 0.001667,
+            "unknown": 0.035,
+            "calls": 1.195,
+            "reads": 2.58,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.9,
+            "wrong": 0.095,
+            "unknown": 0.005,
+            "calls": 0.101667,
+            "reads": 2.048333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.951667,
+            "wrong": 0.001667,
+            "unknown": 0.046667,
+            "calls": 1.3,
+            "reads": 3.205,
+            "questions": 0
+          },
+          "windows": {
+            "0": 116,
+            "10": 37,
+            "30": 83,
+            "90": 332,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 53,
+          "matches": 292,
+          "disagreements": 55,
+          "localUses": 196
+        },
+        "afterSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.861667,
+            "wrong": 0.095,
+            "unknown": 0.043333,
+            "calls": 0,
+            "reads": 1.956667,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.925,
+            "wrong": 0,
+            "unknown": 0.075,
+            "calls": 1.925,
+            "reads": 1.925,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.925,
+            "wrong": 0,
+            "unknown": 0.075,
+            "calls": 1.925,
+            "reads": 2.925,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.955,
+            "wrong": 0,
+            "unknown": 0.045,
+            "calls": 1.221667,
+            "reads": 2.588333,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.905,
+            "wrong": 0.095,
+            "unknown": 0,
+            "calls": 0.086667,
+            "reads": 2.043333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.951667,
+            "wrong": 0.001667,
+            "unknown": 0.046667,
+            "calls": 1.143333,
+            "reads": 3.053333,
+            "questions": 0
+          },
+          "windows": {
+            "0": 55,
+            "10": 8,
+            "30": 48,
+            "90": 463,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 63,
+          "matches": 252,
+          "disagreements": 51,
+          "localUses": 243
+        },
+        "last": {
+          "cases": 600,
+          "local": {
+            "correct": 0.88,
+            "wrong": 0.083333,
+            "unknown": 0.036667,
+            "calls": 0,
+            "reads": 1.963333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.923333,
+            "wrong": 0,
+            "unknown": 0.076667,
+            "calls": 1.923333,
+            "reads": 1.923333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.923333,
+            "wrong": 0,
+            "unknown": 0.076667,
+            "calls": 1.923333,
+            "reads": 2.923333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.946667,
+            "wrong": 0,
+            "unknown": 0.053333,
+            "calls": 1.17,
+            "reads": 2.558333,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.915,
+            "wrong": 0.083333,
+            "unknown": 0.001667,
+            "calls": 0.071667,
+            "reads": 2.035,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.953333,
+            "wrong": 0.003333,
+            "unknown": 0.043333,
+            "calls": 1.086667,
+            "reads": 3.008333,
+            "questions": 0
+          },
+          "windows": {
+            "0": 47,
+            "10": 0,
+            "30": 20,
+            "90": 503,
+            "180": 8,
+            "300": 0
+          },
+          "liveAudits": 68,
+          "matches": 248,
+          "disagreements": 44,
+          "localUses": 261
+        }
+      },
+      "fast": {
+        "all": {
+          "cases": 3600,
+          "local": {
+            "correct": 0.744722,
+            "wrong": 0.215278,
+            "unknown": 0.04,
+            "calls": 0,
+            "reads": 1.96,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.932222,
+            "wrong": 0,
+            "unknown": 0.067778,
+            "calls": 1.932222,
+            "reads": 1.932222,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.932222,
+            "wrong": 0,
+            "unknown": 0.067778,
+            "calls": 1.932222,
+            "reads": 2.932222,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.935,
+            "wrong": 0.020556,
+            "unknown": 0.044444,
+            "calls": 1.198333,
+            "reads": 2.576944,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.781389,
+            "wrong": 0.215278,
+            "unknown": 0.003333,
+            "calls": 0.076667,
+            "reads": 2.036667,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.9375,
+            "wrong": 0.000278,
+            "unknown": 0.062222,
+            "calls": 1.753889,
+            "reads": 3.655,
+            "questions": 0
+          },
+          "windows": {
+            "0": 1541,
+            "10": 1842,
+            "30": 73,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 81,
+          "matches": 2188,
+          "disagreements": 725,
+          "localUses": 331
+        },
+        "cold": {
+          "cases": 600,
+          "local": {
+            "correct": 0.721667,
+            "wrong": 0.241667,
+            "unknown": 0.036667,
+            "calls": 0,
+            "reads": 1.963333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.945,
+            "wrong": 0,
+            "unknown": 0.055,
+            "calls": 1.945,
+            "reads": 1.945,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.945,
+            "wrong": 0,
+            "unknown": 0.055,
+            "calls": 1.945,
+            "reads": 2.945,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.941667,
+            "wrong": 0.018333,
+            "unknown": 0.04,
+            "calls": 1.28,
+            "reads": 2.62,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.756667,
+            "wrong": 0.241667,
+            "unknown": 0.001667,
+            "calls": 0.071667,
+            "reads": 2.035,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.945,
+            "wrong": 0,
+            "unknown": 0.055,
+            "calls": 1.945,
+            "reads": 3.855,
+            "questions": 0
+          },
+          "windows": {
+            "0": 578,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 0,
+          "matches": 410,
+          "disagreements": 136,
+          "localUses": 0
+        },
+        "beforeSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.768333,
+            "wrong": 0.205,
+            "unknown": 0.026667,
+            "calls": 0,
+            "reads": 1.973333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.925,
+            "wrong": 0,
+            "unknown": 0.075,
+            "calls": 1.925,
+            "reads": 1.925,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.925,
+            "wrong": 0,
+            "unknown": 0.075,
+            "calls": 1.925,
+            "reads": 2.925,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.93,
+            "wrong": 0.016667,
+            "unknown": 0.053333,
+            "calls": 1.073333,
+            "reads": 2.51,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.791667,
+            "wrong": 0.205,
+            "unknown": 0.003333,
+            "calls": 0.05,
+            "reads": 2.023333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.928333,
+            "wrong": 0,
+            "unknown": 0.071667,
+            "calls": 1.718333,
+            "reads": 3.623333,
+            "questions": 0
+          },
+          "windows": {
+            "0": 282,
+            "10": 302,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 12,
+          "matches": 365,
+          "disagreements": 115,
+          "localUses": 63
+        },
+        "afterSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.735,
+            "wrong": 0.23,
+            "unknown": 0.035,
+            "calls": 0,
+            "reads": 1.965,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.928333,
+            "wrong": 0,
+            "unknown": 0.071667,
+            "calls": 1.928333,
+            "reads": 1.928333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.928333,
+            "wrong": 0,
+            "unknown": 0.071667,
+            "calls": 1.928333,
+            "reads": 2.928333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.925,
+            "wrong": 0.02,
+            "unknown": 0.055,
+            "calls": 1.221667,
+            "reads": 2.583333,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.77,
+            "wrong": 0.23,
+            "unknown": 0,
+            "calls": 0.07,
+            "reads": 2.035,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.936667,
+            "wrong": 0,
+            "unknown": 0.063333,
+            "calls": 1.67,
+            "reads": 3.571667,
+            "questions": 0
+          },
+          "windows": {
+            "0": 83,
+            "10": 496,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 19,
+          "matches": 335,
+          "disagreements": 126,
+          "localUses": 80
+        },
+        "last": {
+          "cases": 600,
+          "local": {
+            "correct": 0.71,
+            "wrong": 0.221667,
+            "unknown": 0.068333,
+            "calls": 0,
+            "reads": 1.931667,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.936667,
+            "wrong": 0,
+            "unknown": 0.063333,
+            "calls": 1.936667,
+            "reads": 1.936667,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.936667,
+            "wrong": 0,
+            "unknown": 0.063333,
+            "calls": 1.936667,
+            "reads": 2.936667,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.933333,
+            "wrong": 0.023333,
+            "unknown": 0.043333,
+            "calls": 1.213333,
+            "reads": 2.585,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.773333,
+            "wrong": 0.221667,
+            "unknown": 0.005,
+            "calls": 0.131667,
+            "reads": 2.063333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.943333,
+            "wrong": 0.001667,
+            "unknown": 0.055,
+            "calls": 1.595,
+            "reads": 3.476667,
+            "questions": 0
+          },
+          "windows": {
+            "0": 0,
+            "10": 500,
+            "30": 59,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 28,
+          "matches": 302,
+          "disagreements": 122,
+          "localUses": 105
+        }
+      },
+      "noisy": {
+        "all": {
+          "cases": 3600,
+          "local": {
+            "correct": 0.785278,
+            "wrong": 0.168056,
+            "unknown": 0.046667,
+            "calls": 0,
+            "reads": 1.953333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.929167,
+            "wrong": 0,
+            "unknown": 0.070833,
+            "calls": 1.929167,
+            "reads": 1.929167,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.929167,
+            "wrong": 0,
+            "unknown": 0.070833,
+            "calls": 1.929167,
+            "reads": 2.929167,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.888333,
+            "wrong": 0.069444,
+            "unknown": 0.042222,
+            "calls": 1.17,
+            "reads": 2.563889,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.828333,
+            "wrong": 0.168056,
+            "unknown": 0.003611,
+            "calls": 0.089722,
+            "reads": 2.043056,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.929444,
+            "wrong": 0,
+            "unknown": 0.070556,
+            "calls": 1.920556,
+            "reads": 3.806944,
+            "questions": 0
+          },
+          "windows": {
+            "0": 3368,
+            "10": 64,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 3,
+          "matches": 2613,
+          "disagreements": 562,
+          "localUses": 16
+        },
+        "cold": {
+          "cases": 600,
+          "local": {
+            "correct": 0.801667,
+            "wrong": 0.151667,
+            "unknown": 0.046667,
+            "calls": 0,
+            "reads": 1.953333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.918333,
+            "wrong": 0,
+            "unknown": 0.081667,
+            "calls": 1.918333,
+            "reads": 1.918333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.918333,
+            "wrong": 0,
+            "unknown": 0.081667,
+            "calls": 1.918333,
+            "reads": 2.918333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.895,
+            "wrong": 0.055,
+            "unknown": 0.05,
+            "calls": 1.173333,
+            "reads": 2.561667,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.846667,
+            "wrong": 0.151667,
+            "unknown": 0.001667,
+            "calls": 0.091667,
+            "reads": 2.045,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.918333,
+            "wrong": 0,
+            "unknown": 0.081667,
+            "calls": 1.918333,
+            "reads": 3.791667,
+            "questions": 0
+          },
+          "windows": {
+            "0": 572,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 0,
+          "matches": 441,
+          "disagreements": 83,
+          "localUses": 0
+        },
+        "beforeSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.806667,
+            "wrong": 0.146667,
+            "unknown": 0.046667,
+            "calls": 0,
+            "reads": 1.953333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.948333,
+            "wrong": 0,
+            "unknown": 0.051667,
+            "calls": 1.948333,
+            "reads": 1.948333,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.948333,
+            "wrong": 0,
+            "unknown": 0.051667,
+            "calls": 1.948333,
+            "reads": 2.948333,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.905,
+            "wrong": 0.061667,
+            "unknown": 0.033333,
+            "calls": 1.123333,
+            "reads": 2.545,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.85,
+            "wrong": 0.146667,
+            "unknown": 0.003333,
+            "calls": 0.09,
+            "reads": 2.043333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.948333,
+            "wrong": 0,
+            "unknown": 0.051667,
+            "calls": 1.948333,
+            "reads": 3.853333,
+            "questions": 0
+          },
+          "windows": {
+            "0": 572,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 0,
+          "matches": 458,
+          "disagreements": 85,
+          "localUses": 0
+        },
+        "afterSwitch": {
+          "cases": 600,
+          "local": {
+            "correct": 0.763333,
+            "wrong": 0.19,
+            "unknown": 0.046667,
+            "calls": 0,
+            "reads": 1.953333,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.941667,
+            "wrong": 0,
+            "unknown": 0.058333,
+            "calls": 1.941667,
+            "reads": 1.941667,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.941667,
+            "wrong": 0,
+            "unknown": 0.058333,
+            "calls": 1.941667,
+            "reads": 2.941667,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.89,
+            "wrong": 0.08,
+            "unknown": 0.03,
+            "calls": 1.22,
+            "reads": 2.595,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.81,
+            "wrong": 0.19,
+            "unknown": 0,
+            "calls": 0.093333,
+            "reads": 2.046667,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.941667,
+            "wrong": 0,
+            "unknown": 0.058333,
+            "calls": 1.941667,
+            "reads": 3.836667,
+            "questions": 0
+          },
+          "windows": {
+            "0": 572,
+            "10": 0,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 0,
+          "matches": 427,
+          "disagreements": 110,
+          "localUses": 0
+        },
+        "last": {
+          "cases": 600,
+          "local": {
+            "correct": 0.78,
+            "wrong": 0.17,
+            "unknown": 0.05,
+            "calls": 0,
+            "reads": 1.95,
+            "questions": 0
+          },
+          "direct": {
+            "correct": 0.916667,
+            "wrong": 0,
+            "unknown": 0.083333,
+            "calls": 1.916667,
+            "reads": 1.916667,
+            "questions": 0
+          },
+          "hints": {
+            "correct": 0.916667,
+            "wrong": 0,
+            "unknown": 0.083333,
+            "calls": 1.916667,
+            "reads": 2.916667,
+            "questions": 0
+          },
+          "fixed30": {
+            "correct": 0.888333,
+            "wrong": 0.065,
+            "unknown": 0.046667,
+            "calls": 1.183333,
+            "reads": 2.568333,
+            "questions": 0
+          },
+          "fixed300": {
+            "correct": 0.823333,
+            "wrong": 0.17,
+            "unknown": 0.006667,
+            "calls": 0.093333,
+            "reads": 2.043333,
+            "questions": 0
+          },
+          "learned": {
+            "correct": 0.918333,
+            "wrong": 0,
+            "unknown": 0.081667,
+            "calls": 1.865,
+            "reads": 3.74,
+            "questions": 0
+          },
+          "windows": {
+            "0": 514,
+            "10": 56,
+            "30": 0,
+            "90": 0,
+            "180": 0,
+            "300": 0
+          },
+          "liveAudits": 3,
+          "matches": 419,
+          "disagreements": 90,
+          "localUses": 16
+        }
+      }
+    },
+    "paired": {
+      "local": {
+        "correct": {
+          "delta": 0.10625,
+          "interval": [
+            0.100417,
+            0.112708
+          ],
+          "seeds": [
+            0.125,
+            0.100694,
+            0.1,
+            0.107639,
+            0.097917,
+            0.102778,
+            0.092361,
+            0.115972,
+            0.100694,
+            0.119444
+          ]
+        },
+        "wrong": {
+          "delta": -0.118194,
+          "interval": [
+            -0.123819,
+            -0.113056
+          ],
+          "seeds": [
+            -0.129167,
+            -0.117361,
+            -0.111806,
+            -0.122222,
+            -0.111111,
+            -0.111806,
+            -0.105556,
+            -0.122222,
+            -0.115278,
+            -0.135417
+          ]
+        },
+        "calls": {
+          "delta": 1.504097,
+          "interval": [
+            1.481111,
+            1.529792
+          ],
+          "seeds": [
+            1.507639,
+            1.469444,
+            1.447222,
+            1.589583,
+            1.481944,
+            1.476389,
+            1.486806,
+            1.499306,
+            1.543056,
+            1.539583
+          ]
+        }
+      },
+      "direct": {
+        "correct": {
+          "delta": 0.014375,
+          "interval": [
+            0.012708,
+            0.016111
+          ],
+          "seeds": [
+            0.013889,
+            0.017361,
+            0.015278,
+            0.019444,
+            0.010417,
+            0.011111,
+            0.011806,
+            0.015278,
+            0.015972,
+            0.013194
+          ]
+        },
+        "wrong": {
+          "delta": 0.000833,
+          "interval": [
+            0.000278,
+            0.001667
+          ],
+          "seeds": [
+            0.004167,
+            0.000694,
+            0,
+            0,
+            0.000694,
+            0,
+            0.001389,
+            0.000694,
+            0,
+            0.000694
+          ]
+        },
+        "calls": {
+          "delta": -0.425764,
+          "interval": [
+            -0.450625,
+            -0.398125
+          ],
+          "seeds": [
+            -0.426389,
+            -0.458333,
+            -0.484722,
+            -0.334722,
+            -0.441667,
+            -0.466667,
+            -0.445139,
+            -0.43125,
+            -0.382639,
+            -0.386111
+          ]
+        }
+      },
+      "hints": {
+        "correct": {
+          "delta": 0.014375,
+          "interval": [
+            0.012708,
+            0.016111
+          ],
+          "seeds": [
+            0.013889,
+            0.017361,
+            0.015278,
+            0.019444,
+            0.010417,
+            0.011111,
+            0.011806,
+            0.015278,
+            0.015972,
+            0.013194
+          ]
+        },
+        "wrong": {
+          "delta": 0.000833,
+          "interval": [
+            0.000278,
+            0.001667
+          ],
+          "seeds": [
+            0.004167,
+            0.000694,
+            0,
+            0,
+            0.000694,
+            0,
+            0.001389,
+            0.000694,
+            0,
+            0.000694
+          ]
+        },
+        "calls": {
+          "delta": -0.425764,
+          "interval": [
+            -0.450625,
+            -0.398125
+          ],
+          "seeds": [
+            -0.426389,
+            -0.458333,
+            -0.484722,
+            -0.334722,
+            -0.441667,
+            -0.466667,
+            -0.445139,
+            -0.43125,
+            -0.382639,
+            -0.386111
+          ]
+        }
+      },
+      "fixed30": {
+        "correct": {
+          "delta": 0.009861,
+          "interval": [
+            0.006389,
+            0.013333
+          ],
+          "seeds": [
+            0.020833,
+            0.011806,
+            0.008333,
+            0.002778,
+            0.000694,
+            0.009722,
+            0.006944,
+            0.015972,
+            0.009722,
+            0.011806
+          ]
+        },
+        "wrong": {
+          "delta": -0.021875,
+          "interval": [
+            -0.024375,
+            -0.019375
+          ],
+          "seeds": [
+            -0.027778,
+            -0.022222,
+            -0.022222,
+            -0.018056,
+            -0.017361,
+            -0.01875,
+            -0.015972,
+            -0.027778,
+            -0.025,
+            -0.023611
+          ]
+        },
+        "calls": {
+          "delta": 0.311736,
+          "interval": [
+            0.293403,
+            0.331528
+          ],
+          "seeds": [
+            0.297222,
+            0.267361,
+            0.270833,
+            0.380556,
+            0.295833,
+            0.31875,
+            0.313194,
+            0.315972,
+            0.334722,
+            0.322917
+          ]
+        }
+      },
+      "fixed300": {
+        "correct": {
+          "delta": 0.066389,
+          "interval": [
+            0.060347,
+            0.072569
+          ],
+          "seeds": [
+            0.083333,
+            0.065972,
+            0.059722,
+            0.070833,
+            0.052778,
+            0.068056,
+            0.052083,
+            0.072917,
+            0.059722,
+            0.078472
+          ]
+        },
+        "wrong": {
+          "delta": -0.118194,
+          "interval": [
+            -0.123819,
+            -0.113056
+          ],
+          "seeds": [
+            -0.129167,
+            -0.117361,
+            -0.111806,
+            -0.122222,
+            -0.111111,
+            -0.111806,
+            -0.105556,
+            -0.122222,
+            -0.115278,
+            -0.135417
+          ]
+        },
+        "calls": {
+          "delta": 1.42125,
+          "interval": [
+            1.398542,
+            1.447361
+          ],
+          "seeds": [
+            1.422222,
+            1.397222,
+            1.365972,
+            1.511111,
+            1.384722,
+            1.404861,
+            1.404861,
+            1.409028,
+            1.458333,
+            1.454167
+          ]
+        }
+      }
+    },
+    "passed": true
+  },
+  "drift": {
+    "stable": {
+      "all": {
+        "cases": 3600,
+        "local": {
+          "correct": 0.880556,
+          "wrong": 0.081667,
+          "unknown": 0.037778,
+          "calls": 0,
+          "reads": 1.962222,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.926944,
+          "wrong": 0,
+          "unknown": 0.073056,
+          "calls": 1.926944,
+          "reads": 1.926944,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.926944,
+          "wrong": 0,
+          "unknown": 0.073056,
+          "calls": 1.926944,
+          "reads": 2.926944,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.918056,
+          "wrong": 0.033611,
+          "unknown": 0.048333,
+          "calls": 1.166667,
+          "reads": 2.559167,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.916389,
+          "wrong": 0.081667,
+          "unknown": 0.001944,
+          "calls": 0.073611,
+          "reads": 2.035833,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.927778,
+          "wrong": 0.0175,
+          "unknown": 0.054722,
+          "calls": 1.461389,
+          "reads": 3.370833,
+          "questions": 0
+        },
+        "windows": {
+          "0": 2302,
+          "10": 0,
+          "30": 35,
+          "90": 24,
+          "180": 177,
+          "300": 926
+        },
+        "liveAudits": 225,
+        "matches": 2192,
+        "disagreements": 211,
+        "localUses": 871
+      },
+      "cold": {
+        "cases": 600,
+        "local": {
+          "correct": 0.968333,
+          "wrong": 0,
+          "unknown": 0.031667,
+          "calls": 0,
+          "reads": 1.968333,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.911667,
+          "wrong": 0,
+          "unknown": 0.088333,
+          "calls": 1.911667,
+          "reads": 1.911667,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.911667,
+          "wrong": 0,
+          "unknown": 0.088333,
+          "calls": 1.911667,
+          "reads": 2.911667,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.931667,
+          "wrong": 0,
+          "unknown": 0.068333,
+          "calls": 1.208333,
+          "reads": 2.57,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.996667,
+          "wrong": 0,
+          "unknown": 0.003333,
+          "calls": 0.06,
+          "reads": 2.028333,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.911667,
+          "wrong": 0,
+          "unknown": 0.088333,
+          "calls": 1.911667,
+          "reads": 3.795,
+          "questions": 0
+        },
+        "windows": {
+          "0": 581,
+          "10": 0,
+          "30": 0,
+          "90": 0,
+          "180": 0,
+          "300": 0
+        },
+        "liveAudits": 0,
+        "matches": 530,
+        "disagreements": 0,
+        "localUses": 0
+      },
+      "beforeSwitch": {
+        "cases": 600,
+        "local": {
+          "correct": 0.95,
+          "wrong": 0.001667,
+          "unknown": 0.048333,
+          "calls": 0,
+          "reads": 1.951667,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.935,
+          "wrong": 0,
+          "unknown": 0.065,
+          "calls": 1.935,
+          "reads": 1.935,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.935,
+          "wrong": 0,
+          "unknown": 0.065,
+          "calls": 1.935,
+          "reads": 2.935,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.963333,
+          "wrong": 0,
+          "unknown": 0.036667,
+          "calls": 1.123333,
+          "reads": 2.543333,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.996667,
+          "wrong": 0.001667,
+          "unknown": 0.001667,
+          "calls": 0.095,
+          "reads": 2.046667,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.981667,
+          "wrong": 0.001667,
+          "unknown": 0.016667,
+          "calls": 0.57,
+          "reads": 2.506667,
+          "questions": 0
+        },
+        "windows": {
+          "0": 0,
+          "10": 0,
+          "30": 12,
+          "90": 13,
+          "180": 126,
+          "300": 420
+        },
+        "liveAudits": 108,
+        "matches": 138,
+        "disagreements": 0,
+        "localUses": 424
+      },
+      "afterSwitch": {
+        "cases": 600,
+        "local": {
+          "correct": 0.798333,
+          "wrong": 0.151667,
+          "unknown": 0.05,
+          "calls": 0,
+          "reads": 1.95,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.935,
+          "wrong": 0,
+          "unknown": 0.065,
+          "calls": 1.935,
+          "reads": 1.935,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.935,
+          "wrong": 0,
+          "unknown": 0.065,
+          "calls": 1.935,
+          "reads": 2.935,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.9,
+          "wrong": 0.06,
+          "unknown": 0.04,
+          "calls": 1.186667,
+          "reads": 2.573333,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.846667,
+          "wrong": 0.151667,
+          "unknown": 0.001667,
+          "calls": 0.098333,
+          "reads": 2.048333,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.883333,
+          "wrong": 0.086667,
+          "unknown": 0.03,
+          "calls": 1.026667,
+          "reads": 2.948333,
+          "questions": 0
+        },
+        "windows": {
+          "0": 208,
+          "10": 0,
+          "30": 0,
+          "90": 0,
+          "180": 0,
+          "300": 362
+        },
+        "liveAudits": 79,
+        "matches": 234,
+        "disagreements": 36,
+        "localUses": 283
+      },
+      "last": {
+        "cases": 600,
+        "local": {
+          "correct": 0.816667,
+          "wrong": 0.163333,
+          "unknown": 0.02,
+          "calls": 0,
+          "reads": 1.98,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.915,
+          "wrong": 0,
+          "unknown": 0.085,
+          "calls": 1.915,
+          "reads": 1.915,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.915,
+          "wrong": 0,
+          "unknown": 0.085,
+          "calls": 1.915,
+          "reads": 2.915,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.885,
+          "wrong": 0.058333,
+          "unknown": 0.056667,
+          "calls": 1.106667,
+          "reads": 2.525,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.835,
+          "wrong": 0.163333,
+          "unknown": 0.001667,
+          "calls": 0.038333,
+          "reads": 2.018333,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.911667,
+          "wrong": 0.003333,
+          "unknown": 0.085,
+          "calls": 1.875,
+          "reads": 3.771667,
+          "questions": 0
+        },
+        "windows": {
+          "0": 572,
+          "10": 0,
+          "30": 0,
+          "90": 0,
+          "180": 0,
+          "300": 16
+        },
+        "liveAudits": 4,
+        "matches": 439,
+        "disagreements": 87,
+        "localUses": 12
+      }
+    },
+    "noisy": {
+      "all": {
+        "cases": 3600,
+        "local": {
+          "correct": 0.8675,
+          "wrong": 0.0875,
+          "unknown": 0.045,
+          "calls": 0,
+          "reads": 1.955,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.917778,
+          "wrong": 0,
+          "unknown": 0.082222,
+          "calls": 1.917778,
+          "reads": 1.917778,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.917778,
+          "wrong": 0,
+          "unknown": 0.082222,
+          "calls": 1.917778,
+          "reads": 2.917778,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.905833,
+          "wrong": 0.040556,
+          "unknown": 0.053611,
+          "calls": 1.173611,
+          "reads": 2.56,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.909167,
+          "wrong": 0.0875,
+          "unknown": 0.003333,
+          "calls": 0.086667,
+          "reads": 2.041667,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.925556,
+          "wrong": 0,
+          "unknown": 0.074444,
+          "calls": 1.719444,
+          "reads": 3.603333,
+          "questions": 0
+        },
+        "windows": {
+          "0": 2618,
+          "10": 300,
+          "30": 25,
+          "90": 187,
+          "180": 110,
+          "300": 198
+        },
+        "liveAudits": 86,
+        "matches": 2530,
+        "disagreements": 281,
+        "localUses": 371
+      },
+      "cold": {
+        "cases": 600,
+        "local": {
+          "correct": 0.788333,
+          "wrong": 0.18,
+          "unknown": 0.031667,
+          "calls": 0,
+          "reads": 1.968333,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.911667,
+          "wrong": 0,
+          "unknown": 0.088333,
+          "calls": 1.911667,
+          "reads": 1.911667,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.911667,
+          "wrong": 0,
+          "unknown": 0.088333,
+          "calls": 1.911667,
+          "reads": 2.911667,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.861667,
+          "wrong": 0.083333,
+          "unknown": 0.055,
+          "calls": 1.255,
+          "reads": 2.6,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.818333,
+          "wrong": 0.18,
+          "unknown": 0.001667,
+          "calls": 0.061667,
+          "reads": 2.03,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.911667,
+          "wrong": 0,
+          "unknown": 0.088333,
+          "calls": 1.911667,
+          "reads": 3.793333,
+          "questions": 0
+        },
+        "windows": {
+          "0": 581,
+          "10": 0,
+          "30": 0,
+          "90": 0,
+          "180": 0,
+          "300": 0
+        },
+        "liveAudits": 0,
+        "matches": 435,
+        "disagreements": 94,
+        "localUses": 0
+      },
+      "beforeSwitch": {
+        "cases": 600,
+        "local": {
+          "correct": 0.816667,
+          "wrong": 0.14,
+          "unknown": 0.043333,
+          "calls": 0,
+          "reads": 1.956667,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.925,
+          "wrong": 0,
+          "unknown": 0.075,
+          "calls": 1.925,
+          "reads": 1.925,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.925,
+          "wrong": 0,
+          "unknown": 0.075,
+          "calls": 1.925,
+          "reads": 2.925,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.896667,
+          "wrong": 0.058333,
+          "unknown": 0.045,
+          "calls": 1.108333,
+          "reads": 2.531667,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.856667,
+          "wrong": 0.14,
+          "unknown": 0.003333,
+          "calls": 0.083333,
+          "reads": 2.04,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.925,
+          "wrong": 0,
+          "unknown": 0.075,
+          "calls": 1.925,
+          "reads": 3.81,
+          "questions": 0
+        },
+        "windows": {
+          "0": 572,
+          "10": 2,
+          "30": 0,
+          "90": 0,
+          "180": 0,
+          "300": 0
+        },
+        "liveAudits": 0,
+        "matches": 457,
+        "disagreements": 74,
+        "localUses": 0
+      },
+      "afterSwitch": {
+        "cases": 600,
+        "local": {
+          "correct": 0.951667,
+          "wrong": 0.001667,
+          "unknown": 0.046667,
+          "calls": 0,
+          "reads": 1.953333,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.918333,
+          "wrong": 0,
+          "unknown": 0.081667,
+          "calls": 1.918333,
+          "reads": 1.918333,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.918333,
+          "wrong": 0,
+          "unknown": 0.081667,
+          "calls": 1.918333,
+          "reads": 2.918333,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.938333,
+          "wrong": 0,
+          "unknown": 0.061667,
+          "calls": 1.235,
+          "reads": 2.586667,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.99,
+          "wrong": 0.001667,
+          "unknown": 0.008333,
+          "calls": 0.085,
+          "reads": 2.038333,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.918333,
+          "wrong": 0,
+          "unknown": 0.081667,
+          "calls": 1.878333,
+          "reads": 3.758333,
+          "questions": 0
+        },
+        "windows": {
+          "0": 517,
+          "10": 53,
+          "30": 2,
+          "90": 0,
+          "180": 0,
+          "300": 0
+        },
+        "liveAudits": 2,
+        "matches": 515,
+        "disagreements": 1,
+        "localUses": 12
+      },
+      "last": {
+        "cases": 600,
+        "local": {
+          "correct": 0.941667,
+          "wrong": 0,
+          "unknown": 0.058333,
+          "calls": 0,
+          "reads": 1.941667,
+          "questions": 0
+        },
+        "direct": {
+          "correct": 0.905,
+          "wrong": 0,
+          "unknown": 0.095,
+          "calls": 1.905,
+          "reads": 1.905,
+          "questions": 0
+        },
+        "hints": {
+          "correct": 0.905,
+          "wrong": 0,
+          "unknown": 0.095,
+          "calls": 1.905,
+          "reads": 2.905,
+          "questions": 0
+        },
+        "fixed30": {
+          "correct": 0.933333,
+          "wrong": 0,
+          "unknown": 0.066667,
+          "calls": 1.17,
+          "reads": 2.551667,
+          "questions": 0
+        },
+        "fixed300": {
+          "correct": 0.998333,
+          "wrong": 0,
+          "unknown": 0.001667,
+          "calls": 0.115,
+          "reads": 2.056667,
+          "questions": 0
+        },
+        "learned": {
+          "correct": 0.94,
+          "wrong": 0,
+          "unknown": 0.06,
+          "calls": 1.016667,
+          "reads": 2.9,
+          "questions": 0
+        },
+        "windows": {
+          "0": 55,
+          "10": 104,
+          "30": 10,
+          "90": 144,
+          "180": 54,
+          "300": 198
+        },
+        "liveAudits": 70,
+        "matches": 253,
+        "disagreements": 0,
+        "localUses": 277
+      }
+    }
+  }
+}

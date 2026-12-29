@@ -1,0 +1,150 @@
+[
+  {
+    "source": {
+      "id": "issue",
+      "kind": "github_issue",
+      "owner": "microsoft",
+      "repo": "TypeScript",
+      "number": 1,
+      "test": "closed",
+      "signal": "closed"
+    },
+    "expected": "flag",
+    "at": "2026-12-29T00:15:03.319Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      },
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      }
+    ],
+    "elapsedMs": 306,
+    "outcome": "flag",
+    "attempts": [
+      {
+        "sourceId": "issue",
+        "status": "used",
+        "signals": [
+          "closed"
+        ],
+        "observedAt": 1798503303206
+      }
+    ],
+    "reads": 2
+  },
+  {
+    "source": {
+      "id": "pr",
+      "kind": "github_pull",
+      "owner": "microsoft",
+      "repo": "TypeScript",
+      "number": 57465,
+      "test": "merged",
+      "signal": "merged"
+    },
+    "expected": "flag",
+    "at": "2026-12-29T00:15:03.588Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      },
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      }
+    ],
+    "elapsedMs": 266,
+    "outcome": "flag",
+    "attempts": [
+      {
+        "sourceId": "pr",
+        "status": "used",
+        "signals": [
+          "merged"
+        ],
+        "observedAt": 1798503303483
+      }
+    ],
+    "reads": 2
+  },
+  {
+    "source": {
+      "id": "package",
+      "kind": "npm_latest",
+      "package": "is-number",
+      "version": "7.0.0",
+      "signal": "published"
+    },
+    "expected": "flag",
+    "at": "2026-12-29T00:15:03.677Z",
+    "httpStatus": [
+      200
+    ],
+    "cache": [
+      {
+        "age": "128",
+        "control": "public, max-age=300"
+      }
+    ],
+    "elapsedMs": 85,
+    "outcome": "unknown",
+    "attempts": [
+      {
+        "sourceId": "package",
+        "status": "provider-unavailable",
+        "signals": []
+      }
+    ],
+    "reads": 1
+  },
+  {
+    "source": {
+      "id": "older",
+      "kind": "npm_latest",
+      "package": "is-odd",
+      "version": "1.0.0",
+      "signal": "previous"
+    },
+    "expected": "clear",
+    "at": "2026-12-29T00:15:03.829Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": "20",
+        "control": "public, max-age=300"
+      },
+      {
+        "age": "20",
+        "control": "public, max-age=300"
+      }
+    ],
+    "elapsedMs": 148,
+    "outcome": "clear",
+    "attempts": [
+      {
+        "sourceId": "older",
+        "status": "used",
+        "signals": [
+          "previous"
+        ],
+        "observedAt": 1798503303754
+      }
+    ],
+    "reads": 2
+  }
+]

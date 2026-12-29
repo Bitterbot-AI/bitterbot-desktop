@@ -1,0 +1,1109 @@
+{
+  "uniqueScenarios": 1288,
+  "planningPassed": false,
+  "availabilityPassed": false,
+  "original": {
+    "trials": 404,
+    "local": {
+      "correct": 0.739583333,
+      "wrong": 0.103298611,
+      "unsupported": 0.133680556,
+      "unknown": 0.126736111,
+      "questions": 0.026041667,
+      "calls": 0,
+      "reads": 3.229166667
+    },
+    "direct": {
+      "correct": 0.873263889,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.126736111,
+      "questions": 0.026041667,
+      "calls": 3.229166667,
+      "reads": 3.229166667
+    },
+    "hybrid": {
+      "correct": 0.873263889,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.126736111,
+      "questions": 0.026041667,
+      "calls": 2.909722222,
+      "reads": 5.236111111
+    },
+    "hints": {
+      "correct": 0.873263889,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.126736111,
+      "questions": 0.026041667,
+      "calls": 2.909722222,
+      "reads": 5.236111111
+    },
+    "vsLocal": {
+      "gain": 0.133680556,
+      "wins": 103,
+      "losses": 46
+    },
+    "vsDirect": {
+      "gain": 0,
+      "wins": 0,
+      "losses": 0
+    },
+    "httpReduction": 0.098924731
+  },
+  "availability": {
+    "trials": 568,
+    "local": {
+      "correct": 0.837962963,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.162037037,
+      "questions": 0.027777778,
+      "calls": 0,
+      "reads": 3.222222222
+    },
+    "direct": {
+      "correct": 0.767361111,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.232638889,
+      "questions": 0.03125,
+      "calls": 3.208333333,
+      "reads": 3.208333333
+    },
+    "hybrid": {
+      "correct": 0.828703704,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.171296296,
+      "questions": 0.027777778,
+      "calls": 1.958333333,
+      "reads": 4.594907407
+    },
+    "hints": {
+      "correct": 0.767361111,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.232638889,
+      "questions": 0.03125,
+      "calls": 2.826388889,
+      "reads": 5.152777778
+    },
+    "vsLocal": {
+      "gain": -0.009259259,
+      "wins": 46,
+      "losses": 50
+    },
+    "vsDirect": {
+      "gain": 0.061342593,
+      "wins": 42,
+      "losses": 0
+    },
+    "httpReduction": 0.38961039
+  },
+  "stress": {
+    "trials": 480,
+    "local": {
+      "correct": 0.444444444,
+      "wrong": 0.413194444,
+      "unsupported": 0.534722222,
+      "unknown": 0.020833333,
+      "questions": 0.020833333,
+      "calls": 0,
+      "reads": 3.25
+    },
+    "direct": {
+      "correct": 0.767361111,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.232638889,
+      "questions": 0.03125,
+      "calls": 3.208333333,
+      "reads": 3.208333333
+    },
+    "hybrid": {
+      "correct": 0.619791667,
+      "wrong": 0.178819444,
+      "unsupported": 0.239583333,
+      "unknown": 0.140625,
+      "questions": 0.026041667,
+      "calls": 1.645833333,
+      "reads": 4.440972222
+    },
+    "hints": {
+      "correct": 0.767361111,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.232638889,
+      "questions": 0.03125,
+      "calls": 3.069444444,
+      "reads": 5.409722222
+    },
+    "vsLocal": {
+      "gain": 0.175347222,
+      "wins": 76,
+      "losses": 4
+    },
+    "vsDirect": {
+      "gain": -0.147569444,
+      "wins": 0,
+      "losses": 64
+    },
+    "httpReduction": 0.487012987
+  },
+  "mixed": {
+    "trials": 240,
+    "local": {
+      "correct": 0.711805556,
+      "wrong": 0.206597222,
+      "unsupported": 0.267361111,
+      "unknown": 0.020833333,
+      "questions": 0.020833333,
+      "calls": 0,
+      "reads": 3.25
+    },
+    "direct": {
+      "correct": 0.979166667,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.020833333,
+      "questions": 0.020833333,
+      "calls": 3.25,
+      "reads": 3.25
+    },
+    "hybrid": {
+      "correct": 0.979166667,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.020833333,
+      "questions": 0.020833333,
+      "calls": 1.131944444,
+      "reads": 4.173611111
+    },
+    "hints": {
+      "correct": 0.979166667,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.020833333,
+      "questions": 0.020833333,
+      "calls": 2.951388889,
+      "reads": 5.263888889
+    },
+    "vsLocal": {
+      "gain": 0.267361111,
+      "wins": 57,
+      "losses": 0
+    },
+    "vsDirect": {
+      "gain": 0,
+      "wins": 0,
+      "losses": 0
+    },
+    "httpReduction": 0.651709402
+  },
+  "byCondition": {
+    "current": {
+      "trials": 44,
+      "local": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 2.708333333,
+        "reads": 5
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 2.708333333,
+        "reads": 5
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.166666667
+    },
+    "missing": {
+      "trials": 120,
+      "local": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 0,
+        "reads": 3.166666667
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 2.791666667,
+        "reads": 5.125
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 2.791666667,
+        "reads": 5.125
+      },
+      "vsLocal": {
+        "gain": 0.423611111,
+        "wins": 46,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.141025641
+    },
+    "changed": {
+      "trials": 120,
+      "local": {
+        "correct": 0.444444444,
+        "wrong": 0.413194444,
+        "unsupported": 0.534722222,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.194444444,
+        "reads": 5.527777778
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.194444444,
+        "reads": 5.527777778
+      },
+      "vsLocal": {
+        "gain": 0.534722222,
+        "wins": 57,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.017094017
+    },
+    "outage": {
+      "trials": 120,
+      "local": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 3.166666667,
+        "reads": 3.166666667
+      },
+      "hybrid": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.944444444,
+        "reads": 5.291666667
+      },
+      "hints": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.944444444,
+        "reads": 5.291666667
+      },
+      "vsLocal": {
+        "gain": -0.423611111,
+        "wins": 0,
+        "losses": 46
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.070175439
+    },
+    "recent": {
+      "trials": 44,
+      "local": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0.25,
+        "reads": 3.5
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 2.708333333,
+        "reads": 5
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.923076923
+    },
+    "recentOutage": {
+      "trials": 120,
+      "local": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 3.166666667,
+        "reads": 3.166666667
+      },
+      "hybrid": {
+        "correct": 0.923611111,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.076388889,
+        "questions": 0.020833333,
+        "calls": 0.194444444,
+        "reads": 3.444444444
+      },
+      "hints": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.944444444,
+        "reads": 5.291666667
+      },
+      "vsLocal": {
+        "gain": -0.055555556,
+        "wins": 0,
+        "losses": 4
+      },
+      "vsDirect": {
+        "gain": 0.368055556,
+        "wins": 42,
+        "losses": 0
+      },
+      "httpReduction": 0.938596491
+    },
+    "missingOutage": {
+      "trials": 120,
+      "local": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 0,
+        "reads": 3.166666667
+      },
+      "direct": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 3.166666667,
+        "reads": 3.166666667
+      },
+      "hybrid": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.861111111,
+        "reads": 5.208333333
+      },
+      "hints": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.861111111,
+        "reads": 5.208333333
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.096491228
+    },
+    "changedOutage": {
+      "trials": 120,
+      "local": {
+        "correct": 0.444444444,
+        "wrong": 0.413194444,
+        "unsupported": 0.534722222,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 3.166666667,
+        "reads": 3.166666667
+      },
+      "hybrid": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.944444444,
+        "reads": 5.291666667
+      },
+      "hints": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.944444444,
+        "reads": 5.291666667
+      },
+      "vsLocal": {
+        "gain": 0.111111111,
+        "wins": 11,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.070175439
+    },
+    "recentChange": {
+      "trials": 120,
+      "local": {
+        "correct": 0.444444444,
+        "wrong": 0.413194444,
+        "unsupported": 0.534722222,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.5,
+        "wrong": 0.357638889,
+        "unsupported": 0.479166667,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0.25,
+        "reads": 3.5
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.194444444,
+        "reads": 5.527777778
+      },
+      "vsLocal": {
+        "gain": 0.055555556,
+        "wins": 6,
+        "losses": 2
+      },
+      "vsDirect": {
+        "gain": -0.479166667,
+        "wins": 0,
+        "losses": 53
+      },
+      "httpReduction": 0.923076923
+    },
+    "recentChangeOutage": {
+      "trials": 120,
+      "local": {
+        "correct": 0.444444444,
+        "wrong": 0.413194444,
+        "unsupported": 0.534722222,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 3.166666667,
+        "reads": 3.166666667
+      },
+      "hybrid": {
+        "correct": 0.444444444,
+        "wrong": 0.357638889,
+        "unsupported": 0.479166667,
+        "unknown": 0.076388889,
+        "questions": 0.020833333,
+        "calls": 0.194444444,
+        "reads": 3.444444444
+      },
+      "hints": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "calls": 2.944444444,
+        "reads": 5.291666667
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 2,
+        "losses": 2
+      },
+      "vsDirect": {
+        "gain": -0.111111111,
+        "wins": 0,
+        "losses": 11
+      },
+      "httpReduction": 0.938596491
+    },
+    "mixed": {
+      "trials": 120,
+      "local": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 1.097222222,
+        "reads": 4.125
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 2.708333333,
+        "reads": 5
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.662393162
+    },
+    "mixedChange": {
+      "trials": 120,
+      "local": {
+        "correct": 0.444444444,
+        "wrong": 0.413194444,
+        "unsupported": 0.534722222,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 0,
+        "reads": 3.25
+      },
+      "direct": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.25,
+        "reads": 3.25
+      },
+      "hybrid": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 1.166666667,
+        "reads": 4.222222222
+      },
+      "hints": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "calls": 3.194444444,
+        "reads": 5.527777778
+      },
+      "vsLocal": {
+        "gain": 0.534722222,
+        "wins": 57,
+        "losses": 0
+      },
+      "vsDirect": {
+        "gain": 0,
+        "wins": 0,
+        "losses": 0
+      },
+      "httpReduction": 0.641025641
+    }
+  },
+  "availabilityByWorkflow": {
+    "release": {
+      "trials": 40,
+      "local": {
+        "correct": 0.833333333,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.166666667,
+        "questions": 0,
+        "calls": 0,
+        "reads": 2.916666667
+      },
+      "direct": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0,
+        "calls": 2.875,
+        "reads": 2.875
+      },
+      "hybrid": {
+        "correct": 0.833333333,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.166666667,
+        "questions": 0,
+        "calls": 1.6875,
+        "reads": 4.020833333
+      },
+      "hints": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0,
+        "calls": 2.541666667,
+        "reads": 4.541666667
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 4,
+        "losses": 4
+      },
+      "vsDirect": {
+        "gain": 0.083333333,
+        "wins": 4,
+        "losses": 0
+      },
+      "httpReduction": 0.413043478
+    },
+    "triage": {
+      "trials": 112,
+      "local": {
+        "correct": 0.916666667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.083333333,
+        "questions": 0,
+        "calls": 0,
+        "reads": 3.527777778
+      },
+      "direct": {
+        "correct": 0.875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.125,
+        "questions": 0,
+        "calls": 3.541666667,
+        "reads": 3.541666667
+      },
+      "hybrid": {
+        "correct": 0.916666667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.083333333,
+        "questions": 0,
+        "calls": 1.777777778,
+        "reads": 4.944444444
+      },
+      "hints": {
+        "correct": 0.875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.125,
+        "questions": 0,
+        "calls": 2.680555556,
+        "reads": 5.680555556
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 6,
+        "losses": 6
+      },
+      "vsDirect": {
+        "gain": 0.041666667,
+        "wins": 6,
+        "losses": 0
+      },
+      "httpReduction": 0.498039216
+    },
+    "focus": {
+      "trials": 40,
+      "local": {
+        "correct": 0.833333333,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.166666667,
+        "questions": 0,
+        "calls": 0,
+        "reads": 2.916666667
+      },
+      "direct": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0,
+        "calls": 2.875,
+        "reads": 2.875
+      },
+      "hybrid": {
+        "correct": 0.791666667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.208333333,
+        "questions": 0,
+        "calls": 1.979166667,
+        "reads": 4.3125
+      },
+      "hints": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0,
+        "calls": 2.541666667,
+        "reads": 4.541666667
+      },
+      "vsLocal": {
+        "gain": -0.041666667,
+        "wins": 4,
+        "losses": 6
+      },
+      "vsDirect": {
+        "gain": 0.041666667,
+        "wins": 2,
+        "losses": 0
+      },
+      "httpReduction": 0.311594203
+    },
+    "weekly": {
+      "trials": 40,
+      "local": {
+        "correct": 0.833333333,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.166666667,
+        "questions": 0,
+        "calls": 0,
+        "reads": 2.916666667
+      },
+      "direct": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0,
+        "calls": 2.875,
+        "reads": 2.875
+      },
+      "hybrid": {
+        "correct": 0.833333333,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.166666667,
+        "questions": 0,
+        "calls": 1.6875,
+        "reads": 4.020833333
+      },
+      "hints": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0,
+        "calls": 2.541666667,
+        "reads": 4.541666667
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 4,
+        "losses": 4
+      },
+      "vsDirect": {
+        "gain": 0.083333333,
+        "wins": 4,
+        "losses": 0
+      },
+      "httpReduction": 0.413043478
+    },
+    "review": {
+      "trials": 224,
+      "local": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0.166666667,
+        "calls": 0,
+        "reads": 3.527777778
+      },
+      "direct": {
+        "correct": 0.6875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.3125,
+        "questions": 0.1875,
+        "calls": 3.541666667,
+        "reads": 3.541666667
+      },
+      "hybrid": {
+        "correct": 0.75,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.25,
+        "questions": 0.166666667,
+        "calls": 2.3125,
+        "reads": 5.0625
+      },
+      "hints": {
+        "correct": 0.6875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.3125,
+        "questions": 0.1875,
+        "calls": 3.444444444,
+        "reads": 5.805555556
+      },
+      "vsLocal": {
+        "gain": 0,
+        "wins": 18,
+        "losses": 18
+      },
+      "vsDirect": {
+        "gain": 0.0625,
+        "wins": 18,
+        "losses": 0
+      },
+      "httpReduction": 0.347058824
+    },
+    "scheduling": {
+      "trials": 112,
+      "local": {
+        "correct": 0.861111111,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.138888889,
+        "questions": 0,
+        "calls": 0,
+        "reads": 3.527777778
+      },
+      "direct": {
+        "correct": 0.791666667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.208333333,
+        "questions": 0,
+        "calls": 3.541666667,
+        "reads": 3.541666667
+      },
+      "hybrid": {
+        "correct": 0.847222222,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.152777778,
+        "questions": 0,
+        "calls": 2.305555556,
+        "reads": 5.208333333
+      },
+      "hints": {
+        "correct": 0.791666667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.208333333,
+        "questions": 0,
+        "calls": 3.208333333,
+        "reads": 5.805555556
+      },
+      "vsLocal": {
+        "gain": -0.013888889,
+        "wins": 10,
+        "losses": 12
+      },
+      "vsDirect": {
+        "gain": 0.055555556,
+        "wins": 8,
+        "losses": 0
+      },
+      "httpReduction": 0.349019608
+    }
+  }
+}

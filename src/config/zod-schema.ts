@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DecisionEvidenceSchema } from "../memory/decision-evidence-contract.js";
 import { LearningConfigSchema } from "../memory/procedural-learning-contract.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
 import { AgentsSchema, AudioSchema, BindingsSchema, BroadcastSchema } from "./zod-schema.agents.js";
@@ -60,6 +61,11 @@ export const CuriosityEvidenceSchema = z
 
 const MemorySchema = z
   .object({
+    decisionEvidence: DecisionEvidenceSchema.optional(),
+    dream: z
+      .object({ counterfactual: z.enum(["off", "shadow", "active"]).optional() })
+      .passthrough()
+      .optional(),
     proceduralLearning: LearningConfigSchema.optional(),
     backend: z.literal("builtin").optional(),
     citations: z.union([z.literal("auto"), z.literal("on"), z.literal("off")]).optional(),

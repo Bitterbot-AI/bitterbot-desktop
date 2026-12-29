@@ -1,0 +1,185 @@
+{
+  "delayMs": 40,
+  "rows": [
+    {
+      "cell": "fresh",
+      "arm": "local",
+      "n": 44,
+      "meanMs": 11.22,
+      "medianMs": 9.42,
+      "p95Ms": 25.45,
+      "completed": 42,
+      "calls": 0
+    },
+    {
+      "cell": "fresh",
+      "arm": "direct",
+      "n": 44,
+      "meanMs": 164.66,
+      "medianMs": 115.37,
+      "p95Ms": 287.7,
+      "completed": 42,
+      "calls": 148
+    },
+    {
+      "cell": "fresh",
+      "arm": "hybrid",
+      "n": 44,
+      "meanMs": 22.61,
+      "medianMs": 12.32,
+      "p95Ms": 104.24,
+      "completed": 42,
+      "calls": 8
+    },
+    {
+      "cell": "older",
+      "arm": "local",
+      "n": 44,
+      "meanMs": 16.27,
+      "medianMs": 11.63,
+      "p95Ms": 34.66,
+      "completed": 42,
+      "calls": 0
+    },
+    {
+      "cell": "older",
+      "arm": "direct",
+      "n": 44,
+      "meanMs": 162.82,
+      "medianMs": 106.19,
+      "p95Ms": 294.36,
+      "completed": 42,
+      "calls": 148
+    },
+    {
+      "cell": "older",
+      "arm": "hybrid",
+      "n": 44,
+      "meanMs": 151.48,
+      "medianMs": 112.29,
+      "p95Ms": 298.36,
+      "completed": 42,
+      "calls": 126
+    },
+    {
+      "cell": "mixed",
+      "arm": "local",
+      "n": 44,
+      "meanMs": 13.28,
+      "medianMs": 10.31,
+      "p95Ms": 31.05,
+      "completed": 42,
+      "calls": 0
+    },
+    {
+      "cell": "mixed",
+      "arm": "direct",
+      "n": 44,
+      "meanMs": 163.52,
+      "medianMs": 109.93,
+      "p95Ms": 290.02,
+      "completed": 42,
+      "calls": 148
+    },
+    {
+      "cell": "mixed",
+      "arm": "hybrid",
+      "n": 44,
+      "meanMs": 71.44,
+      "medianMs": 100.09,
+      "p95Ms": 128.11,
+      "completed": 42,
+      "calls": 52
+    },
+    {
+      "cell": "missing",
+      "arm": "local",
+      "n": 44,
+      "meanMs": 13.96,
+      "medianMs": 10.65,
+      "p95Ms": 31.71,
+      "completed": 20,
+      "calls": 0
+    },
+    {
+      "cell": "missing",
+      "arm": "direct",
+      "n": 44,
+      "meanMs": 163.35,
+      "medianMs": 109.87,
+      "p95Ms": 291.72,
+      "completed": 42,
+      "calls": 148
+    },
+    {
+      "cell": "missing",
+      "arm": "hybrid",
+      "n": 44,
+      "meanMs": 154.98,
+      "medianMs": 111.98,
+      "p95Ms": 303.81,
+      "completed": 42,
+      "calls": 132
+    },
+    {
+      "cell": "outage",
+      "arm": "local",
+      "n": 44,
+      "meanMs": 13.59,
+      "medianMs": 9.94,
+      "p95Ms": 32.19,
+      "completed": 42,
+      "calls": 0
+    },
+    {
+      "cell": "outage",
+      "arm": "direct",
+      "n": 44,
+      "meanMs": 175.12,
+      "medianMs": 151.4,
+      "p95Ms": 261.8,
+      "completed": 20,
+      "calls": 155
+    },
+    {
+      "cell": "outage",
+      "arm": "hybrid",
+      "n": 44,
+      "meanMs": 22.62,
+      "medianMs": 16.15,
+      "p95Ms": 95.27,
+      "completed": 40,
+      "calls": 6
+    },
+    {
+      "cell": "all",
+      "arm": "local",
+      "n": 220,
+      "meanMs": 13.66,
+      "medianMs": 10.36,
+      "p95Ms": 31.96,
+      "completed": 188,
+      "calls": 0
+    },
+    {
+      "cell": "all",
+      "arm": "direct",
+      "n": 220,
+      "meanMs": 165.9,
+      "medianMs": 151.4,
+      "p95Ms": 290.02,
+      "completed": 188,
+      "calls": 747
+    },
+    {
+      "cell": "all",
+      "arm": "hybrid",
+      "n": 220,
+      "meanMs": 84.63,
+      "medianMs": 97.57,
+      "p95Ms": 217.67,
+      "completed": 208,
+      "calls": 324
+    }
+  ]
+}

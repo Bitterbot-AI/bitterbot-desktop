@@ -33,6 +33,7 @@ import {
 } from "./auto-research-egress.js";
 import { insightPromotionBlock } from "./canonical-supersede-insights.js";
 import { bumpChunkDreamCount, setChunkLifecycle } from "./chunk-writer.js";
+import { replayDecisions } from "./counterfactual-store.js";
 import { computeFshoWeightAdjustment } from "./dream-evaluator.js";
 import {
   assessGrounding,
@@ -1859,6 +1860,18 @@ export class DreamEngine {
   private async runReplayMode(
     cycleId: string,
   ): Promise<{ insights: DreamInsight[]; llmCalls: number; chunksAnalyzed: number }> {
+    const mode = this.config.counterfactual;
+    if (this.config.enabled && (mode === "shadow" || mode === "active")) {
+      try {
+        const { compiled, rejected } = replayDecisions(this.db);
+        if (compiled || rejected) {
+          recordDreamTelemetry(this.db, cycleId, "counterfactual", "compiled", compiled);
+          recordDreamTelemetry(this.db, cycleId, "counterfactual", "rejected", rejected);
+        }
+      } catch {
+        log.warn("Decision rehearsal unavailable, continuing ordinary replay");
+      }
+    }
     const maxChunks = this.config.modes.replay.maxChunks;
 
     // --- Check orphan replay queue first (Phase 7 integration) ---

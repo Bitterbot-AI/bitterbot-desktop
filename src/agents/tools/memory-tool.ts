@@ -2,13 +2,29 @@ import { Type } from "@sinclair/typebox";
 import type { BitterbotConfig } from "../../config/config.js";
 import { canonicalLedgerEnabled } from "../../config/feature-switches.js";
 import type { MemoryCitationsMode } from "../../config/types.memory.js";
-import { normalizeCanonicalScope } from "../../memory/canonical-facts.js";
+import { normalizeCanonicalKey, normalizeCanonicalScope } from "../../memory/canonical-facts.js";
+import {
+  DECISION_PREFIX,
+  parseDecisionRule,
+  validDecisionKey,
+  type Observation,
+} from "../../memory/counterfactual-learning.js";
+import {
+  DecisionEvidenceSchema,
+  isServiceSource,
+  learnsEvidenceTrust,
+  needsCallerCase,
+} from "../../memory/decision-evidence-contract.js";
+import { localEvidenceReader } from "../../memory/decision-evidence-sources.js";
+import { acquireDecision } from "../../memory/decision-evidence.js";
 import type { HybridChannels } from "../../memory/hybrid.js";
 import { getMemorySearchManager } from "../../memory/index.js";
 import { resultIsQuiet } from "../../memory/quiet-results.js";
+import { isLocalOwnerSession } from "../../memory/session-trust.js";
 import type { MemorySearchResult } from "../../memory/types.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
-import { resolveSessionAgentId } from "../agent-scope.js";
+import { getActiveTaskStore } from "../../tasks/store.js";
+import { resolveAgentDir, resolveSessionAgentId } from "../agent-scope.js";
 import { resolveActiveProjectName } from "../canonical-facts-block.js";
 import { resolveMemorySearchConfig } from "../memory-search.js";
 import type { AnyAgentTool } from "./common.js";
@@ -44,6 +60,36 @@ const MemoryPinSchema = Type.Object({
   evidence: Type.Optional(Type.String()),
   scope: Type.Optional(Type.String()),
 });
+
+const DecisionPinSchema = Type.Object({
+  ...MemoryPinSchema.properties,
+  action: Type.Union([...MemoryPinSchema.properties.action.anyOf, Type.Literal("check")]),
+  revision: Type.Optional(Type.String()),
+  observations: Type.Optional(
+    Type.Record(Type.String(), Type.Union([Type.Boolean(), Type.Integer({ minimum: 0 })])),
+  ),
+});
+
+const AcquisitionSchema = Type.Object({
+  ...DecisionPinSchema.properties,
+  action: Type.Union([...DecisionPinSchema.properties.action.anyOf, Type.Literal("acquire")]),
+  caseId: Type.Optional(Type.String()),
+});
+const acquisitionGuidance =
+  " Use get to see configured sources. For configured decisions use acquire with the exact key before asking the owner. " +
+  "If get says requiresCaseId, include the actual caseId (period or entity). Never guess it. " +
+  "Configured service checks can read external APIs. Never provide credentials or URLs. " +
+  "Omit observations. The host reads only configured sources. Unknown is unresolved. " +
+  "Use question only when present. Cite the source IDs and times in evidence. Routing previews are never evidence.";
+
+const decisionGuidance =
+  " For an explicit private recurring decision or correction, use pin with key preference.decision.<scope> and a rule as value. " +
+  "Use up to six lowercase boolean signals, ! for not, & for and, | for or. Prefix owner-only questions ask_. " +
+  "One optional numeric signal: completed_drop_10pct or total_drop_10pct (at least 1–100 percent), or gap_below_45min. " +
+  "Use check with the exact key to read the revision, then check with revision and current observations. " +
+  "Supply known booleans and requested integer fields only. Unknown means gather evidence or wait. " +
+  "Use ifFalse and ifTrue to explain why a missing signal matters. They are hypothetical. " +
+  "Advisory only. Never infer permission or claim a watch was scheduled.";
 
 // PLAN-24 HORMA Phase 0: resolve an evidence_ref (surfaced on memory_search
 // results as `evidenceRefs`) back to verbatim raw source.
@@ -317,13 +363,27 @@ export function createMemoryPinTool(options: {
     return null;
   }
   const activeProject = resolveActiveProjectName(options.workspaceDir);
+  const dream = cfg.memory?.dream;
+  const configured = DecisionEvidenceSchema.safeParse(cfg.memory?.decisionEvidence).data?.filter(
+    (b) => b.agentId === agentId,
+  );
+  const mode = dream?.counterfactual ?? (configured?.length ? "active" : "off");
+  const enabled =
+    (mode === "active" || mode === "shadow") &&
+    dream?.enabled !== false &&
+    dream?.modes?.replay?.enabled !== false;
+  const decisions = enabled && isLocalOwnerSession(options.agentSessionKey ?? "");
+  const bindings = decisions ? configured : undefined;
+  const acquisition = Boolean(bindings?.length);
   return {
     label: "Memory Pin",
     name: "memory_pin",
     description:
-      "Pin a canonical fact (exact key-value ground truth: repo names, endpoints, identities, standing decisions) into the always-injected ledger. THE tool for corrections and settled facts: use it when the user corrects you, states a durable fact, or says 'remember this'. Actions: pin {key, value, statement?, category?, evidence?, scope?} (add/strengthen/supersede automatically), list (active facts), get {key} (current belief + history), retire {key} (stop injecting; kept for audit). evidence = a short verbatim quote of the user's words. scope = 'global' (default), 'project:<name>' (only for that project) or 'person:<name>'. Replacing a fact you or the owner pinned earlier is held for the owner's confirmation (result.held). Keys are dot-slugs like 'project.repo'; categories: identity|project|infra|preference|relationship.",
-    parameters: MemoryPinSchema,
-    execute: async (_toolCallId, args) => {
+      "Pin a canonical fact (exact key-value ground truth: repo names, endpoints, identities, standing decisions) into the always-injected ledger. THE tool for corrections and settled facts: use it when the user corrects you, states a durable fact, or says 'remember this'. Actions: pin {key, value, statement?, category?, evidence?, scope?} (add/strengthen/supersede automatically), list (active facts), get {key} (current belief + history), retire {key} (stop injecting; kept for audit). evidence = a short verbatim quote of the user's words. scope = 'global' (default), 'project:<name>' (only for that project) or 'person:<name>'. Replacing a fact you or the owner pinned earlier is held for the owner's confirmation (result.held). Keys are dot-slugs like 'project.repo'; categories: identity|project|infra|preference|relationship." +
+      (decisions ? decisionGuidance : "") +
+      (acquisition ? acquisitionGuidance : ""),
+    parameters: acquisition ? AcquisitionSchema : decisions ? DecisionPinSchema : MemoryPinSchema,
+    execute: async (_toolCallId, args, signal) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
       const { manager, error } = await getMemorySearchManager({ cfg, agentId });
@@ -332,6 +392,43 @@ export function createMemoryPinTool(options: {
         return jsonResult({ ok: false, disabled: true, error: error ?? "ledger unavailable" });
       }
       try {
+        if (action === "acquire" && decisions && acquisition) {
+          const key = readStringParam(params, "key", { required: true });
+          const binding = bindings?.find((b) => b.key === key);
+          if (!binding) throw new Error("No evidence sources configured for this decision");
+          if (
+            Object.keys(params).some(
+              (k) => !["action", "key", "revision", "caseId"].includes(k) && params[k] != null,
+            )
+          )
+            throw new Error("Acquisition accepts only a key, revision and caseId");
+          const sessionKey = options.agentSessionKey!;
+          const read = localEvidenceReader({
+            binding,
+            sessionKey,
+            store,
+            agentDir: resolveAgentDir(cfg, agentId),
+            tasks: getActiveTaskStore,
+          });
+          const result = await acquireDecision({
+            binding,
+            sessionKey,
+            store,
+            read,
+            mode,
+            signal,
+            caseId: readStringParam(params, "caseId"),
+            revision: readStringParam(params, "revision"),
+          });
+          return jsonResult({ ok: true, ...result });
+        }
+        if (action === "check" && decisions) {
+          const key = readStringParam(params, "key", { required: true });
+          const revision = readStringParam(params, "revision");
+          const input = params as Record<string, unknown>;
+          const facts = input.observations === undefined ? {} : (input.observations as Observation);
+          return jsonResult({ ok: true, ...store.checkDecision(mode, key, facts, revision) });
+        }
         if (action === "pin") {
           const key = readStringParam(params, "key", { required: true });
           const value = readStringParam(params, "value", { required: true });
@@ -339,6 +436,18 @@ export function createMemoryPinTool(options: {
           const category = readStringParam(params, "category");
           const evidence = readStringParam(params, "evidence");
           const scope = readStringParam(params, "scope");
+          const decisionPin = enabled && normalizeCanonicalKey(key)?.startsWith(DECISION_PREFIX);
+          if (decisionPin) {
+            if (scope && scope !== "global") throw new Error("Decisions require global scope");
+            if (!decisions) throw new Error("Use a local owner session for decision pins");
+            if (!validDecisionKey(key)) throw new Error("Expected preference.decision.<scope>");
+            if (statement || (category && category !== "preference"))
+              throw new Error(
+                "Use a decision key and rule alone, without a separate statement or category",
+              );
+            parseDecisionRule(value);
+          }
+
           // PLAN-55 Phase 1 review (item 6): a project scope must be the
           // active project, or the fact would be invisible everywhere.
           if (scope && /^\s*project\s*:/i.test(scope)) {
@@ -362,7 +471,7 @@ export function createMemoryPinTool(options: {
             key: key ?? "",
             value: value ?? "",
             statement: statement ?? undefined,
-            category: category ?? undefined,
+            category: decisionPin ? "preference" : (category ?? undefined),
             confidence: 0.95, // explicit pins carry user/agent intent
             source: "agent_pin",
             scope: scope ?? undefined,
@@ -408,10 +517,31 @@ export function createMemoryPinTool(options: {
         }
         if (action === "get") {
           const key = readStringParam(params, "key", { required: true });
+          const current = store.get(key);
+          const binding =
+            current?.status === "active" &&
+            current.scope === "global" &&
+            bindings?.find((b) => b.key === key);
           return jsonResult({
             ok: true,
-            current: store.get(key ?? ""),
+            current,
             history: store.history(key ?? ""),
+            ...(binding
+              ? {
+                  acquisition: {
+                    requiresCaseId: needsCallerCase(binding),
+                    sources: binding.sources.map((s) => ({
+                      id: s.id,
+                      kind: s.kind,
+                      ...(isServiceSource(s) && s.mirror ? { mirrorId: s.mirror.id } : {}),
+                      ...(isServiceSource(s) && s.mirror && learnsEvidenceTrust(s)
+                        ? { learnTrust: true, trustCapSeconds: s.mirror.trustSeconds }
+                        : {}),
+                      signals: s.kind === "snapshot" ? s.signals : [s.signal],
+                    })),
+                  },
+                }
+              : {}),
           });
         }
         if (action === "retire") {

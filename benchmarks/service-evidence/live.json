@@ -1,0 +1,160 @@
+[
+  {
+    "source": {
+      "id": "issue",
+      "kind": "github_issue",
+      "owner": "microsoft",
+      "repo": "TypeScript",
+      "number": 1,
+      "test": "closed",
+      "signal": "closed"
+    },
+    "expected": "flag",
+    "at": "2026-12-29T00:17:06.105Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      },
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      }
+    ],
+    "elapsedMs": 711,
+    "outcome": "flag",
+    "attempts": [
+      {
+        "sourceId": "issue",
+        "status": "used",
+        "signals": [
+          "closed"
+        ],
+        "observedAt": 1798503425987
+      }
+    ],
+    "reads": 2
+  },
+  {
+    "source": {
+      "id": "pr",
+      "kind": "github_pull",
+      "owner": "microsoft",
+      "repo": "TypeScript",
+      "number": 57465,
+      "test": "merged",
+      "signal": "merged"
+    },
+    "expected": "flag",
+    "at": "2026-12-29T00:17:06.482Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      },
+      {
+        "age": null,
+        "control": "public, max-age=60, s-maxage=60"
+      }
+    ],
+    "elapsedMs": 373,
+    "outcome": "flag",
+    "attempts": [
+      {
+        "sourceId": "pr",
+        "status": "used",
+        "signals": [
+          "merged"
+        ],
+        "observedAt": 1798503426352
+      }
+    ],
+    "reads": 2
+  },
+  {
+    "source": {
+      "id": "package",
+      "kind": "npm_latest",
+      "package": "is-number",
+      "version": "7.0.0",
+      "signal": "published",
+      "maxAgeSeconds": 300
+    },
+    "expected": "flag",
+    "at": "2026-12-29T00:17:06.583Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": "251",
+        "control": "public, max-age=300"
+      },
+      {
+        "age": "251",
+        "control": "public, max-age=300"
+      }
+    ],
+    "elapsedMs": 97,
+    "outcome": "flag",
+    "attempts": [
+      {
+        "sourceId": "package",
+        "status": "used",
+        "signals": [
+          "published"
+        ],
+        "observedAt": 1798503175539
+      }
+    ],
+    "reads": 2
+  },
+  {
+    "source": {
+      "id": "older",
+      "kind": "npm_latest",
+      "package": "is-odd",
+      "version": "1.0.0",
+      "signal": "previous",
+      "maxAgeSeconds": 300
+    },
+    "expected": "clear",
+    "at": "2026-12-29T00:17:06.688Z",
+    "httpStatus": [
+      200,
+      200
+    ],
+    "cache": [
+      {
+        "age": "143",
+        "control": "public, max-age=300"
+      },
+      {
+        "age": "143",
+        "control": "public, max-age=300"
+      }
+    ],
+    "elapsedMs": 104,
+    "outcome": "clear",
+    "attempts": [
+      {
+        "sourceId": "older",
+        "status": "used",
+        "signals": [
+          "previous"
+        ],
+        "observedAt": 1798503283643
+      }
+    ],
+    "reads": 2
+  }
+]

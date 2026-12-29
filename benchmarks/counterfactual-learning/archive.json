@@ -1,0 +1,14 @@
+{
+  "episodes": 18,
+  "turns": 216,
+  "originalAmbiguous": 2,
+  "originalOn": 0,
+  "withSwitchEvidence": 0,
+  "requestsSwitch": 2,
+  "requestsAvailability": 197,
+  "flag": 0,
+  "clear": 17,
+  "unknown": 199,
+  "differentNext": 0,
+  "publicConversationSha256": "efdecec96d665ff1ab6a59c8e85b3154c5968584863644d37bb8375b5025cb41"
+}

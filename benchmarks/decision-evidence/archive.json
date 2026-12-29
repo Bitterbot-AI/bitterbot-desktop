@@ -1,0 +1,86 @@
+[
+  {
+    "folder": "telecom-conditional-comparison-v2",
+    "episodes": 18,
+    "turns": 216,
+    "reports": 0,
+    "nonempty": 0,
+    "fields": {
+      "data": {
+        "published": 0,
+        "speechKnown": 0,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 0,
+        "acquired": 0
+      },
+      "roaming": {
+        "published": 0,
+        "speechKnown": 0,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 0,
+        "acquired": 0
+      },
+      "signal": {
+        "published": 0,
+        "speechKnown": 25,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 25,
+        "acquired": 0
+      },
+      "blocked": {
+        "published": 0,
+        "speechKnown": 52,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 52,
+        "acquired": 0
+      }
+    },
+    "publicConversationSha256": "efdecec96d665ff1ab6a59c8e85b3154c5968584863644d37bb8375b5025cb41"
+  },
+  {
+    "folder": "telecom-corrected-confirmation-v1",
+    "episodes": 60,
+    "turns": 792,
+    "reports": 739,
+    "nonempty": 165,
+    "fields": {
+      "data": {
+        "published": 104,
+        "speechKnown": 0,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 0,
+        "acquired": 104
+      },
+      "roaming": {
+        "published": 103,
+        "speechKnown": 0,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 0,
+        "acquired": 103
+      },
+      "signal": {
+        "published": 104,
+        "speechKnown": 17,
+        "speechAgrees": 0,
+        "speechConflicts": 0,
+        "speechOnly": 17,
+        "acquired": 104
+      },
+      "blocked": {
+        "published": 102,
+        "speechKnown": 95,
+        "speechAgrees": 67,
+        "speechConflicts": 0,
+        "speechOnly": 28,
+        "acquired": 102
+      }
+    },
+    "publicConversationSha256": "08a2df31e1eaaf0b012a20c1fe241857bcf3359e4fb9f113fab1ff8be2da2fcd"
+  }
+]

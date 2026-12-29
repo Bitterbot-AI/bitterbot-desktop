@@ -1,0 +1,74 @@
+{
+  "target": "https://api.github.com/repos/microsoft/TypeScript/pulls/57465",
+  "rows": [
+    {
+      "age": 60,
+      "arm": "local",
+      "at": "2026-12-29T01:06:09.213Z",
+      "statuses": [],
+      "ms": 9,
+      "reads": 2,
+      "outcome": "clear",
+      "source": "published"
+    },
+    {
+      "age": 60,
+      "arm": "direct",
+      "at": "2026-12-29T01:06:09.760Z",
+      "statuses": [
+        200,
+        200
+      ],
+      "ms": 547,
+      "reads": 2,
+      "outcome": "flag",
+      "source": "github"
+    },
+    {
+      "age": 60,
+      "arm": "hybrid",
+      "at": "2026-12-29T01:06:10.184Z",
+      "statuses": [
+        200,
+        200
+      ],
+      "ms": 424,
+      "reads": 3,
+      "outcome": "flag",
+      "source": "github"
+    },
+    {
+      "age": 5,
+      "arm": "local",
+      "at": "2026-12-29T01:06:10.190Z",
+      "statuses": [],
+      "ms": 5,
+      "reads": 2,
+      "outcome": "flag",
+      "source": "published"
+    },
+    {
+      "age": 5,
+      "arm": "direct",
+      "at": "2026-12-29T01:06:10.462Z",
+      "statuses": [
+        200,
+        200
+      ],
+      "ms": 272,
+      "reads": 2,
+      "outcome": "flag",
+      "source": "github"
+    },
+    {
+      "age": 5,
+      "arm": "hybrid",
+      "at": "2026-12-29T01:06:10.470Z",
+      "statuses": [],
+      "ms": 8,
+      "reads": 2,
+      "outcome": "flag",
+      "source": "published"
+    }
+  ]
+}

@@ -23,6 +23,8 @@ export type GuardedFetchOptions = {
   lookupFn?: LookupFn;
   pinDns?: boolean;
   auditContext?: string;
+  /** Some API routes contain private account or message identifiers. */
+  auditOriginOnly?: boolean;
 };
 
 export type GuardedFetchResult = {
@@ -134,6 +136,8 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
       const response = await fetcher(parsedUrl.toString(), init);
 
       if (isRedirectStatus(response.status)) {
+        // Release the response stream even when redirects are forbidden.
+        void response.body?.cancel().catch(() => {});
         const location = response.headers.get("location");
         if (!location) {
           await release(dispatcher);
@@ -150,7 +154,6 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
           throw new Error("Redirect loop detected");
         }
         visited.add(nextUrl);
-        void response.body?.cancel();
         await closeDispatcher(dispatcher);
         currentUrl = nextUrl;
         continue;
@@ -164,9 +167,10 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
     } catch (err) {
       if (err instanceof SsrFBlockedError) {
         const context = params.auditContext ?? "url-fetch";
-        logWarn(
-          `security: blocked URL fetch (${context}) target=${parsedUrl.origin}${parsedUrl.pathname} reason=${err.message}`,
-        );
+        const target = params.auditOriginOnly
+          ? parsedUrl.origin
+          : parsedUrl.origin + parsedUrl.pathname;
+        logWarn(`security: blocked URL fetch (${context}) target=${target} reason=${err.message}`);
       }
       await release(dispatcher);
       throw err;

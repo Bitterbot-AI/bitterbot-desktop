@@ -104,3 +104,8 @@ export async function buildSessionTrustResolverDetailed(agentId: string): Promis
     knownSessions: byId.size,
   };
 }
+
+/** Only private, local owner sessions may invoke decision readers. */
+export function isLocalOwnerSession(key: string): boolean {
+  return /^agent:[^:]+(?::(?:main|cli|chat-[a-z0-9-]+))?$/i.test(key) && !isGuestSession(key);
+}

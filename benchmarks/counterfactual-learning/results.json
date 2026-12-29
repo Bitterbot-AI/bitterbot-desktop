@@ -1,0 +1,928 @@
+{
+  "summary": {
+    "uniform": {
+      "explicit": {
+        "both": 0.83828125,
+        "changed": 0.7775735294117647,
+        "stable": 0.8569977948499076,
+        "reads": 2.42578125,
+        "questions": 0.3125,
+        "cost": 3.36328125
+      },
+      "fixed": {
+        "both": 0.8760416666666666,
+        "changed": 0.7775735294117647,
+        "stable": 0.9106149523403045,
+        "reads": 2.19921875,
+        "questions": 0.08984375,
+        "cost": 2.46875
+      },
+      "rehearsed": {
+        "both": 0.8760416666666666,
+        "changed": 0.7775735294117647,
+        "stable": 0.9106149523403045,
+        "reads": 2.19921875,
+        "questions": 0.08984375,
+        "cost": 2.46875
+      }
+    },
+    "sparse": {
+      "explicit": {
+        "both": 0.9238999999999999,
+        "changed": 0.8816216370051756,
+        "stable": 0.932559104031627,
+        "reads": 2.0835600000000003,
+        "questions": 0.27500000000000013,
+        "cost": 2.9085600000000005
+      },
+      "fixed": {
+        "both": 0.9200166666666667,
+        "changed": 0.8638160036507132,
+        "stable": 0.933660001517368,
+        "reads": 2.0698400000000006,
+        "questions": 0.05444000000000002,
+        "cost": 2.2331600000000007
+      },
+      "rehearsed": {
+        "both": 0.9200166666666667,
+        "changed": 0.8638160036507132,
+        "stable": 0.933660001517368,
+        "reads": 2.0698400000000006,
+        "questions": 0.05444000000000002,
+        "cost": 2.2331600000000007
+      }
+    },
+    "dense": {
+      "explicit": {
+        "both": 0.7496999999999999,
+        "changed": 0.7128394493664763,
+        "stable": 0.7735851689368558,
+        "reads": 2.8196399999999997,
+        "questions": 0.35,
+        "cost": 3.8696400000000004
+      },
+      "fixed": {
+        "both": 0.8013166666666667,
+        "changed": 0.7259469415170664,
+        "stable": 0.8394816565560643,
+        "reads": 2.44976,
+        "questions": 0.10736,
+        "cost": 2.77184
+      },
+      "rehearsed": {
+        "both": 0.8013166666666667,
+        "changed": 0.7259469415170664,
+        "stable": 0.8394816565560643,
+        "reads": 2.44976,
+        "questions": 0.10736,
+        "cost": 2.77184
+      }
+    },
+    "pairedGain": 0,
+    "questionReduction": 0,
+    "meetsTarget": false
+  },
+  "domains": [
+    {
+      "scope": "weekly",
+      "worlds": 4,
+      "pairs": 4,
+      "views": 9,
+      "priorSignals": 1,
+      "positives": 1,
+      "provedClear": 5,
+      "withheld": 3,
+      "explicitAbstentions": 0,
+      "best": [
+        "completed_drop_10pct",
+        "paused"
+      ],
+      "minBoth": 1,
+      "maxBoth": 1,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.5,
+          "questions": 0,
+          "cost": 1.5
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.5,
+          "questions": 0,
+          "cost": 1.5
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.5,
+          "questions": 0,
+          "cost": 1.5
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.2000000000000002,
+          "questions": 0,
+          "cost": 1.2000000000000002
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.2000000000000002,
+          "questions": 0,
+          "cost": 1.2000000000000002
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.2000000000000002,
+          "questions": 0,
+          "cost": 1.2000000000000002
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.8000000000000003,
+          "questions": 0,
+          "cost": 1.8000000000000003
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.8000000000000003,
+          "questions": 0,
+          "cost": 1.8000000000000003
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.8000000000000003,
+          "questions": 0,
+          "cost": 1.8000000000000003
+        }
+      }
+    },
+    {
+      "scope": "agenda",
+      "worlds": 8,
+      "pairs": 12,
+      "views": 27,
+      "priorSignals": 1,
+      "positives": 1,
+      "provedClear": 19,
+      "withheld": 7,
+      "explicitAbstentions": 0,
+      "best": [
+        "gap_below_45min",
+        "cancelled",
+        "ask_flexible"
+      ],
+      "minBoth": 1,
+      "maxBoth": 1,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.75,
+          "questions": 0.25,
+          "cost": 2.5
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.75,
+          "questions": 0.25,
+          "cost": 2.5
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.75,
+          "questions": 0.25,
+          "cost": 2.5
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.3600000000000005,
+          "questions": 0.16000000000000003,
+          "cost": 1.8400000000000007
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.3600000000000005,
+          "questions": 0.16000000000000003,
+          "cost": 1.8400000000000007
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.3600000000000005,
+          "questions": 0.16000000000000003,
+          "cost": 1.8400000000000007
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.9600000000000002,
+          "questions": 0.15999999999999998,
+          "cost": 2.4400000000000004
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.9600000000000002,
+          "questions": 0.15999999999999998,
+          "cost": 2.4400000000000004
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 1.9600000000000002,
+          "questions": 0.15999999999999998,
+          "cost": 2.4400000000000004
+        }
+      }
+    },
+    {
+      "scope": "release",
+      "worlds": 16,
+      "pairs": 32,
+      "views": 81,
+      "priorSignals": 17,
+      "positives": 17,
+      "provedClear": 25,
+      "withheld": 39,
+      "explicitAbstentions": 0,
+      "best": [
+        "incompatible",
+        "pinned",
+        "critical",
+        "exposed"
+      ],
+      "minBoth": 0.78125,
+      "maxBoth": 0.78125,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "explicit": {
+          "both": 0.78125,
+          "changed": 0.75,
+          "stable": 0.8,
+          "reads": 2.625,
+          "questions": 0,
+          "cost": 2.625
+        },
+        "fixed": {
+          "both": 0.78125,
+          "changed": 0.75,
+          "stable": 0.8,
+          "reads": 2.625,
+          "questions": 0,
+          "cost": 2.625
+        },
+        "rehearsed": {
+          "both": 0.78125,
+          "changed": 0.75,
+          "stable": 0.8,
+          "reads": 2.625,
+          "questions": 0,
+          "cost": 2.625
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 0.902,
+          "changed": 0.875,
+          "stable": 0.9084158415841583,
+          "reads": 2.3520000000000008,
+          "questions": 0,
+          "cost": 2.3520000000000008
+        },
+        "fixed": {
+          "both": 0.902,
+          "changed": 0.875,
+          "stable": 0.9084158415841583,
+          "reads": 2.3520000000000008,
+          "questions": 0,
+          "cost": 2.3520000000000008
+        },
+        "rehearsed": {
+          "both": 0.902,
+          "changed": 0.875,
+          "stable": 0.9084158415841583,
+          "reads": 2.3520000000000008,
+          "questions": 0,
+          "cost": 2.3520000000000008
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 0.728,
+          "changed": 0.6666666666666666,
+          "stable": 0.7528089887640449,
+          "reads": 2.4480000000000004,
+          "questions": 0,
+          "cost": 2.4480000000000004
+        },
+        "fixed": {
+          "both": 0.728,
+          "changed": 0.6666666666666666,
+          "stable": 0.7528089887640449,
+          "reads": 2.4480000000000004,
+          "questions": 0,
+          "cost": 2.4480000000000004
+        },
+        "rehearsed": {
+          "both": 0.728,
+          "changed": 0.6666666666666666,
+          "stable": 0.7528089887640449,
+          "reads": 2.4480000000000004,
+          "questions": 0,
+          "cost": 2.4480000000000004
+        }
+      }
+    },
+    {
+      "scope": "delivery",
+      "worlds": 16,
+      "pairs": 32,
+      "views": 81,
+      "priorSignals": 11,
+      "positives": 11,
+      "provedClear": 37,
+      "withheld": 33,
+      "explicitAbstentions": 0,
+      "best": [
+        "resolved",
+        "lost",
+        "late",
+        "ask_expedite"
+      ],
+      "minBoth": 0.78125,
+      "maxBoth": 0.78125,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 7,
+        "losses": 7
+      },
+      "uniform": {
+        "explicit": {
+          "both": 0.78125,
+          "changed": 0.8,
+          "stable": 0.7727272727272727,
+          "reads": 2.875,
+          "questions": 1,
+          "cost": 5.875
+        },
+        "fixed": {
+          "both": 0.78125,
+          "changed": 0.6,
+          "stable": 0.8636363636363636,
+          "reads": 1.875,
+          "questions": 0.125,
+          "cost": 2.25
+        },
+        "rehearsed": {
+          "both": 0.78125,
+          "changed": 0.6,
+          "stable": 0.8636363636363636,
+          "reads": 1.875,
+          "questions": 0.125,
+          "cost": 2.25
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 0.902,
+          "changed": 0.8726114649681528,
+          "stable": 0.9154518950437317,
+          "reads": 2.392000000000001,
+          "questions": 1.0000000000000004,
+          "cost": 5.392000000000001
+        },
+        "fixed": {
+          "both": 0.7280000000000001,
+          "changed": 0.6687898089171974,
+          "stable": 0.7551020408163265,
+          "reads": 2.5680000000000005,
+          "questions": 0.12800000000000006,
+          "cost": 2.952000000000001
+        },
+        "rehearsed": {
+          "both": 0.7280000000000001,
+          "changed": 0.6687898089171974,
+          "stable": 0.7551020408163265,
+          "reads": 2.5680000000000005,
+          "questions": 0.12800000000000006,
+          "cost": 2.952000000000001
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 0.728,
+          "changed": 0.8496240601503761,
+          "stable": 0.6839237057220707,
+          "reads": 3.088,
+          "questions": 1,
+          "cost": 6.088
+        },
+        "fixed": {
+          "both": 0.902,
+          "changed": 0.7894736842105263,
+          "stable": 0.9427792915531337,
+          "reads": 1.2719999999999998,
+          "questions": 0.03199999999999999,
+          "cost": 1.3679999999999999
+        },
+        "rehearsed": {
+          "both": 0.902,
+          "changed": 0.7894736842105263,
+          "stable": 0.9427792915531337,
+          "reads": 1.2719999999999998,
+          "questions": 0.03199999999999999,
+          "cost": 1.3679999999999999
+        }
+      }
+    },
+    {
+      "scope": "routing",
+      "worlds": 32,
+      "pairs": 80,
+      "views": 243,
+      "priorSignals": 18,
+      "positives": 19,
+      "provedClear": 115,
+      "withheld": 109,
+      "explicitAbstentions": 1,
+      "best": [
+        "regional",
+        "local",
+        "ask_priority",
+        "upstream",
+        "urgent"
+      ],
+      "minBoth": 1,
+      "maxBoth": 1,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.5,
+          "questions": 0.25,
+          "cost": 3.25
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.5,
+          "questions": 0.25,
+          "cost": 3.25
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.5,
+          "questions": 0.25,
+          "cost": 3.25
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.1999999999999997,
+          "questions": 0.04000000000000002,
+          "cost": 2.320000000000001
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.1999999999999997,
+          "questions": 0.04000000000000002,
+          "cost": 2.320000000000001
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.1999999999999997,
+          "questions": 0.04000000000000002,
+          "cost": 2.320000000000001
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.8,
+          "questions": 0.64,
+          "cost": 4.720000000000001
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.8,
+          "questions": 0.64,
+          "cost": 4.720000000000001
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.8,
+          "questions": 0.64,
+          "cost": 4.720000000000001
+        }
+      }
+    },
+    {
+      "scope": "travel",
+      "worlds": 32,
+      "pairs": 80,
+      "views": 243,
+      "priorSignals": 19,
+      "positives": 19,
+      "provedClear": 139,
+      "withheld": 85,
+      "explicitAbstentions": 0,
+      "best": [
+        "abroad",
+        "offline",
+        "device",
+        "account",
+        "exhausted"
+      ],
+      "minBoth": 0.8,
+      "maxBoth": 0.8,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "explicit": {
+          "both": 0.8,
+          "changed": 0.47058823529411764,
+          "stable": 0.8888888888888888,
+          "reads": 1.9375,
+          "questions": 0,
+          "cost": 1.9375
+        },
+        "fixed": {
+          "both": 0.8,
+          "changed": 0.47058823529411764,
+          "stable": 0.8888888888888888,
+          "reads": 1.9375,
+          "questions": 0,
+          "cost": 1.9375
+        },
+        "rehearsed": {
+          "both": 0.8,
+          "changed": 0.47058823529411764,
+          "stable": 0.8888888888888888,
+          "reads": 1.9375,
+          "questions": 0,
+          "cost": 1.9375
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 0.9728,
+          "changed": 0.796812749003984,
+          "stable": 0.988169798190675,
+          "reads": 1.249600000000001,
+          "questions": 0,
+          "cost": 1.249600000000001
+        },
+        "fixed": {
+          "both": 0.9728,
+          "changed": 0.796812749003984,
+          "stable": 0.988169798190675,
+          "reads": 1.249600000000001,
+          "questions": 0,
+          "cost": 1.249600000000001
+        },
+        "rehearsed": {
+          "both": 0.9728,
+          "changed": 0.796812749003984,
+          "stable": 0.988169798190675,
+          "reads": 1.249600000000001,
+          "questions": 0,
+          "cost": 1.249600000000001
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 0.4112000000000002,
+          "changed": 0.15923566878980888,
+          "stable": 0.5805243445692885,
+          "reads": 3.3616,
+          "questions": 0,
+          "cost": 3.3616
+        },
+        "fixed": {
+          "both": 0.4112000000000002,
+          "changed": 0.15923566878980888,
+          "stable": 0.5805243445692885,
+          "reads": 3.3616,
+          "questions": 0,
+          "cost": 3.3616
+        },
+        "rehearsed": {
+          "both": 0.4112000000000002,
+          "changed": 0.15923566878980888,
+          "stable": 0.5805243445692885,
+          "reads": 3.3616,
+          "questions": 0,
+          "cost": 3.3616
+        }
+      }
+    },
+    {
+      "scope": "readiness",
+      "worlds": 16,
+      "pairs": 32,
+      "views": 81,
+      "priorSignals": 21,
+      "positives": 21,
+      "provedClear": 21,
+      "withheld": 39,
+      "explicitAbstentions": 0,
+      "best": [
+        "ready",
+        "deployed",
+        "planned",
+        "blocked"
+      ],
+      "minBoth": 1,
+      "maxBoth": 1,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.5,
+          "questions": 0,
+          "cost": 2.5
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.5,
+          "questions": 0,
+          "cost": 2.5
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.5,
+          "questions": 0,
+          "cost": 2.5
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.6800000000000006,
+          "questions": 0,
+          "cost": 2.6800000000000006
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.680000000000001,
+          "questions": 0,
+          "cost": 2.680000000000001
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.680000000000001,
+          "questions": 0,
+          "cost": 2.680000000000001
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.68,
+          "questions": 0,
+          "cost": 2.68
+        },
+        "fixed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.68,
+          "questions": 0,
+          "cost": 2.68
+        },
+        "rehearsed": {
+          "both": 1,
+          "changed": 1,
+          "stable": 1,
+          "reads": 2.68,
+          "questions": 0,
+          "cost": 2.68
+        }
+      }
+    },
+    {
+      "scope": "triage",
+      "worlds": 64,
+      "pairs": 192,
+      "views": 729,
+      "priorSignals": 121,
+      "positives": 121,
+      "provedClear": 245,
+      "withheld": 363,
+      "explicitAbstentions": 0,
+      "best": [
+        "closed",
+        "urgent",
+        "assigned",
+        "blocked",
+        "snoozed",
+        "ask_priority"
+      ],
+      "minBoth": 0.6458333333333334,
+      "maxBoth": 0.6458333333333334,
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsExplicit": {
+        "gains": 79,
+        "losses": 21
+      },
+      "uniform": {
+        "explicit": {
+          "both": 0.34375,
+          "changed": 0.2,
+          "stable": 0.39436619718309857,
+          "reads": 3.71875,
+          "questions": 1,
+          "cost": 6.71875
+        },
+        "fixed": {
+          "both": 0.6458333333333334,
+          "changed": 0.4,
+          "stable": 0.7323943661971831,
+          "reads": 2.90625,
+          "questions": 0.09375,
+          "cost": 3.1875
+        },
+        "rehearsed": {
+          "both": 0.6458333333333334,
+          "changed": 0.4,
+          "stable": 0.7323943661971831,
+          "reads": 2.90625,
+          "questions": 0.09375,
+          "cost": 3.1875
+        }
+      },
+      "sparse": {
+        "explicit": {
+          "both": 0.6143999999999992,
+          "changed": 0.5085488820692677,
+          "stable": 0.648435297434451,
+          "reads": 3.2348799999999986,
+          "questions": 1.0000000000000002,
+          "cost": 6.234879999999999
+        },
+        "fixed": {
+          "both": 0.7573333333333324,
+          "changed": 0.5699254712845242,
+          "stable": 0.8175923315477854,
+          "reads": 2.949120000000001,
+          "questions": 0.10752000000000005,
+          "cost": 3.271680000000001
+        },
+        "rehearsed": {
+          "both": 0.7573333333333324,
+          "changed": 0.5699254712845242,
+          "stable": 0.8175923315477854,
+          "reads": 2.949120000000001,
+          "questions": 0.10752000000000005,
+          "cost": 3.271680000000001
+        }
+      },
+      "dense": {
+        "explicit": {
+          "both": 0.13039999999999996,
+          "changed": 0.027189199324957797,
+          "stable": 0.17142431243944242,
+          "reads": 4.41952,
+          "questions": 1,
+          "cost": 7.41952
+        },
+        "fixed": {
+          "both": 0.3693333333333333,
+          "changed": 0.19219951246952932,
+          "stable": 0.439740627562048,
+          "reads": 3.2764799999999994,
+          "questions": 0.02687999999999999,
+          "cost": 3.35712
+        },
+        "rehearsed": {
+          "both": 0.3693333333333333,
+          "changed": 0.19219951246952932,
+          "stable": 0.439740627562048,
+          "reads": 3.2764799999999994,
+          "questions": 0.02687999999999999,
+          "cost": 3.35712
+        }
+      }
+    }
+  ]
+}

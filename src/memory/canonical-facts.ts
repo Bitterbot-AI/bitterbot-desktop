@@ -33,6 +33,9 @@ import type {
   CanonicalChangeOp,
 } from "./canonical-events.js";
 import { isHeartbeatArtifact, sweepHeartbeatArtifacts } from "./canonical-facts-hygiene.js";
+import type { CounterfactualMode, Observation } from "./counterfactual-learning.js";
+import { checkDecision } from "./counterfactual-store.js";
+import { EvidenceTrustStore } from "./decision-evidence-trust.js";
 import {
   addSuppression,
   factKeyValueHash,
@@ -615,6 +618,7 @@ function renderCanonicalValue(fact: { value: string; statement: string }): strin
 }
 
 export class CanonicalFactsStore {
+  readonly evidenceTrust: EvidenceTrustStore;
   private readonly db: DatabaseSync;
   private readonly maxFacts: number;
   private readonly budgetTokens: number;
@@ -623,6 +627,7 @@ export class CanonicalFactsStore {
 
   constructor(db: DatabaseSync, config?: CanonicalLedgerConfig) {
     this.db = db;
+    this.evidenceTrust = new EvidenceTrustStore(db);
     this.maxFacts = Math.max(1, config?.maxFacts ?? DEFAULT_MAX_FACTS);
     this.budgetTokens = Math.max(100, config?.budgetTokens ?? DEFAULT_BUDGET_TOKENS);
     // One-time-per-boot hygiene: retire heartbeat scaffolding the extraction
@@ -717,6 +722,10 @@ export class CanonicalFactsStore {
       .prepare(`SELECT * FROM canonical_facts WHERE key = ? AND valid_until IS NULL`)
       .get(slug) as Row | undefined;
     return row ? rowToFact(row) : null;
+  }
+
+  checkDecision(mode: CounterfactualMode, key: string, facts: Observation, revision?: string) {
+    return checkDecision(this.db, mode, key, facts, revision);
   }
 
   /** Full belief history for a key, newest first (point-in-time audit). */

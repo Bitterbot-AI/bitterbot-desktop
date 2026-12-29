@@ -1,0 +1,14 @@
+{
+  "node": "v22.19.0",
+  "platform": "win32",
+  "assisted": {
+    "n": 100,
+    "medianMs": 6.228,
+    "p95Ms": 7.619
+  },
+  "acquired": {
+    "n": 100,
+    "medianMs": 7.007,
+    "p95Ms": 8.937
+  }
+}

@@ -1,0 +1,348 @@
+{
+  "all": {
+    "trials": 404,
+    "existing": {
+      "correct": 0.739583333,
+      "wrong": 0.103298611,
+      "unsupported": 0.133680556,
+      "unknown": 0.126736111,
+      "questions": 0.026041667,
+      "reads": 3.229166667
+    },
+    "service": {
+      "correct": 0.873263889,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.126736111,
+      "questions": 0.026041667,
+      "reads": 3.229166667
+    },
+    "fresh": {
+      "correct": 0.979166667,
+      "wrong": 0,
+      "unsupported": 0,
+      "unknown": 0.020833333,
+      "questions": 0.020833333,
+      "reads": 3.25
+    },
+    "gain": 0.133680556,
+    "wins": 103,
+    "losses": 46,
+    "unsupportedService": 0
+  },
+  "byCondition": {
+    "current": {
+      "trials": 44,
+      "existing": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "service": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "fresh": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "gain": 0,
+      "wins": 0,
+      "losses": 0,
+      "unsupportedService": 0
+    },
+    "missing": {
+      "trials": 120,
+      "existing": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "reads": 3.166666667
+      },
+      "service": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "fresh": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "gain": 0.423611111,
+      "wins": 46,
+      "losses": 0,
+      "unsupportedService": 0
+    },
+    "changed": {
+      "trials": 120,
+      "existing": {
+        "correct": 0.444444444,
+        "wrong": 0.413194444,
+        "unsupported": 0.534722222,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "service": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "fresh": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "gain": 0.534722222,
+      "wins": 57,
+      "losses": 0,
+      "unsupportedService": 0
+    },
+    "outage": {
+      "trials": 120,
+      "existing": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "service": {
+        "correct": 0.555555556,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.444444444,
+        "questions": 0.041666667,
+        "reads": 3.166666667
+      },
+      "fresh": {
+        "correct": 0.979166667,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.020833333,
+        "questions": 0.020833333,
+        "reads": 3.25
+      },
+      "gain": -0.423611111,
+      "wins": 0,
+      "losses": 46,
+      "unsupportedService": 0
+    }
+  },
+  "byWorkflow": {
+    "release": {
+      "trials": 28,
+      "existing": {
+        "correct": 0.71875,
+        "wrong": 0.125,
+        "unsupported": 0.15625,
+        "unknown": 0.125,
+        "questions": 0,
+        "reads": 2.9375
+      },
+      "service": {
+        "correct": 0.875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.125,
+        "questions": 0,
+        "reads": 2.9375
+      },
+      "fresh": {
+        "correct": 1,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0,
+        "questions": 0,
+        "reads": 3
+      },
+      "gain": 0.15625,
+      "wins": 9,
+      "losses": 4,
+      "unsupportedService": 0
+    },
+    "triage": {
+      "trials": 80,
+      "existing": {
+        "correct": 0.833333333,
+        "wrong": 0.0625,
+        "unsupported": 0.104166667,
+        "unknown": 0.0625,
+        "questions": 0,
+        "reads": 3.520833333
+      },
+      "service": {
+        "correct": 0.9375,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.0625,
+        "questions": 0,
+        "reads": 3.520833333
+      },
+      "fresh": {
+        "correct": 1,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0,
+        "questions": 0,
+        "reads": 3.5
+      },
+      "gain": 0.104166667,
+      "wins": 16,
+      "losses": 6,
+      "unsupportedService": 0
+    },
+    "focus": {
+      "trials": 28,
+      "existing": {
+        "correct": 0.71875,
+        "wrong": 0.125,
+        "unsupported": 0.15625,
+        "unknown": 0.125,
+        "questions": 0,
+        "reads": 2.9375
+      },
+      "service": {
+        "correct": 0.875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.125,
+        "questions": 0,
+        "reads": 2.9375
+      },
+      "fresh": {
+        "correct": 1,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0,
+        "questions": 0,
+        "reads": 3
+      },
+      "gain": 0.15625,
+      "wins": 9,
+      "losses": 4,
+      "unsupportedService": 0
+    },
+    "weekly": {
+      "trials": 28,
+      "existing": {
+        "correct": 0.71875,
+        "wrong": 0.125,
+        "unsupported": 0.15625,
+        "unknown": 0.125,
+        "questions": 0,
+        "reads": 2.9375
+      },
+      "service": {
+        "correct": 0.875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.125,
+        "questions": 0,
+        "reads": 2.9375
+      },
+      "fresh": {
+        "correct": 1,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0,
+        "questions": 0,
+        "reads": 3
+      },
+      "gain": 0.15625,
+      "wins": 9,
+      "losses": 4,
+      "unsupportedService": 0
+    },
+    "review": {
+      "trials": 160,
+      "existing": {
+        "correct": 0.677083333,
+        "wrong": 0.078125,
+        "unsupported": 0.104166667,
+        "unknown": 0.21875,
+        "questions": 0.15625,
+        "reads": 3.520833333
+      },
+      "service": {
+        "correct": 0.78125,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.21875,
+        "questions": 0.15625,
+        "reads": 3.520833333
+      },
+      "fresh": {
+        "correct": 0.875,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.125,
+        "questions": 0.125,
+        "reads": 3.5
+      },
+      "gain": 0.104166667,
+      "wins": 38,
+      "losses": 18,
+      "unsupportedService": 0
+    },
+    "scheduling": {
+      "trials": 80,
+      "existing": {
+        "correct": 0.770833333,
+        "wrong": 0.104166667,
+        "unsupported": 0.125,
+        "unknown": 0.104166667,
+        "questions": 0,
+        "reads": 3.520833333
+      },
+      "service": {
+        "correct": 0.895833333,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0.104166667,
+        "questions": 0,
+        "reads": 3.520833333
+      },
+      "fresh": {
+        "correct": 1,
+        "wrong": 0,
+        "unsupported": 0,
+        "unknown": 0,
+        "questions": 0,
+        "reads": 3.5
+      },
+      "gain": 0.125,
+      "wins": 22,
+      "losses": 10,
+      "unsupportedService": 0
+    }
+  },
+  "meetsThreshold": true
+}

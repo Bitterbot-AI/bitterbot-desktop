@@ -39,6 +39,7 @@ export type MemoryConfig = {
   consolidation?: MemoryConsolidationConfig;
   /** Dream Engine: offline cross-domain pattern discovery. */
   dream?: DreamEngineConfig;
+  decisionEvidence?: import("../memory/decision-evidence-contract.js").EvidenceBinding[];
   /** Curiosity Engine: intrinsic motivation and gap detection. */
   curiosity?: CuriosityConfig;
   /** Emotional valence: affective memory modulation. */

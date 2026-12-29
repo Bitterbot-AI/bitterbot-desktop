@@ -1,0 +1,24 @@
+{
+  "node": "v22.19.0",
+  "platform": "win32",
+  "fourSixSignalRules": {
+    "n": 100,
+    "p50ms": 7.4277,
+    "p95ms": 10.6495
+  },
+  "nothingPending": {
+    "n": 100,
+    "p50ms": 0.1112,
+    "p95ms": 0.2013
+  },
+  "directCheck": {
+    "n": 2000,
+    "p50ms": 0.0691,
+    "p95ms": 0.1376
+  },
+  "rehearsedCheck": {
+    "n": 2000,
+    "p50ms": 0.0946,
+    "p95ms": 0.1817
+  }
+}

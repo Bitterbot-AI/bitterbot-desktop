@@ -1,0 +1,875 @@
+{
+  "summary": {
+    "trials": 724,
+    "two": {
+      "assisted": {
+        "resolved": 0.5703125000000001,
+        "probes": 1.53125,
+        "validations": 1.2083333333333335,
+        "questions": 0.04947916666666667
+      },
+      "fixed": {
+        "resolved": 0.6197916666666667,
+        "probes": 1.7291666666666665,
+        "validations": 1.4062500000000002,
+        "questions": 0.10416666666666667
+      },
+      "acquired": {
+        "resolved": 0.6197916666666667,
+        "probes": 1.7291666666666665,
+        "validations": 1.40625,
+        "questions": 0.10416666666666667
+      },
+      "upperBound": 0.6907552083333334,
+      "clean": [
+        0.828125,
+        0.828125,
+        0.828125
+      ],
+      "fault": [
+        0.3125,
+        0.41145833333333326,
+        0.41145833333333326
+      ],
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsAssisted": {
+        "gains": 26,
+        "losses": 0
+      }
+    },
+    "three": {
+      "assisted": {
+        "resolved": 0.6113281250000001,
+        "probes": 1.5885416666666665,
+        "validations": 1.2513020833333335,
+        "questions": 0.05143229166666667
+      },
+      "fixed": {
+        "resolved": 0.6907552083333334,
+        "probes": 1.9010416666666665,
+        "validations": 1.5638020833333333,
+        "questions": 0.12565104166666666
+      },
+      "acquired": {
+        "resolved": 0.6907552083333334,
+        "probes": 1.890625,
+        "validations": 1.5533854166666665,
+        "questions": 0.12565104166666666
+      },
+      "upperBound": 0.6907552083333334,
+      "clean": [
+        0.91015625,
+        0.91015625,
+        0.91015625
+      ],
+      "fault": [
+        0.3125,
+        0.4713541666666666,
+        0.4713541666666666
+      ],
+      "vsFixed": {
+        "gains": 0,
+        "losses": 0
+      },
+      "vsAssisted": {
+        "gains": 62,
+        "losses": 0
+      }
+    },
+    "meetsAssistedTarget": false,
+    "meetsFixedTarget": false
+  },
+  "workflows": [
+    {
+      "scope": "weekly",
+      "worlds": 4,
+      "trials": 12,
+      "groups": [
+        [
+          "completed_drop_10pct"
+        ],
+        [
+          "paused"
+        ]
+      ],
+      "order": [
+        "s0",
+        "s1"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.625,
+          "probes": 1.375,
+          "validations": 1,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.75,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.75,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0
+        },
+        "upperBound": 0.75,
+        "clean": [
+          1,
+          1,
+          1
+        ],
+        "fault": [
+          0.25,
+          0.5,
+          0.5
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 2,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.625,
+          "probes": 1.375,
+          "validations": 1,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.75,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.75,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0
+        },
+        "upperBound": 0.75,
+        "clean": [
+          1,
+          1,
+          1
+        ],
+        "fault": [
+          0.25,
+          0.5,
+          0.5
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 2,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "agenda",
+      "worlds": 8,
+      "trials": 24,
+      "groups": [
+        [
+          "gap_below_45min"
+        ],
+        [
+          "cancelled"
+        ]
+      ],
+      "order": [
+        "s0",
+        "s1"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.5,
+          "probes": 1.375,
+          "validations": 1,
+          "questions": 0.125
+        },
+        "fixed": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.375
+        },
+        "acquired": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.375
+        },
+        "upperBound": 0.625,
+        "clean": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "fault": [
+          0.25,
+          0.5,
+          0.5
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 4,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.5,
+          "probes": 1.375,
+          "validations": 1,
+          "questions": 0.125
+        },
+        "fixed": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.375
+        },
+        "acquired": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.375
+        },
+        "upperBound": 0.625,
+        "clean": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "fault": [
+          0.25,
+          0.5,
+          0.5
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 4,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "release",
+      "worlds": 16,
+      "trials": 64,
+      "groups": [
+        [
+          "incompatible",
+          "critical"
+        ],
+        [
+          "pinned"
+        ],
+        [
+          "exposed"
+        ]
+      ],
+      "order": [
+        "s0",
+        "s1",
+        "s2"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.333333333333333,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.625,
+          "probes": 1.7916666666666656,
+          "validations": 1.5,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.625,
+          "probes": 1.7916666666666656,
+          "validations": 1.5,
+          "questions": 0
+        },
+        "upperBound": 0.7499999999999998,
+        "clean": [
+          0.875,
+          0.875,
+          0.875
+        ],
+        "fault": [
+          0.3749999999999999,
+          0.3749999999999999,
+          0.3749999999999999
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 0,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.6875,
+          "probes": 1.708333333333333,
+          "validations": 1.395833333333333,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.7499999999999998,
+          "probes": 2.0833333333333335,
+          "validations": 1.7708333333333328,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.7499999999999998,
+          "probes": 2.0833333333333335,
+          "validations": 1.7708333333333328,
+          "questions": 0
+        },
+        "upperBound": 0.7499999999999998,
+        "clean": [
+          1,
+          1,
+          1
+        ],
+        "fault": [
+          0.3749999999999999,
+          0.4999999999999998,
+          0.4999999999999998
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 6,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "delivery",
+      "worlds": 16,
+      "trials": 48,
+      "groups": [
+        [
+          "late",
+          "lost"
+        ],
+        [
+          "resolved"
+        ]
+      ],
+      "order": [
+        "s1",
+        "s0"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.5625,
+          "probes": 1.375,
+          "validations": 1,
+          "questions": 0.0625
+        },
+        "fixed": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.125
+        },
+        "acquired": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.125
+        },
+        "upperBound": 0.625,
+        "clean": [
+          0.875,
+          0.875,
+          0.875
+        ],
+        "fault": [
+          0.25,
+          0.375,
+          0.375
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 4,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.5625,
+          "probes": 1.375,
+          "validations": 1,
+          "questions": 0.0625
+        },
+        "fixed": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.125
+        },
+        "acquired": {
+          "resolved": 0.625,
+          "probes": 1.625,
+          "validations": 1.25,
+          "questions": 0.125
+        },
+        "upperBound": 0.625,
+        "clean": [
+          0.875,
+          0.875,
+          0.875
+        ],
+        "fault": [
+          0.25,
+          0.375,
+          0.375
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 4,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "routing",
+      "worlds": 32,
+      "trials": 128,
+      "groups": [
+        [
+          "regional"
+        ],
+        [
+          "local"
+        ],
+        [
+          "upstream",
+          "urgent"
+        ]
+      ],
+      "order": [
+        "s0",
+        "s1",
+        "s2"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.49999999999999983,
+          "probes": 1.8333333333333341,
+          "validations": 1.5,
+          "questions": 0.16666666666666669
+        },
+        "fixed": {
+          "resolved": 0.49999999999999983,
+          "probes": 2.0000000000000027,
+          "validations": 1.6666666666666659,
+          "questions": 0.25000000000000006
+        },
+        "acquired": {
+          "resolved": 0.49999999999999983,
+          "probes": 2.0000000000000027,
+          "validations": 1.6666666666666659,
+          "questions": 0.25000000000000006
+        },
+        "upperBound": 0.5624999999999999,
+        "clean": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "fault": [
+          0.2499999999999999,
+          0.2499999999999999,
+          0.2499999999999999
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 0,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.49999999999999983,
+          "probes": 1.8333333333333341,
+          "validations": 1.5,
+          "questions": 0.16666666666666669
+        },
+        "fixed": {
+          "resolved": 0.5624999999999999,
+          "probes": 2.166666666666668,
+          "validations": 1.8333333333333341,
+          "questions": 0.33333333333333326
+        },
+        "acquired": {
+          "resolved": 0.5624999999999999,
+          "probes": 2.166666666666668,
+          "validations": 1.8333333333333341,
+          "questions": 0.33333333333333326
+        },
+        "upperBound": 0.5624999999999999,
+        "clean": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "fault": [
+          0.2499999999999999,
+          0.3750000000000001,
+          0.3750000000000001
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 12,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "travel",
+      "worlds": 32,
+      "trials": 128,
+      "groups": [
+        [
+          "abroad"
+        ],
+        [
+          "offline",
+          "device"
+        ],
+        [
+          "account",
+          "exhausted"
+        ]
+      ],
+      "order": [
+        "s1",
+        "s0",
+        "s2"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.6666666666666669,
+          "probes": 1.4166666666666663,
+          "validations": 1.1666666666666667,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.7500000000000004,
+          "probes": 1.5833333333333337,
+          "validations": 1.333333333333333,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.7500000000000004,
+          "probes": 1.583333333333334,
+          "validations": 1.3333333333333328,
+          "questions": 0
+        },
+        "upperBound": 0.8229166666666672,
+        "clean": [
+          0.875,
+          0.875,
+          0.875
+        ],
+        "fault": [
+          0.4583333333333336,
+          0.6249999999999999,
+          0.6249999999999999
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 16,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.7291666666666669,
+          "probes": 1.4999999999999996,
+          "validations": 1.2291666666666665,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.8229166666666672,
+          "probes": 1.791666666666667,
+          "validations": 1.5208333333333335,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.8229166666666672,
+          "probes": 1.7916666666666667,
+          "validations": 1.5208333333333335,
+          "questions": 0
+        },
+        "upperBound": 0.8229166666666672,
+        "clean": [
+          1,
+          1,
+          1
+        ],
+        "fault": [
+          0.4583333333333336,
+          0.6458333333333331,
+          0.6458333333333331
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 18,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "readiness",
+      "worlds": 16,
+      "trials": 64,
+      "groups": [
+        [
+          "ready",
+          "blocked"
+        ],
+        [
+          "deployed"
+        ],
+        [
+          "planned"
+        ]
+      ],
+      "order": [
+        "s0",
+        "s1",
+        "s2"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.5416666666666666,
+          "probes": 1.6249999999999993,
+          "validations": 1.3333333333333333,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.5416666666666666,
+          "probes": 1.7916666666666652,
+          "validations": 1.5000000000000002,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.5416666666666666,
+          "probes": 1.7916666666666652,
+          "validations": 1.5000000000000002,
+          "questions": 0
+        },
+        "upperBound": 0.7499999999999999,
+        "clean": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "fault": [
+          0.33333333333333326,
+          0.33333333333333326,
+          0.33333333333333326
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 0,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.6666666666666665,
+          "probes": 1.791666666666666,
+          "validations": 1.4583333333333333,
+          "questions": 0
+        },
+        "fixed": {
+          "resolved": 0.7499999999999999,
+          "probes": 2.2083333333333335,
+          "validations": 1.8749999999999991,
+          "questions": 0
+        },
+        "acquired": {
+          "resolved": 0.7499999999999999,
+          "probes": 2.1249999999999996,
+          "validations": 1.7916666666666663,
+          "questions": 0
+        },
+        "upperBound": 0.7499999999999999,
+        "clean": [
+          1,
+          1,
+          1
+        ],
+        "fault": [
+          0.33333333333333326,
+          0.4999999999999998,
+          0.4999999999999998
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 8,
+          "losses": 0
+        }
+      }
+    },
+    {
+      "scope": "triage",
+      "worlds": 64,
+      "trials": 256,
+      "groups": [
+        [
+          "assigned",
+          "closed"
+        ],
+        [
+          "urgent",
+          "blocked"
+        ],
+        [
+          "snoozed"
+        ]
+      ],
+      "order": [
+        "s0",
+        "s1",
+        "s2"
+      ],
+      "two": {
+        "assisted": {
+          "resolved": 0.541666666666667,
+          "probes": 1.6249999999999998,
+          "validations": 1.3333333333333337,
+          "questions": 0.041666666666666664
+        },
+        "fixed": {
+          "resolved": 0.541666666666667,
+          "probes": 1.7916666666666636,
+          "validations": 1.5000000000000018,
+          "questions": 0.08333333333333334
+        },
+        "acquired": {
+          "resolved": 0.541666666666667,
+          "probes": 1.7916666666666636,
+          "validations": 1.5000000000000018,
+          "questions": 0.08333333333333334
+        },
+        "upperBound": 0.6406249999999999,
+        "clean": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "fault": [
+          0.3333333333333332,
+          0.3333333333333332,
+          0.3333333333333332
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 0,
+          "losses": 0
+        }
+      },
+      "three": {
+        "assisted": {
+          "resolved": 0.6197916666666667,
+          "probes": 1.7500000000000004,
+          "validations": 1.4270833333333337,
+          "questions": 0.057291666666666664
+        },
+        "fixed": {
+          "resolved": 0.6406249999999999,
+          "probes": 2.0833333333333313,
+          "validations": 1.760416666666666,
+          "questions": 0.17187499999999994
+        },
+        "acquired": {
+          "resolved": 0.6406249999999999,
+          "probes": 2.0833333333333313,
+          "validations": 1.760416666666666,
+          "questions": 0.17187499999999994
+        },
+        "upperBound": 0.6406249999999999,
+        "clean": [
+          0.90625,
+          0.90625,
+          0.90625
+        ],
+        "fault": [
+          0.3333333333333332,
+          0.3749999999999997,
+          0.3749999999999997
+        ],
+        "vsFixed": {
+          "gains": 0,
+          "losses": 0
+        },
+        "vsAssisted": {
+          "gains": 8,
+          "losses": 0
+        }
+      }
+    }
+  ]
+}

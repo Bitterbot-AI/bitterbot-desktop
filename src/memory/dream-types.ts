@@ -206,6 +206,7 @@ export type SynthesizeFn = (
 export type EmbedBatchFn = (texts: string[]) => Promise<number[][]>;
 
 export type DreamEngineConfig = {
+  counterfactual?: import("./counterfactual-learning.js").CounterfactualMode;
   /** Enable dream engine. Default: true. */
   enabled?: boolean;
   /** Dream cycle interval in minutes. Default: 120. */
@@ -374,6 +375,7 @@ export const DEFAULT_DREAM_CONFIG: Required<
   >
 > & { modes: Record<DreamMode, DreamModeConfig> } = {
   enabled: true,
+  counterfactual: "off",
   intervalMinutes: 120,
   initialDelayMinutes: 5,
   adaptiveInterval: {
