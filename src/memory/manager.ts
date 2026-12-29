@@ -476,6 +476,7 @@ export class MemoryIndexManager implements MemorySearchManager {
    * Propagates the new DB handle to all subsystems that hold a direct reference.
    */
   protected onDbSwapped(): void {
+    this.canonicalFactsStore?.rebind(this.db);
     if (this.dreamEngine) {
       this.dreamEngine.updateDb(this.db);
     }

@@ -101,7 +101,11 @@ function windowFor(state: State, cap: number) {
 // binding/case. No provider values, URLs, account names or raw version IDs.
 export class EvidenceTrustStore {
   private ready = false;
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private db: DatabaseSync) {}
+  rebind(db: DatabaseSync) {
+    this.db = db;
+    this.ready = false;
+  }
   private ensure() {
     if (this.ready) return;
     this.db.exec(`CREATE TABLE IF NOT EXISTS decision_evidence_trust(

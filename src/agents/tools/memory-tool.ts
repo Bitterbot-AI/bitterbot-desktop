@@ -17,6 +17,7 @@ import {
 } from "../../memory/decision-evidence-contract.js";
 import { localEvidenceReader } from "../../memory/decision-evidence-sources.js";
 import { acquireDecision } from "../../memory/decision-evidence.js";
+import { recordDecisionUse } from "../../memory/decision-observation.js";
 import type { HybridChannels } from "../../memory/hybrid.js";
 import { getMemorySearchManager } from "../../memory/index.js";
 import { resultIsQuiet } from "../../memory/quiet-results.js";
@@ -411,6 +412,7 @@ export function createMemoryPinTool(options: {
             tasks: getActiveTaskStore,
           });
           const result = await acquireDecision({
+            publishVerified: true,
             binding,
             sessionKey,
             store,
@@ -420,6 +422,9 @@ export function createMemoryPinTool(options: {
             caseId: readStringParam(params, "caseId"),
             revision: readStringParam(params, "revision"),
           });
+          if (result.outcome !== "unknown" && "evidence" in result && result.evidence.length) {
+            recordDecisionUse(agentId, sessionKey, binding.key, result.revision);
+          }
           return jsonResult({ ok: true, ...result });
         }
         if (action === "check" && decisions) {

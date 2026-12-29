@@ -48,7 +48,9 @@ After the gateway loads the configuration, pin the rule and check it through the
 { "action": "acquire", "key": "preference.decision.merge" }
 ```
 
-The approved publisher must write `decision-evidence/merge-file.json` under this agent's directory using the [snapshot format](decision-evidence.md). Each new measurement needs its own version and actual observation time. The file must describe exactly the same PR and predicate. Use the configured case ID, a valid batch ID and a boolean `merged` observation. Repeated checks of a single version cannot establish trust. Do not assign a new version to an unchanged measurement just to build history.
+By default, [automatic publication](decision-workflows.md#automatic-evidence-reuse) saves verified service observations without requiring a separate publisher. These observations have their own history. To restrict local reuse to operator reports, set `autoPublish` to `false` inside the mirror.
+
+An optional publisher can write `decision-evidence/merge-file.json` under this agent's directory using the [snapshot format](decision-evidence.md). Each new measurement needs its own version and actual observation time. The file must describe exactly the same PR and predicate. Use the configured case ID, a valid batch ID and a boolean `merged` observation. Repeated checks of a single version cannot establish trust. Do not assign a new version to an unchanged measurement just to build history.
 
 ## How the window changes
 
@@ -63,6 +65,6 @@ The approved publisher must write `decision-evidence/merge-file.json` under this
 
 `memory_pin get` exposes the effective learning setting and ceiling. On acquisition, inspect `routing.previews[].learning` for the window **before** this check, the routing reason and any comparison outcome. `collect` means the chosen age needs more evidence. `audit` requests a live recheck, `local` allows the report, `rejected` marks a previously disagreeing version, and `unavailable` means the learner cannot safely use its store. Cite only the final `evidence` entries. Use the next check to see any changed window.
 
-The learned path can read the mirror twice and the service twice per logical source. A three-source budget allows at most twelve physical reads, excluding separate credential exchange. A service failure cannot expand the trust window. Both `shadow` and `active` counterfactual modes support this behavior on `acquire`. Dream replay does not initiate the reads.
+The learned path can read the mirror twice and the service twice per logical source. Automatic publication can add one local lookup when an operator report is missing or too old. With three sources, the limit is fifteen evidence reads, including up to six service reads, excluding credential exchange. A service failure cannot expand the trust window. Both `shadow` and `active` counterfactual modes support this behavior on `acquire`. Dream replay does not initiate the reads.
 
 **To stop using local answers, set `trustSeconds` to zero.** Set `learnTrust` to `false` to trust the full fixed window immediately. Removing that flag re-enables learning. Removing the mirror restores direct service checks. Superseding, retiring or deleting a decision invalidates its learned state.

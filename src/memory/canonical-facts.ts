@@ -36,6 +36,8 @@ import { isHeartbeatArtifact, sweepHeartbeatArtifacts } from "./canonical-facts-
 import type { CounterfactualMode, Observation } from "./counterfactual-learning.js";
 import { checkDecision } from "./counterfactual-store.js";
 import { EvidenceTrustStore } from "./decision-evidence-trust.js";
+import { DecisionPublications } from "./decision-publications.js";
+import { DecisionWorkflows } from "./decision-workflows.js";
 import {
   addSuppression,
   factKeyValueHash,
@@ -619,7 +621,9 @@ function renderCanonicalValue(fact: { value: string; statement: string }): strin
 
 export class CanonicalFactsStore {
   readonly evidenceTrust: EvidenceTrustStore;
-  private readonly db: DatabaseSync;
+  readonly publications: DecisionPublications;
+  readonly workflows: DecisionWorkflows;
+  private db: DatabaseSync;
   private readonly maxFacts: number;
   private readonly budgetTokens: number;
   /** PLAN-55 Phase 2: `canonical:changed` subscribers (see canonical-events.ts). */
@@ -628,6 +632,8 @@ export class CanonicalFactsStore {
   constructor(db: DatabaseSync, config?: CanonicalLedgerConfig) {
     this.db = db;
     this.evidenceTrust = new EvidenceTrustStore(db);
+    this.publications = new DecisionPublications(db);
+    this.workflows = new DecisionWorkflows(db, this);
     this.maxFacts = Math.max(1, config?.maxFacts ?? DEFAULT_MAX_FACTS);
     this.budgetTokens = Math.max(100, config?.budgetTokens ?? DEFAULT_BUDGET_TOKENS);
     // One-time-per-boot hygiene: retire heartbeat scaffolding the extraction
@@ -710,6 +716,14 @@ export class CanonicalFactsStore {
         log.warn(`canonical:changed listener failed: ${String(err)}`);
       }
     }
+  }
+
+  /** Keep listeners and in-flight callers attached after a memory index swap. */
+  rebind(db: DatabaseSync) {
+    this.db = db;
+    this.evidenceTrust.rebind(db);
+    this.publications.rebind(db);
+    this.workflows.rebind(db);
   }
 
   /** Current belief for a key (active or retired), or null. */

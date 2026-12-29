@@ -1310,6 +1310,7 @@ class MemoryManagerSyncOps {
       this.vector.loadError = originalState.vectorLoadError;
       this.vector.dims = originalState.vectorDims;
       this.vectorReady = originalDbClosed ? null : originalState.vectorReady;
+      if (originalDbClosed) this.onDbSwapped?.();
     };
 
     this.db = tempDb;

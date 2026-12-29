@@ -29,6 +29,7 @@ import {
   type TrustChoice,
   type TrustComparison,
 } from "./decision-evidence-trust.js";
+import { verifiedKey, type PublicationKey } from "./decision-publications.js";
 import { isLocalOwnerSession } from "./session-trust.js";
 
 const report = z
@@ -65,6 +66,7 @@ type Attempt = {
 type Preview = {
   sourceId: string;
   mirrorId: string;
+  origin?: "verified";
   status: Failure | "local" | "hint" | "mixed-batches";
   learning?: TrustChoice & { comparison?: TrustComparison };
 };
@@ -84,6 +86,8 @@ type Request = {
   caseId?: string;
   revision?: string;
   read: EvidenceReader;
+  /** Set only by the host for trusted, built-in readers. */
+  publishVerified?: boolean;
   signal?: AbortSignal;
 };
 
@@ -99,7 +103,7 @@ function expired(row: Report, source: EvidenceSource, now: number) {
 }
 
 /** The data source cannot choose a new source, path, signal or tool. The
- * actor cannot supply observations to this path. No cross-turn cache. */
+ * actor cannot supply observations to this path. */
 export async function acquireDecision(request: Request) {
   const { store, sessionKey, caseId, mode, signal } = request;
   const [binding] = DecisionEvidenceSchema.parse([request.binding]);
@@ -134,6 +138,30 @@ export async function acquireDecision(request: Request) {
   let batch: string | undefined;
   let reads = 0;
   let serviceReads = 0;
+  const automatic = new Map<string, PublicationKey>();
+  const publications: string[] = [];
+  const startedAt = Date.now();
+  const publicationKey = (source: ServiceSource) =>
+    verifiedKey(
+      trustTarget(revision, binding.agentId, binding.mirrorCaseId ?? caseId, source, {
+        observedAt: 0,
+        version: "",
+      }),
+    );
+  const canPublish = (source: ServiceSource) =>
+    request.publishVerified && learnsEvidenceTrust(source) && source.mirror?.autoPublish !== false;
+  function readPublished(id: string, scope: PublicationKey) {
+    const saved = store.publications.get(scope);
+    if (!saved) return;
+    return {
+      ...saved,
+      key,
+      agentId: binding.agentId,
+      caseId: binding.mirrorCaseId ?? caseId,
+      batchId: saved.batchId ?? saved.version,
+      sourceId: id,
+    };
+  }
   const base = () => ({
     key,
     revision,
@@ -142,6 +170,7 @@ export async function acquireDecision(request: Request) {
     advisoryOnly: true,
     method: "acquired" as const,
     attempts,
+    ...(publications.length ? { publications } : {}),
     reads,
     ...(routing ? { routing: { previews, serviceReads, localReads: reads - serviceReads } } : {}),
   });
@@ -171,7 +200,10 @@ export async function acquireDecision(request: Request) {
       });
       reads++;
       if (isServiceSource(source)) serviceReads++;
-      const raw = await Promise.race([request.read(source, controller.signal), stop]);
+      const prior = automatic.get(source.id);
+      const raw = prior
+        ? readPublished(source.id, prior)
+        : await Promise.race([request.read(source, controller.signal), stop]);
       if (raw === timeout || performance.now() > deadline) return "timeout";
       if (raw === undefined) return "unavailable";
       const parsed = report.safeParse(raw);
@@ -216,12 +248,27 @@ export async function acquireDecision(request: Request) {
       previews.push({
         sourceId: source.id,
         mirrorId: local.id,
+        ...(automatic.has(local.id) ? { origin: "verified" as const } : {}),
         status,
         ...(learning ? { learning } : {}),
       });
     };
-    const row = await probe(local);
+    let row = await probe(local);
     store.checkDecision(mode, key, {}, revision);
+    // A fresh, scoped operator report takes precedence. Its training history
+    // must never confer trust on the separate service-derived projection.
+    if (
+      canPublish(source) &&
+      (row === "unavailable" ||
+        row === "stale" ||
+        (typeof row !== "string" && Date.now() - row.observedAt > mirror.trustSeconds * 1000))
+    ) {
+      const scope = publicationKey(source);
+      automatic.set(local.id, scope);
+      const saved = await probe(local);
+      if (typeof saved === "string") automatic.delete(local.id);
+      else row = saved;
+    }
     if (typeof row === "string") return record(row);
     if (batch !== undefined && batch !== row.batchId) return record("mixed-batches");
     const fields = decisionFields(source.signal);
@@ -246,6 +293,8 @@ export async function acquireDecision(request: Request) {
         row,
       );
       const started = Date.now();
+      const scope = automatic.get(local.id);
+      if (scope) target.scope = scope.scope;
       learning = store.evidenceTrust.choose(target);
       allowed = learning.reason === "local" ? learning.windowSeconds : 0;
       if (allowed) trusted.set(local.id, target);
@@ -371,6 +420,18 @@ export async function acquireDecision(request: Request) {
   for (const { pair, matched } of comparisons) {
     pair.learning.comparison = store.evidenceTrust.compare(pair.target, pair.started, matched);
   }
+  // Publish last. Only a subsequent acquisition can validate this sample.
+  // Local hits, unsuccessful verification and pre-existing HTTP caches cannot
+  // advance the publication clock.
+  for (const { source, row } of used) {
+    if (
+      isServiceSource(source) &&
+      canPublish(source) &&
+      row.observedAt >= startedAt &&
+      store.publications.publish(publicationKey(source), row)
+    )
+      publications.push(source.id);
+  }
   if (
     used.some(({ source }) => {
       const target = trusted.get(source.id);
@@ -389,6 +450,7 @@ export async function acquireDecision(request: Request) {
     return [
       {
         sourceId: source.id,
+        ...(automatic.has(source.id) ? { origin: "verified" as const } : {}),
         ...(isServiceSource(source) ? { kind: source.kind } : {}),
         observedAt: row.observedAt,
         values,

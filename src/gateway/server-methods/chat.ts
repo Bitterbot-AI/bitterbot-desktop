@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -15,7 +16,8 @@ import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import { createReplyPrefixOptions } from "../../channels/reply-prefix.js";
-import { resolveSessionFilePath } from "../../config/sessions.js";
+import { resolveSessionFilePath, updateSessionStore } from "../../config/sessions.js";
+import { possibleWorkflow } from "../../memory/decision-workflows.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import {
@@ -161,6 +163,8 @@ function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyKey: str
 
 function appendAssistantTranscriptMessage(params: {
   message: string;
+  /** A host-handled turn has no model run to append the owner's message. */
+  ownerMessage?: string;
   label?: string;
   sessionId: string;
   storePath: string | undefined;
@@ -248,6 +252,12 @@ function appendAssistantTranscriptMessage(params: {
     // IMPORTANT: Use SessionManager so the entry is attached to the current leaf via parentId.
     // Raw jsonl appends break the parent chain and can hide compaction summaries from context.
     const sessionManager = openTranscriptForAgent(transcriptPath, { agentId: params.agentId });
+    if (params.ownerMessage)
+      sessionManager.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: params.ownerMessage }],
+        timestamp: now,
+      });
     const messageId = sessionManager.appendMessage(messageBody);
     return { ok: true, messageId, message: messageBody };
   } catch (err) {
@@ -1011,7 +1021,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
 
       let agentRunStarted = false;
-      void dispatchInboundMessage({
+      const dispatchParams: Parameters<typeof dispatchInboundMessage>[0] = {
         ctx,
         cfg,
         dispatcher,
@@ -1084,8 +1094,55 @@ export const chatHandlers: GatewayRequestHandlers = {
           },
           onModelSelected,
         },
-      })
+      };
+      let ownerReply = false;
+      const dispatch = async () => {
+        const admin =
+          canOpenProjectSessions(client) && client?.connect?.scopes?.includes("operator.admin");
+        if (
+          !admin ||
+          draftOnly ||
+          projectId ||
+          entry?.spawnedBy ||
+          entry?.excludeFromPersonalMemory ||
+          p.deliver ||
+          parsedImages.length ||
+          !possibleWorkflow(rawMessage, !!cfg.memory?.decisionEvidence?.length)
+        )
+          return dispatchInboundMessage(dispatchParams);
+        const { decisionTurn } = await import("./decision-turn.js");
+        const action = await decisionTurn({
+          cfg,
+          agentId,
+          sessionKey,
+          runId: clientRunId,
+          text: rawMessage,
+          signal: abortController.signal,
+        });
+        abortController.signal.throwIfAborted();
+        if (action.reply) {
+          ownerReply = true;
+          finalReplyParts.push(action.reply);
+          if (!entry?.sessionId) {
+            const target = loadSessionEntry(sessionKey);
+            await updateSessionStore(target.storePath, (store) => {
+              store[sessionKey] ??= { sessionId: randomUUID(), updatedAt: Date.now() };
+            });
+          }
+          return;
+        }
+        const note = action.observe
+          ? await action.observe(() => dispatchInboundMessage(dispatchParams))
+          : action.note;
+        if (!action.observe) await dispatchInboundMessage(dispatchParams);
+        if (note && !abortController.signal.aborted) {
+          if (agentRunStarted) await dispatchParams.replyOptions?.deliverGeneratedNote?.(note);
+          else finalReplyParts.push(note);
+        }
+      };
+      void dispatch()
         .then(() => {
+          if (abortController.signal.aborted && ownerReply) return;
           if (!agentRunStarted) {
             const combinedReply = finalReplyParts
               .map((part) => part.trim())
@@ -1100,6 +1157,7 @@ export const chatHandlers: GatewayRequestHandlers = {
               const sessionId = latestEntry?.sessionId ?? entry?.sessionId ?? clientRunId;
               const appended = appendAssistantTranscriptMessage({
                 message: combinedReply,
+                ...(ownerReply ? { ownerMessage: rawMessage, idempotencyKey: clientRunId } : {}),
                 sessionId,
                 storePath: latestStorePath,
                 sessionFile: latestEntry?.sessionFile,

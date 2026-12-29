@@ -28,6 +28,8 @@ const service = {
       trustSeconds: z.number().int().min(0).max(300),
       // Learning defaults on. False is an explicit fixed window.
       learnTrust: z.boolean().optional(),
+      /** Allow verified, double-read service observations to supply a missing mirror. */
+      autoPublish: z.boolean().optional(),
     })
     .strict()
     .refine(
