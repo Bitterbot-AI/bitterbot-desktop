@@ -107,8 +107,15 @@ async function main() {
       assert.ok(code);
       assert.ok((await ask("approve check " + code)).text.startsWith("Saved"));
       checks.push(code);
-      if (arm === "candidate" || smoke)
-        assert.ok((await ask("prefetch check " + code)).text.startsWith("Prefetch enabled"));
+      if (arm === "candidate" || smoke) {
+        assert.ok(offer.text.includes("Approval includes background reads"));
+        const saved = (await ask("saved checks")).text
+          .split("\n")
+          .find((line) => line.startsWith(code + " · active"));
+        assert.ok(saved?.includes("prefetch on"));
+      } else if (arm === "control") {
+        assert.ok((await ask("stop prefetch check " + code)).text.startsWith("Prefetch stopped"));
+      }
     }
     const start = Date.now() + 11500;
     for (let n = 0; n < (smoke ? 5 : 13); n++) {

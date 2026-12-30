@@ -12,6 +12,11 @@ import { DecisionPrefetch, eligiblePrefetch, type PrefetchJob } from "./decision
 import { isLocalOwnerSession } from "./session-trust.js";
 
 const day = 86_400_000;
+// Keep the scope the owner was shown, including across upgrades and config
+// changes. Older offers explicitly promised on-demand access only.
+function isOffer(phase?: string) {
+  return phase === "offered" || phase === "offered_prefetch";
+}
 type Row = {
   id: string;
   code: string;
@@ -141,7 +146,7 @@ export class DecisionWorkflows {
     if (/^saved checks$/i.test(text)) {
       const rows = this.db
         .prepare(
-          "SELECT * FROM decision_workflows WHERE phase='active' OR (phase='offered' AND session=? AND updated>=?) ORDER BY updated DESC LIMIT 64",
+          "SELECT * FROM decision_workflows WHERE phase='active' OR (phase IN ('offered','offered_prefetch') AND session=? AND updated>=?) ORDER BY updated DESC LIMIT 64",
         )
         .all(session, now - day) as unknown as Row[];
       return {
@@ -152,10 +157,10 @@ export class DecisionWorkflows {
               return (
                 r.code +
                 " · " +
-                r.phase +
+                (r.phase === "offered_prefetch" ? "offered with prefetch" : r.phase) +
                 " · " +
                 (i ? describe(i) : "binding changed, unavailable") +
-                this.prefetch.status(r.id, !!p.allowPrefetch)
+                this.prefetch.status(r.id, p.allowPrefetch !== false)
               );
             })
             .join("\n") || "No active or pending checks.",
@@ -178,7 +183,7 @@ export class DecisionWorkflows {
       }
       if (verb === "prefetch") {
         if (
-          !p.allowPrefetch ||
+          p.allowPrefetch === false ||
           row.phase !== "active" ||
           !row.revision ||
           !i ||
@@ -212,7 +217,7 @@ export class DecisionWorkflows {
         };
       }
       if (
-        row.phase !== "offered" ||
+        !isOffer(row.phase) ||
         row.session !== session ||
         now - row.updated > day ||
         now < row.updated ||
@@ -251,10 +256,16 @@ export class DecisionWorkflows {
         this.ledger.checkDecision("shadow", key, {}, revision);
         const updated = this.db
           .prepare(
-            "UPDATE decision_workflows SET phase='active',updated=?,revision=? WHERE id=? AND phase='offered' AND code=?",
+            "UPDATE decision_workflows SET phase='active',updated=?,revision=? WHERE id=? AND phase=? AND code=?",
           )
-          .run(now, revision, row.id, code);
+          .run(now, revision, row.id, row.phase, code);
         if (!updated.changes) throw Error("Stale check");
+        const prefetch =
+          row.phase === "offered_prefetch" &&
+          p.allowPrefetch !== false &&
+          eligiblePrefetch(i.binding);
+        if (prefetch && !this.prefetch.enable(row.id, revision, p.agentId, p.sessionKey))
+          throw Error("Could not enable prefetch");
         this.db.exec("RELEASE approve_decision_workflow");
         return {
           reply:
@@ -263,9 +274,11 @@ export class DecisionWorkflows {
             ". Ask the same question to run it. To disable it, say “remove check " +
             code +
             "”." +
-            (p.allowPrefetch && eligiblePrefetch(i.binding)
-              ? " To allow predictive background reads, say “prefetch check " + code + "”."
-              : ""),
+            (prefetch
+              ? " Prefetch is on. To keep the check on demand, say “stop prefetch check " +
+                code +
+                "”."
+              : " This check runs only when asked."),
         };
       } catch {
         this.db.exec("ROLLBACK TO approve_decision_workflow; RELEASE approve_decision_workflow");
@@ -341,12 +354,12 @@ export class DecisionWorkflows {
       return { check: { id, intent, revision: row.revision } };
     }
     if (row?.phase === "dismissed" && !explicit) return {};
-    if (row?.phase === "offered" && now >= row.updated && now - row.updated <= day && !explicit)
+    if (row && isOffer(row.phase) && now >= row.updated && now - row.updated <= day && !explicit)
       return {};
     const previous: string[] = row ? JSON.parse(row.sightings) : [];
     // Retries and repeats in the same session on the same day count once.
     const sight = fingerprint([session, Math.floor(now / day)]);
-    if (previous.includes(sight) && !explicit && row?.phase !== "offered") return {};
+    if (previous.includes(sight) && !explicit && !isOffer(row?.phase)) return {};
     const sightings = [...new Set([...previous, sight])].slice(-3);
     let revision: string | null = null;
     if (intent.configured) {
@@ -359,6 +372,7 @@ export class DecisionWorkflows {
       }
     }
     const offer = explicit || sightings.length >= 3;
+    const prefetch = p.allowPrefetch !== false && eligiblePrefetch(intent.binding);
     const code = randomBytes(5).toString("hex");
     if (
       !row &&
@@ -380,7 +394,7 @@ export class DecisionWorkflows {
         code,
         phrase,
         JSON.stringify(sightings),
-        offer ? "offered" : "candidate",
+        offer ? (prefetch ? "offered_prefetch" : "offered") : "candidate",
         session,
         now,
         revision,
@@ -393,7 +407,10 @@ export class DecisionWorkflows {
           ? "This exact question used the same verified check three times. Answer it directly with this result? "
           : "You've asked across three sessions or days. Save this check? ") +
       describe(intent) +
-      ". Only when you ask. Verified observations can be stored locally. Reply “approve check " +
+      (prefetch
+        ? ". Approval includes background reads after four regularly spaced requests, up to 24 per agent per day. You can stop prefetch at any time."
+        : ". Only when you ask.") +
+      " Verified observations can be stored locally. Reply “approve check " +
       code +
       "” or “dismiss check " +
       code +

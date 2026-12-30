@@ -42,7 +42,7 @@ export type MemoryConfig = {
   decisionEvidence?: import("../memory/decision-evidence-contract.js").EvidenceBinding[];
   /** Learn recurring checks and offer owner-approved read-only shortcuts. */
   decisionWorkflows?: boolean;
-  /** False suspends all owner-authorized predictive reads. */
+  /** Eligible approvals include predictive reads by default. False also suspends existing grants. */
   decisionPrefetch?: boolean;
   /** Curiosity Engine: intrinsic motivation and gap detection. */
   curiosity?: CuriosityConfig;

@@ -56,6 +56,8 @@ In a separate hourly replay starting with no earned trust, four requests establi
 
 ## Reproduction
 
+The recorded trials predate default-on prefetch. On current builds the candidate and smoke trials verify that approval alone enabled prefetch. The control explicitly stops it on both temporary checks. Run the baseline against the original gateway.
+
 `node benchmarks/decision-prefetch/analyze.mjs` reads the sanitized [trace](results.json) offline. Each record includes target index `i`, round `n`, observed latency in milliseconds, start delay from the target time (`slip`), and observation age at question time (`age`). Negative age means the gateway read the service after the question was sent. Each trial also includes the reference status and cleanup results. The candidate includes per-check attempt, publication, hit and failure totals.
 
 For live reproduction, use a dedicated gateway and authorized test account. The [integration script](live.mjs) expects the two named bindings with learned ten-second mirrors, an empty saved list, the standard WSL gateway configuration and GitHub token, and the CLI's paired device. It creates chat history, makes real service requests and can affect learning and quota. Run the bundled script beside a runtime with the `ws` package. Run `baseline` on the existing version, then `candidate` and `control` on the new build. Allow time for previous publications to expire. The script uses the gateway client from the project.

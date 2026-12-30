@@ -99,7 +99,7 @@ export async function decisionTurn(t: Turn): Promise<Response> {
             const used = await observeDecisionUse(agentId, sessionKey, dispatch);
             if (!used || signal.aborted) return;
             try {
-              return store.workflows.handle({ ...t, bindings }, used).note;
+              return store.workflows.handle({ ...t, bindings, allowPrefetch }, used).note;
             } catch {
               return;
             }

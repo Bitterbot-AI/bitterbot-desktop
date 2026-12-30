@@ -1,6 +1,6 @@
 # Learn when to recheck local evidence
 
-A [hybrid service binding](hybrid-evidence.md) can learn a different trust window for each local publication source. Bitterbot compares reports with live reads during ordinary owner checks. It always starts with live verification. It earns a local shortcut only after the report and provider have agreed repeatedly. Background reads require [separate approval](decision-prefetch.md) for an eligible saved check.
+A [hybrid service binding](hybrid-evidence.md) can learn a different trust window for each local publication source. Bitterbot compares reports with live reads during ordinary owner checks. It always starts with live verification. It earns a local shortcut only after the report and provider have agreed repeatedly. Approving an eligible saved check enables [predictive background reads](decision-prefetch.md) by default.
 
 **Use this for recurring checks where an occasional wrong advisory answer is acceptable.** An upstream change is invisible until a live check or a corrected publication. For fast-changing or consequential facts, keep `trustSeconds` at zero or use the [direct reader](service-evidence.md). Check the [evaluation](../../benchmarks/evidence-trust/README.md) for measured error rates, startup cost and the effect of a sudden publisher failure.
 

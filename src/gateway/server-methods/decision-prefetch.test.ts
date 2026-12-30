@@ -49,9 +49,11 @@ const ask = async (text: string, cfg: BitterbotConfig = {}, sessionKey = "agent:
     })
   ).reply;
 async function save() {
-  const code = (await ask("Remember check " + q))?.match(/approve check ([a-f0-9]{10})/)?.[1];
+  const offer = await ask("Remember check " + q);
+  expect(offer).toContain("Approval includes background reads");
+  const code = offer?.match(/approve check ([a-f0-9]{10})/)?.[1];
   expect(code).toBeTruthy();
-  expect(await ask("approve check " + code)).toMatch(/^Saved/);
+  expect(await ask("approve check " + code)).toMatch(/^Saved.*Prefetch is on/);
   return code!;
 }
 const fire = (job: PrefetchJob, cfg: BitterbotConfig = {}) =>
@@ -65,7 +67,7 @@ async function arm(warm = false) {
     }
     advance(12000);
   }
-  expect(await ask("prefetch check " + code)).toMatch(/^Prefetch enabled/);
+  expect(await ask("saved checks")).toContain("prefetch on");
   for (let i = 0; i < 4; i++) {
     if (i) advance(15000);
     expect(await ask(q)).toContain("(live)");
@@ -87,6 +89,7 @@ it.each([
   "pairs 12 $pattern requests with and without preparation",
   async ({ pattern, local, reads, wrong }) => {
     const code = await save();
+    expect(await ask("stop prefetch check " + code)).toContain("Prefetch stopped");
     if (pattern !== "cold")
       for (let i = 0; i < 25; i++) {
         advance(100);
@@ -140,8 +143,10 @@ it.each([
     });
   },
 );
-it("does not inherit permission from ordinary approvals or from non-owner messages", async () => {
+it("stops persistently until the owner explicitly resumes prefetch", async () => {
   const code = await save();
+  expect(await ask("stop prefetch check " + code)).toContain("Prefetch stopped");
+  store = new CanonicalFactsStore(db);
   for (let i = 0; i < 5; i++) {
     advance(15000);
     await ask(q);
@@ -154,6 +159,42 @@ it("does not inherit permission from ordinary approvals or from non-owner messag
     /^Prefetch enabled/,
   );
   expect(db.prepare("SELECT * FROM decision_prefetch").all()).toEqual([]);
+  expect(await ask("prefetch check " + code)).toMatch(/^Prefetch enabled/);
+  expect(await ask("saved checks")).toContain("prefetch on");
+});
+it("only grants prefetch to an eligible approval, with no read on save or unexpected remote approval", async () => {
+  const code = (await ask("Remember check " + q))!.match(/approve check ([a-f0-9]{10})/)![1];
+  expect(await ask("saved checks")).toContain("offered with prefetch");
+  expect(await ask("approve check " + code, {}, "agent:main:telegram:direct:1")).not.toMatch(
+    /^Saved/,
+  );
+  expect(db.prepare("SELECT * FROM decision_prefetch").all()).toHaveLength(0);
+  expect(await ask("approve check " + code)).toContain("Prefetch is on");
+  expect(db.prepare("SELECT * FROM decision_prefetch").all()).toHaveLength(1);
+  expect(pendingPrefetch(db)).toHaveLength(0);
+  expect(guarded).not.toHaveBeenCalled();
+});
+it.each(["offer", "approval"] as const)(
+  "honors a disabled switch at %s without silently enabling later",
+  async (stage) => {
+    const off = { memory: { decisionPrefetch: false } };
+    const offer = await ask("Remember check " + q, stage === "offer" ? off : {});
+    if (stage === "offer") expect(offer).toContain("Only when you ask");
+    const code = offer!.match(/approve check ([a-f0-9]{10})/)![1];
+    expect(await ask("approve check " + code, stage === "approval" ? off : {})).toContain(
+      "only when asked",
+    );
+    expect(await ask("saved checks")).not.toContain("prefetch on");
+    expect(db.prepare("SELECT * FROM decision_prefetch").all()).toHaveLength(0);
+  },
+);
+it("communicates on-demand scope for compound rules and keeps them ineligible", async () => {
+  const offer = await ask("Remember check Is acme/demo PR #42 merged and issue #3 closed?");
+  expect(offer).toContain("Only when you ask");
+  const code = offer!.match(/approve check ([a-f0-9]{10})/)![1];
+  expect(await ask("approve check " + code)).toContain("only when asked");
+  expect(await ask("prefetch check " + code)).not.toMatch(/^Prefetch enabled/);
+  expect(db.prepare("SELECT * FROM decision_prefetch").all()).toHaveLength(0);
 });
 it("publishes before the request, survives timer recovery, prevents duplicate spend, and counts one hit", async () => {
   const { job, code } = await arm(true);
@@ -229,8 +270,7 @@ it("recovers a scheduled read across a real database reopen without repeating a 
   }
 });
 it("learns from 24 hourly foreground comparisons without seeding trust or renewing a local answer", async () => {
-  const code = await save();
-  expect(await ask("prefetch check " + code)).toMatch(/^Prefetch enabled/);
+  await save();
   const start = Date.now();
   for (let i = 0; i < 29; i++) {
     const [job] = pendingPrefetch(db);
