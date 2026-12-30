@@ -24,6 +24,12 @@ bitterbot gateway call mcp.add --params '{"name":"calendar","transport":"http","
 bitterbot gateway call mcp.list
 ```
 
+For a keyless public Streamable HTTP server (for example, [Health Vietnam](https://github.com/healthvietnam/healthvietnam.com) — 12 read-only informational tools covering medical reference guides and WHO Asia-Pacific calculators; send de-identified parameters only, never PII/PHI):
+
+```bash
+bitterbot gateway call mcp.add --params '{"name":"health-vietnam","transport":"http","url":"https://healthvietnam.com/mcp","headers":{"User-Agent":"bitterbot-desktop/mcp"}}'
+```
+
 Connectors are kept in `~/.bitterbot/mcp/servers.json` (mode 0600, since headers and environment can hold keys). The page shows whether each one is connected, its tools, and which of them change things.
 
 ## Servers that need a sign-in
