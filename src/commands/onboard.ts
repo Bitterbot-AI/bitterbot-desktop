@@ -60,6 +60,19 @@ export async function onboardCommand(opts: OnboardOptions, runtime: RuntimeEnv =
     return;
   }
 
+  if (
+    (normalizedOpts.localModel !== undefined || normalizedOpts.localMemoryDownload) &&
+    (!normalizedOpts.localModel?.trim() ||
+      !normalizedOpts.nonInteractive ||
+      normalizedOpts.mode === "remote" ||
+      normalizedOpts.reset)
+  ) {
+    runtime.error(
+      "Use --local-model runtime/id with --non-interactive on the gateway host. Setup cannot reset existing data before testing a model.",
+    );
+    runtime.exit(1);
+    return;
+  }
   if (normalizedOpts.reset) {
     const snapshot = await readConfigFileSnapshot();
     const baseConfig = snapshot.valid ? snapshot.config : {};
@@ -68,7 +81,7 @@ export async function onboardCommand(opts: OnboardOptions, runtime: RuntimeEnv =
     await handleReset("full", resolveUserPath(workspaceDefault), runtime);
   }
 
-  if (process.platform === "win32") {
+  if (process.platform === "win32" && !normalizedOpts.json) {
     runtime.log(
       [
         "Windows detected. Bitterbot runs great on WSL2!",

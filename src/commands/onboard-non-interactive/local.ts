@@ -27,6 +27,8 @@ export async function runNonInteractiveOnboardingLocal(params: {
   opts: OnboardOptions;
   runtime: RuntimeEnv;
   baseConfig: BitterbotConfig;
+  expectedHash?: string;
+  existingInstall?: boolean;
 }) {
   const { opts, runtime, baseConfig } = params;
   const mode = "local" as const;
@@ -52,13 +54,41 @@ export async function runNonInteractiveOnboardingLocal(params: {
     return;
   }
   const authChoice = opts.authChoice ?? inferredAuthChoice.choice ?? "skip";
-  const nextConfigAfterAuth = await applyNonInteractiveAuthChoice({
-    nextConfig,
-    authChoice,
-    opts,
-    runtime,
-    baseConfig,
-  });
+  let localTest: import("../../agents/local-setup.js").LocalTest | undefined;
+  if (opts.localModel) {
+    if (authChoice !== "skip" || inferredAuthChoice.matches.length || opts.token) {
+      runtime.error("Choose --local-model or a provider credential, not both.");
+      runtime.exit(1);
+      return;
+    }
+    try {
+      const { configureInstalledModel } = await import("../../wizard/setup-local.js");
+      const result = await configureInstalledModel(
+        nextConfig,
+        opts.localModel,
+        Boolean(params.existingInstall),
+        opts.localMemoryDownload === true,
+      );
+      nextConfig = result.config;
+      localTest = result.test;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Local model check failed.";
+      runtime.error(
+        opts.json ? JSON.stringify({ code: "local_model_check_failed", message }) : message,
+      );
+      runtime.exit(1);
+      return;
+    }
+  }
+  const nextConfigAfterAuth = localTest
+    ? nextConfig
+    : await applyNonInteractiveAuthChoice({
+        nextConfig,
+        authChoice,
+        opts,
+        runtime,
+        baseConfig,
+      });
   if (!nextConfigAfterAuth) {
     return;
   }
@@ -90,6 +120,7 @@ export async function runNonInteractiveOnboardingLocal(params: {
     await runSetupSteps({
       ctx,
       draft,
+      ...(localTest ? { only: ["vibe"] as const } : {}),
       presets: {
         ...(authFromFlags ? { auth: "skip", model: "keep" } : {}),
         ...(opts.vibe ? { vibe: opts.vibe } : {}),
@@ -125,7 +156,12 @@ export async function runNonInteractiveOnboardingLocal(params: {
   nextConfig = applyNonInteractiveSkillsConfig({ nextConfig, opts, runtime });
 
   nextConfig = applyWizardMetadata(nextConfig, { command: "onboard", mode });
-  await writeConfigFile(nextConfig);
+  if (localTest) {
+    await (await import("../../agents/local-setup.js")).recheckLocalTest(localTest);
+    await writeConfigFile(nextConfig, { expectedHash: params.expectedHash });
+  } else {
+    await writeConfigFile(nextConfig);
+  }
   // A browser setup abandoned halfway is finished now.
   (await import("../../gateway/setup-token.js")).clearSetupInProgress();
   logConfigUpdated(runtime);

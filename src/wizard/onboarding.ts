@@ -376,6 +376,7 @@ async function runOnboardingWizardInner(
   let finalizeOpts: OnboardOptions = opts;
   // The vibe picked in QuickStart (the advanced flow asks in the Genome step).
   let vibe: TemperamentLevel | undefined;
+  let localTest: import("../agents/local-setup.js").LocalTest | undefined;
   let settings: Awaited<
     ReturnType<typeof import("./onboarding.gateway-config.js").configureGatewayForOnboarding>
   >["settings"];
@@ -418,6 +419,7 @@ async function runOnboardingWizardInner(
     const { detectSetupKeys, detectSignedInProfiles } = await import("./setup-keys.js");
     const { detectSetupServiceSupport } = await import("./setup-service.js");
     const ctx = {
+      existingInstall: snapshot.exists && !firstBootOnly,
       effective: baseConfig,
       keys: detectSetupKeys(),
       profiles: detectSignedInProfiles(),
@@ -442,13 +444,14 @@ async function runOnboardingWizardInner(
     for (const notice of draft.notices) {
       await prompter.note(notice, "Your previous key was kept");
     }
+    localTest = draft.local;
     nextConfig = draft.config;
     vibe = draft.answers.vibe ? vibeLevelOf(draft.answers.vibe) : undefined;
     // The "Keep running" step decides the service install finalize does.
     if (draft.answers.service === "install" || draft.answers.service === "no") {
       finalizeOpts = { ...opts, installDaemon: draft.answers.service === "install" };
     }
-    await warnIfModelConfigLooksOff(nextConfig, prompter);
+    if (!localTest) await warnIfModelConfigLooksOff(nextConfig, prompter);
 
     const { configureGatewayForOnboarding } = await import("./onboarding.gateway-config.js");
     const gateway = await configureGatewayForOnboarding({
@@ -577,9 +580,9 @@ async function runOnboardingWizardInner(
     }
   }
 
-  await writeConfigFile(nextConfig);
+  if (!localTest) await writeConfigFile(nextConfig);
   const { logConfigUpdated } = await import("../config/logging.js");
-  logConfigUpdated(runtime);
+  if (!localTest) logConfigUpdated(runtime);
   await onboardHelpers.ensureWorkspaceAndSessions(workspaceDir, runtime, {
     skipBootstrap: Boolean(nextConfig.agents?.defaults?.skipBootstrap),
     vibe,
@@ -637,7 +640,13 @@ async function runOnboardingWizardInner(
   }
 
   nextConfig = onboardHelpers.applyWizardMetadata(nextConfig, { command: "onboard", mode });
-  await writeConfigFile(nextConfig);
+  if (localTest) {
+    await (await import("../agents/local-setup.js")).recheckLocalTest(localTest);
+    await writeConfigFile(nextConfig, { expectedHash: snapshot.hash });
+    logConfigUpdated(runtime);
+  } else {
+    await writeConfigFile(nextConfig);
+  }
   // A browser setup abandoned halfway is finished now.
   (await import("../gateway/setup-token.js")).clearSetupInProgress();
 

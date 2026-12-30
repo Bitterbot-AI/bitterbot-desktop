@@ -21,7 +21,7 @@ export type ModelCompatConfig = {
   requiresMistralToolIds?: boolean;
 };
 
-export type ModelProviderAuthMode = "api-key" | "aws-sdk" | "oauth" | "token";
+export type ModelProviderAuthMode = "api-key" | "aws-sdk" | "oauth" | "token" | "none";
 
 export type ModelDefinitionConfig = {
   id: string;
@@ -48,6 +48,8 @@ export type ModelProviderConfig = {
   api?: ModelApi;
   headers?: Record<string, string>;
   authHeader?: boolean;
+  /** Tool ceiling for a tested local endpoint, intersected with the normal tool policy. */
+  localTools?: "off" | "read";
   models: ModelDefinitionConfig[];
 };
 
@@ -76,4 +78,12 @@ export type ModelsConfig = {
   providers?: Record<string, ModelProviderConfig>;
   bedrockDiscovery?: BedrockDiscoveryConfig;
   liveDiscovery?: LiveModelDiscoveryConfig;
+  /** Pin inference to an approved local endpoint, independently of model aliases. */
+  localOnly?: {
+    provider: string;
+    model: string;
+    baseUrl: string;
+    api: "ollama" | "openai-completions";
+    digest?: string;
+  };
 };

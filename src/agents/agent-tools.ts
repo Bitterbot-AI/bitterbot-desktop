@@ -45,7 +45,7 @@ import {
   type ExecToolDefaults,
   type ProcessToolDefaults,
 } from "./bash-tools.js";
-import { createBitterbotTools } from "./bitterbot-tools.js";
+import { createBitterbotTools, createLocalReadTools } from "./bitterbot-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
 import { otherAgentGenomeFiles, wrapToolWithGenomeGuard } from "./genome-guard.js";
 import { wrapToolWithMemoryOwnerGuard } from "./memory-owner-guard.js";
@@ -532,80 +532,97 @@ export function createBitterbotCodingTools(options?: {
       options?.spawnedBy ||
       (guestProvider !== "" && guestProvider !== INTERNAL_MESSAGE_CHANNEL),
     );
-  const tools: AnyAgentTool[] = [
-    ...base,
-    ...(sandboxRoot
-      ? allowWorkspaceWrites
-        ? [
-            workspaceOnly
-              ? wrapToolWorkspaceRootGuard(
-                  createSandboxedEditTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
-                  sandboxRoot,
-                )
-              : createSandboxedEditTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
-            workspaceOnly
-              ? wrapToolWorkspaceRootGuard(
-                  createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
-                  sandboxRoot,
-                )
-              : createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
-          ]
-        : []
-      : []),
-    ...(applyPatchTool ? [applyPatchTool as unknown as AnyAgentTool] : []),
-    execTool as unknown as AnyAgentTool,
-    processTool as unknown as AnyAgentTool,
-    // Channel docking: include channel-defined agent tools (login, etc.).
-    ...listChannelAgentTools({ cfg: options?.config }),
-    ...createBitterbotTools({
-      sandboxBrowserBridgeUrl: sandbox?.browser?.bridgeUrl,
-      codeSandbox: sandbox
-        ? { containerName: sandbox.containerName, containerWorkdir: sandbox.containerWorkdir }
-        : undefined,
-      allowHostBrowserControl: sandbox ? sandbox.browserAllowHostControl : true,
-      agentSessionKey: options?.sessionKey,
-      agentSessionId: options?.sessionId,
-      agentSessionFile: options?.sessionFile,
-      senderIsOwner: options?.senderIsOwner === true,
-      memoryGuest,
-      guestSender: memoryGuest
-        ? { name: options?.senderName, id: options?.senderId, channel: options?.messageProvider }
-        : undefined,
-      agentChannel: resolveGatewayMessageChannel(options?.messageProvider),
-      agentAccountId: options?.agentAccountId,
-      agentTo: options?.messageTo,
-      agentThreadId: options?.messageThreadId,
-      agentGroupId: options?.groupId ?? null,
-      agentGroupChannel: options?.groupChannel ?? null,
-      agentGroupSpace: options?.groupSpace ?? null,
-      agentDir: options?.agentDir,
-      sandboxRoot,
-      sandboxFsBridge,
-      workspaceDir: workspaceRoot,
-      sandboxed: !!sandbox,
-      config: options?.config,
-      pluginToolAllowlist: collectExplicitAllowlist([
-        profilePolicy,
-        providerProfilePolicy,
-        globalPolicy,
-        globalProviderPolicy,
-        agentPolicy,
-        agentProviderPolicy,
-        groupPolicy,
-        sandbox?.tools,
-        subagentPolicy,
-        skillValidationPolicy,
-      ]),
-      currentChannelId: options?.currentChannelId,
-      currentThreadTs: options?.currentThreadTs,
-      replyToMode: options?.replyToMode,
-      hasRepliedRef: options?.hasRepliedRef,
-      modelHasVision: options?.modelHasVision,
-      requireExplicitMessageTarget: options?.requireExplicitMessageTarget,
-      disableMessageTool: options?.disableMessageTool,
-      requesterAgentIdOverride: agentId,
-    }),
-  ];
+  const ceiling = options?.config?.models?.providers?.[options?.modelProvider ?? ""]?.localTools;
+  const tools: AnyAgentTool[] =
+    ceiling === "off"
+      ? []
+      : ceiling === "read"
+        ? createLocalReadTools({
+            config: options?.config,
+            agentSessionKey: options?.sessionKey,
+            memoryGuest,
+          })
+        : [
+            ...base,
+            ...(sandboxRoot
+              ? allowWorkspaceWrites
+                ? [
+                    workspaceOnly
+                      ? wrapToolWorkspaceRootGuard(
+                          createSandboxedEditTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
+                          sandboxRoot,
+                        )
+                      : createSandboxedEditTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
+                    workspaceOnly
+                      ? wrapToolWorkspaceRootGuard(
+                          createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
+                          sandboxRoot,
+                        )
+                      : createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
+                  ]
+                : []
+              : []),
+            ...(applyPatchTool ? [applyPatchTool as unknown as AnyAgentTool] : []),
+            execTool as unknown as AnyAgentTool,
+            processTool as unknown as AnyAgentTool,
+            // Channel docking: include channel-defined agent tools (login, etc.).
+            ...listChannelAgentTools({ cfg: options?.config }),
+            ...createBitterbotTools({
+              sandboxBrowserBridgeUrl: sandbox?.browser?.bridgeUrl,
+              codeSandbox: sandbox
+                ? {
+                    containerName: sandbox.containerName,
+                    containerWorkdir: sandbox.containerWorkdir,
+                  }
+                : undefined,
+              allowHostBrowserControl: sandbox ? sandbox.browserAllowHostControl : true,
+              agentSessionKey: options?.sessionKey,
+              agentSessionId: options?.sessionId,
+              agentSessionFile: options?.sessionFile,
+              senderIsOwner: options?.senderIsOwner === true,
+              memoryGuest,
+              guestSender: memoryGuest
+                ? {
+                    name: options?.senderName,
+                    id: options?.senderId,
+                    channel: options?.messageProvider,
+                  }
+                : undefined,
+              agentChannel: resolveGatewayMessageChannel(options?.messageProvider),
+              agentAccountId: options?.agentAccountId,
+              agentTo: options?.messageTo,
+              agentThreadId: options?.messageThreadId,
+              agentGroupId: options?.groupId ?? null,
+              agentGroupChannel: options?.groupChannel ?? null,
+              agentGroupSpace: options?.groupSpace ?? null,
+              agentDir: options?.agentDir,
+              sandboxRoot,
+              sandboxFsBridge,
+              workspaceDir: workspaceRoot,
+              sandboxed: !!sandbox,
+              config: options?.config,
+              pluginToolAllowlist: collectExplicitAllowlist([
+                profilePolicy,
+                providerProfilePolicy,
+                globalPolicy,
+                globalProviderPolicy,
+                agentPolicy,
+                agentProviderPolicy,
+                groupPolicy,
+                sandbox?.tools,
+                subagentPolicy,
+                skillValidationPolicy,
+              ]),
+              currentChannelId: options?.currentChannelId,
+              currentThreadTs: options?.currentThreadTs,
+              replyToMode: options?.replyToMode,
+              hasRepliedRef: options?.hasRepliedRef,
+              modelHasVision: options?.modelHasVision,
+              requireExplicitMessageTarget: options?.requireExplicitMessageTarget,
+              disableMessageTool: options?.disableMessageTool,
+              requesterAgentIdOverride: agentId,
+            }),
+          ];
   // Security: treat unknown/undefined as unauthorized (opt-in, not opt-out)
   const senderIsOwner = options?.senderIsOwner === true;
   const toolsByAuthorization = applyOwnerOnlyToolPolicy(tools, senderIsOwner);
@@ -709,7 +726,9 @@ export function createBitterbotCodingTools(options?: {
   const trialTools = observePackageTrialTools(withSpill, sandbox?.enabled === true);
   // Validation has a small fixed registry. Dispatcher/search metadata tools must
   // not introduce unmetered actions outside the host's trial tool budget.
-  if (isPackageTrialActive()) return trialTools;
+  // A fixed local tool ceiling must not be replaced with the generic
+  // list_tools/use_tool dispatcher. Keep all authorization wrappers above.
+  if (isPackageTrialActive() || ceiling) return trialTools;
   return applyHotSetExposure({
     tools: trialTools,
     lane: resolveToolLane({

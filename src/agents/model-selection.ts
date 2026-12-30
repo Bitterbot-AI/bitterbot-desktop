@@ -1,6 +1,7 @@
 import type { BitterbotConfig } from "../config/config.js";
 import { resolveAgentModelPrimary } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
+import { permitsModel } from "./local-route.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { resolveFamilyAliasTarget } from "./model-family-latest.js";
 import { normalizeGoogleModelId } from "./models-config.providers.js";
@@ -391,7 +392,9 @@ export function getModelRefStatus(params: {
     key,
     inCatalog: params.catalog.some((entry) => modelKey(entry.provider, entry.id) === key),
     allowAny: allowed.allowAny,
-    allowed: allowed.allowAny || allowed.allowedKeys.has(key),
+    allowed:
+      permitsModel(params.cfg, params.ref.provider, params.ref.model) &&
+      (allowed.allowAny || allowed.allowedKeys.has(key)),
   };
 }
 

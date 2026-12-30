@@ -133,6 +133,8 @@ export function registerJudgeFromConfig(
 
 export function resolveModelRef(cfg: BitterbotConfig | undefined, override?: string): string {
   if (override) return override;
+  if (cfg?.models?.localOnly)
+    return `${cfg.models.localOnly.provider}/${cfg.models.localOnly.model}`;
   const envOverride = process.env.BITTERBOT_TASKS_JUDGE_MODEL?.trim();
   if (envOverride) return envOverride;
   const primary = cfg?.agents?.defaults?.model?.primary;

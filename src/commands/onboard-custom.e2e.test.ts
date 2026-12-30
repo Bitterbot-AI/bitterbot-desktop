@@ -39,7 +39,10 @@ describe("promptCustomApiConfig", () => {
       "fetch",
       vi.fn().mockResolvedValueOnce({
         ok: true,
-        json: async () => ({}),
+        json: async () => ({
+          model: "llama3",
+          choices: [{ message: { content: "Hello" }, finish_reason: "stop" }],
+        }),
       }),
     );
 
@@ -51,7 +54,12 @@ describe("promptCustomApiConfig", () => {
 
     expect(prompter.text).toHaveBeenCalledTimes(5);
     expect(prompter.select).toHaveBeenCalledTimes(1);
-    expect(result.config.models?.providers?.custom?.api).toBe("openai-completions");
+    expect(result.config.models?.providers?.custom).toMatchObject({
+      api: "openai-completions",
+      auth: "none",
+      localTools: "off",
+      models: [{ contextWindow: 16384 }],
+    });
     expect(result.config.agents?.defaults?.models?.["custom/llama3"]?.alias).toBe("local");
   });
 
@@ -82,7 +90,13 @@ describe("promptCustomApiConfig", () => {
       vi
         .fn()
         .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) })
-        .mockResolvedValueOnce({ ok: true, json: async () => ({}) }),
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            model: "good-model",
+            choices: [{ message: { content: "Hello" }, finish_reason: "stop" }],
+          }),
+        }),
     );
 
     await promptCustomApiConfig({
@@ -195,7 +209,10 @@ describe("promptCustomApiConfig", () => {
       "fetch",
       vi.fn().mockResolvedValueOnce({
         ok: true,
-        json: async () => ({}),
+        json: async () => ({
+          model: "llama3",
+          choices: [{ message: { content: "Hello" }, finish_reason: "stop" }],
+        }),
       }),
     );
 
@@ -257,7 +274,13 @@ describe("promptCustomApiConfig", () => {
           init?.signal?.addEventListener("abort", () => reject(new Error("AbortError")));
         });
       })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          model: "fast-model",
+          choices: [{ message: { content: "Hello" }, finish_reason: "stop" }],
+        }),
+      });
     vi.stubGlobal("fetch", fetchMock);
 
     const promise = promptCustomApiConfig({

@@ -104,6 +104,7 @@ interface ProviderOverride {
 }
 
 interface ProviderRequestConfig {
+  noAuth?: boolean;
   apiKey?: string;
   headers?: Record<string, string>;
   authHeader?: boolean;
@@ -429,7 +430,7 @@ export class ModelRegistry {
             `Provider ${providerName}: "baseUrl" is required when defining custom models.`,
           );
         }
-        if (!providerConfig.apiKey) {
+        if (!providerConfig.apiKey && providerConfig.auth !== "none") {
           throw new Error(
             `Provider ${providerName}: "apiKey" is required when defining custom models.`,
           );
@@ -559,6 +560,7 @@ export class ModelRegistry {
    */
   hasConfiguredAuth(model: Model<Api>): boolean {
     return (
+      this.providerRequestConfigs.get(model.provider)?.noAuth === true ||
       this.authStorage.hasAuth(model.provider) ||
       this.providerRequestConfigs.get(model.provider)?.apiKey !== undefined
     );
@@ -571,16 +573,18 @@ export class ModelRegistry {
   private storeProviderRequestConfig(
     providerName: string,
     config: {
+      auth?: string;
       apiKey?: string;
       headers?: Record<string, string>;
       authHeader?: boolean;
     },
   ): void {
-    if (!config.apiKey && !config.headers && !config.authHeader) {
+    if (config.auth !== "none" && !config.apiKey && !config.headers && !config.authHeader) {
       return;
     }
 
     this.providerRequestConfigs.set(providerName, {
+      noAuth: config.auth === "none",
       apiKey: config.apiKey,
       headers: config.headers,
       authHeader: config.authHeader,
@@ -606,6 +610,7 @@ export class ModelRegistry {
   async getApiKeyAndHeaders(model: Model<Api>): Promise<ResolvedRequestAuth> {
     try {
       const providerConfig = this.providerRequestConfigs.get(model.provider);
+      if (providerConfig?.noAuth) return { ok: true };
       const apiKeyFromAuthStorage = await this.authStorage.getApiKey(model.provider, {
         includeFallback: false,
       });

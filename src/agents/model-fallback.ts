@@ -13,6 +13,7 @@ import {
   isFailoverError,
   isTimeoutError,
 } from "./failover-error.js";
+import { permitsModel } from "./local-route.js";
 import {
   buildConfiguredAllowlistKeys,
   buildModelAliasIndex,
@@ -233,6 +234,9 @@ export async function runWithModelFallback<T>(params: {
     model: params.model,
     fallbacksOverride: params.fallbacksOverride,
   });
+  if (!permitsModel(params.cfg, params.provider, params.model))
+    throw new Error("The selected model is outside the local inference policy.");
+  const keyless = params.cfg?.models?.providers?.[params.provider]?.auth === "none";
   const authStore = params.cfg
     ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false })
     : null;
@@ -241,7 +245,9 @@ export async function runWithModelFallback<T>(params: {
 
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
-    if (authStore) {
+    if (!permitsModel(params.cfg, candidate.provider, candidate.model) || (keyless && i > 0))
+      continue;
+    if (authStore && params.cfg?.models?.providers?.[candidate.provider]?.auth !== "none") {
       const profileIds = resolveAuthProfileOrder({
         cfg: params.cfg,
         store: authStore,
@@ -334,6 +340,8 @@ export async function runWithImageModelFallback<T>(params: {
   run: (provider: string, model: string) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
+  if (params.cfg?.models?.localOnly)
+    throw new Error("Image processing is unavailable for this local connection.");
   const candidates = resolveImageFallbackCandidates({
     cfg: params.cfg,
     defaultProvider: DEFAULT_PROVIDER,

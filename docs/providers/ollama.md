@@ -8,58 +8,20 @@ title: "Ollama"
 
 # Ollama
 
-Ollama is a local LLM runtime that makes it easy to run open-source models on your machine. Bitterbot integrates with Ollama's native API (`/api/chat`), supporting streaming and tool calling, and can **auto-discover tool-capable models** when you opt in with `OLLAMA_API_KEY` (or an auth profile) and do not define an explicit `models.providers.ollama` entry.
-
 ## Quick start
 
-1. Install Ollama: [https://ollama.ai](https://ollama.ai)
+1. Install [Ollama](https://ollama.com/download) on the gateway host and start it.
+2. Download a chat model with room for 16,384 context tokens. For example, run `ollama pull qwen3:4b`.
+3. Run `bitterbot onboard`, choose **Run a local model**, and select the installed tag. Guided setup uses native `/api/chat` with streaming. It does not require a key, an environment variable or a placeholder.
+4. Review the test, memory and tool options. Finish setup and send a message in Chat.
 
-2. Pull a model:
-
-```bash
-ollama pull gpt-oss:20b
-# or
-ollama pull llama3.3
-# or
-ollama pull qwen2.5-coder:32b
-# or
-ollama pull deepseek-r1:32b
-```
-
-3. Enable Ollama for Bitterbot (any value works; Ollama doesn't require a real key):
-
-```bash
-# Set environment variable
-export OLLAMA_API_KEY="ollama-local"
-
-# Or configure in your config file
-bitterbot config set models.providers.ollama.apiKey "ollama-local"
-```
-
-4. Use Ollama models:
-
-```json5
-{
-  agents: {
-    defaults: {
-      model: { primary: "ollama/gpt-oss:20b" },
-    },
-  },
-}
-```
+See [local models](/gateway/local-models) for privacy choices, unattended installation and troubleshooting.
 
 ## Model discovery (implicit provider)
 
 When you set `OLLAMA_API_KEY` (or an auth profile) and **do not** define `models.providers.ollama`, Bitterbot discovers models from the local Ollama instance at `http://127.0.0.1:11434`:
 
-- Queries `/api/tags` and `/api/show`
-- Keeps only models that report `tools` capability
-- Marks `reasoning` when the model reports `thinking`
-- Reads `contextWindow` from `model_info["<arch>.context_length"]` when available
-- Sets `maxTokens` to 10× the context window
-- Sets all costs to `0`
-
-This avoids manual model entries while keeping the catalog aligned with Ollama's capabilities.
+This older discovery path reads `/api/tags`. Its catalog defaults do not establish the loaded context, tool support or local provenance. Use guided setup to verify these before your first conversation.
 
 To see what models are available:
 
@@ -80,13 +42,9 @@ If you set `models.providers.ollama` explicitly, auto-discovery is skipped and y
 
 ## Configuration
 
-### Basic setup (implicit discovery)
+### Existing implicit connections
 
-The simplest way to enable Ollama is via environment variable:
-
-```bash
-export OLLAMA_API_KEY="ollama-local"
-```
+If you already use environment-based discovery, you can keep it. For a new local installation choose **Run a local model** in setup. It needs no environment variables.
 
 ### Explicit setup (manual models)
 
@@ -101,8 +59,9 @@ Use explicit config when:
   models: {
     providers: {
       ollama: {
-        baseUrl: "http://ollama-host:11434",
-        apiKey: "ollama-local",
+        baseUrl: "http://127.0.0.1:11434",
+        auth: "none",
+        localTools: "off",
         api: "ollama",
         models: [
           {
@@ -111,8 +70,8 @@ Use explicit config when:
             reasoning: false,
             input: ["text"],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 8192,
-            maxTokens: 8192 * 10
+            contextWindow: 16384,
+            maxTokens: 2048
           }
         ]
       }
@@ -121,24 +80,7 @@ Use explicit config when:
 }
 ```
 
-If `OLLAMA_API_KEY` is set, you can omit `apiKey` in the provider entry and Bitterbot will fill it for availability checks.
-
-### Custom base URL (explicit config)
-
-If Ollama is running on a different host or port (explicit config disables auto-discovery, so define models manually):
-
-```json5
-{
-  models: {
-    providers: {
-      ollama: {
-        apiKey: "ollama-local",
-        baseUrl: "http://ollama-host:11434",
-      },
-    },
-  },
-}
-```
+With `auth: "none"` the gateway sends no key. For a different local port, change the base URL above. For an authenticated proxy use its real credentials and omit `auth: "none"`.
 
 ### Model selection
 
@@ -177,34 +119,17 @@ Bitterbot's Ollama integration uses the **native Ollama API** (`/api/chat`) by d
 
 #### Legacy OpenAI-Compatible Mode
 
-If you need to use the OpenAI-compatible endpoint instead (e.g., behind a proxy that only supports OpenAI format), set `api: "openai-completions"` explicitly:
-
-```json5
-{
-  models: {
-    providers: {
-      ollama: {
-        baseUrl: "http://ollama-host:11434/v1",
-        api: "openai-completions",
-        apiKey: "ollama-local",
-        models: [...]
-      }
-    }
-  }
-}
-```
-
-Note: The OpenAI-compatible endpoint may not support streaming + tool calling simultaneously. You may need to disable streaming with `params: { streaming: false }` in model config.
+For a Chat Completions proxy use `api: "openai-completions"` and a versioned base URL. Use the [manual example](/gateway/local-models#connect-another-server) and confirm streaming support before enabling tools.
 
 ### Context windows
 
-For auto-discovered models, Bitterbot uses the context window reported by Ollama when available, otherwise it defaults to `8192`. You can override `contextWindow` and `maxTokens` in explicit provider config.
+Guided setup checks the model metadata, requests a bounded window and verifies the loaded allocation. For manual models, set `contextWindow` and `maxTokens` explicitly.
 
 ## Troubleshooting
 
 ### Ollama not detected
 
-Make sure Ollama is running and that you set `OLLAMA_API_KEY` (or an auth profile), and that you did **not** define an explicit `models.providers.ollama` entry:
+Check that Ollama is running on the gateway and that the native endpoint responds.
 
 ```bash
 ollama serve
@@ -218,10 +143,7 @@ curl http://localhost:11434/api/tags
 
 ### No models available
 
-Bitterbot only auto-discovers models that report tool support. If your model isn't listed, either:
-
-- Pull a tool-capable model, or
-- Define the model explicitly in `models.providers.ollama`.
+Guided setup accepts text-only chat models. An embedding-only model or a hosted tag will not appear. If you change installed models, choose **Check again** in setup.
 
 To add models:
 

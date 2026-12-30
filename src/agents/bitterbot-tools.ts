@@ -104,6 +104,25 @@ export function refuseForGuest(tool: AnyAgentTool): AnyAgentTool {
   };
 }
 
+/** Build only the built-in read tools. Never initialize plugins or permit a
+ * same-named plugin to substitute for a built-in tool on a restricted route. */
+export function createLocalReadTools(options: {
+  config?: BitterbotConfig;
+  agentSessionKey?: string;
+  memoryGuest: boolean;
+}): AnyAgentTool[] {
+  const tools: AnyAgentTool[] = [];
+  for (const tool of [
+    createMemorySearchTool(options),
+    createMemoryGetTool(options),
+    createMemoryStatusTool(options),
+    createSelfStateTool({ ...options, guest: options.memoryGuest }),
+  ]) {
+    if (tool) tools.push(options.memoryGuest ? refuseForGuest(tool) : tool);
+  }
+  return tools;
+}
+
 export function createBitterbotTools(options?: {
   sandboxBrowserBridgeUrl?: string;
   /** The run's sandbox container: code_interpreter's Python runs there (PLAN-53 A5). */

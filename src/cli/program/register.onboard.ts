@@ -87,6 +87,14 @@ export function registerOnboardCommand(program: Command) {
   }
 
   command
+    .option(
+      "--local-model <runtime/id>",
+      "Test and restrict AI to an installed ollama/<tag> or lmstudio/<id> (--non-interactive)",
+    )
+    .option(
+      "--local-memory-download",
+      "Allow the local embedding model download with --local-model",
+    )
     .option("--custom-base-url <url>", "Custom provider base URL")
     .option("--custom-api-key <key>", "Custom provider API key (optional)")
     .option("--custom-model-id <id>", "Custom provider model ID")
@@ -170,6 +178,8 @@ export function registerOnboardCommand(program: Command) {
           opencodeZenApiKey: opts.opencodeZenApiKey as string | undefined,
           xaiApiKey: opts.xaiApiKey as string | undefined,
           litellmApiKey: opts.litellmApiKey as string | undefined,
+          localModel: opts.localModel as string | undefined,
+          localMemoryDownload: opts.localMemoryDownload as boolean | undefined,
           customBaseUrl: opts.customBaseUrl as string | undefined,
           customApiKey: opts.customApiKey as string | undefined,
           customModelId: opts.customModelId as string | undefined,

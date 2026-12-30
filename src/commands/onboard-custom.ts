@@ -1,4 +1,5 @@
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { compatibleBaseUrl, privateModelEndpoint } from "../agents/local-route.js";
 import { buildModelAliasIndex, modelKey } from "../agents/model-selection.js";
 import type { BitterbotConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
@@ -215,15 +216,13 @@ async function requestOpenAiVerification(params: {
   apiKey: string;
   modelId: string;
 }): Promise<VerificationResult> {
-  const endpoint = new URL(
-    "chat/completions",
-    params.baseUrl.endsWith("/") ? params.baseUrl : `${params.baseUrl}/`,
-  ).href;
+  const endpoint = new URL("chat/completions", compatibleBaseUrl(params.baseUrl) + "/").href;
   try {
     const res = await fetchWithTimeout(
       endpoint,
       {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           ...buildOpenAiHeaders(params.apiKey),
@@ -231,11 +230,25 @@ async function requestOpenAiVerification(params: {
         body: JSON.stringify({
           model: params.modelId,
           messages: [{ role: "user", content: "Hi" }],
-          max_tokens: 5,
+          max_tokens: privateModelEndpoint(params.baseUrl) ? 128 : 5,
         }),
       },
       VERIFY_TIMEOUT_MS,
     );
+    if (res.ok && privateModelEndpoint(params.baseUrl)) {
+      const reply = (await res.json()) as {
+        model?: string;
+        choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+      };
+      const first = reply.choices?.[0];
+      return {
+        ok:
+          reply.model === params.modelId &&
+          first?.finish_reason === "stop" &&
+          Boolean(first.message?.content?.trim()),
+        status: res.status,
+      };
+    }
     return { ok: res.ok, status: res.status };
   } catch (error) {
     return { ok: false, error };
@@ -256,6 +269,7 @@ async function requestAnthropicVerification(params: {
       endpoint,
       {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           ...buildAnthropicHeaders(params.apiKey),
@@ -284,7 +298,7 @@ async function promptBaseUrlAndKey(params: {
     placeholder: "https://api.example.com/v1",
     validate: (val) => {
       try {
-        new URL(val);
+        compatibleBaseUrl(val);
         return undefined;
       } catch {
         return "Please enter a valid URL (e.g. http://...)";
@@ -293,6 +307,7 @@ async function promptBaseUrlAndKey(params: {
   });
   const apiKeyInput = await params.prompter.text({
     message: "API Key (leave blank if not required)",
+    sensitive: true,
     placeholder: "sk-...",
     initialValue: "",
   });
@@ -404,9 +419,10 @@ export function parseNonInteractiveCustomApiFlags(
 }
 
 export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): CustomApiResult {
-  const baseUrl = params.baseUrl.trim();
+  let baseUrl = params.baseUrl.trim();
   try {
-    new URL(baseUrl);
+    if (params.compatibility === "openai") baseUrl = compatibleBaseUrl(baseUrl);
+    else new URL(baseUrl);
   } catch {
     throw new CustomApiError("invalid_base_url", "Custom provider base URL must be a valid URL.");
   }
@@ -448,7 +464,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
   const nextModel = {
     id: modelId,
     name: `${modelId} (Custom Provider)`,
-    contextWindow: DEFAULT_CONTEXT_WINDOW,
+    contextWindow: privateModelEndpoint(baseUrl) ? 16384 : DEFAULT_CONTEXT_WINDOW,
     maxTokens: DEFAULT_MAX_TOKENS,
     input: ["text"] as ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -459,6 +475,12 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
   const normalizedApiKey =
     params.apiKey?.trim() || (existingApiKey ? existingApiKey.trim() : undefined);
 
+  const keyless =
+    !normalizedApiKey &&
+    !existingProvider?.headers &&
+    (!existingProvider?.auth || existingProvider.auth === "none") &&
+    params.compatibility === "openai" &&
+    privateModelEndpoint(baseUrl);
   let config: BitterbotConfig = {
     ...params.config,
     models: {
@@ -470,7 +492,15 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
           ...existingProviderRest,
           baseUrl,
           api: resolveProviderApi(params.compatibility),
-          ...(normalizedApiKey ? { apiKey: normalizedApiKey } : {}),
+          ...(keyless
+            ? { auth: "none" as const, localTools: existingProvider?.localTools ?? "off" }
+            : {}),
+          ...(normalizedApiKey
+            ? {
+                apiKey: normalizedApiKey,
+                ...(existingProvider?.auth === "none" ? { auth: "api-key" as const } : {}),
+              }
+            : {}),
           models: mergedModels.length > 0 ? mergedModels : [nextModel],
         },
       },

@@ -330,11 +330,13 @@ describe("setup over the wizard session (the RPC renderer)", () => {
       keyEnv: { env, envFilePath: path.join(dir, ".env"), agentDir: path.join(dir, "agent") },
     });
     const { steps, status } = await drive(deps, (step) =>
-      step.section?.id === "auth"
-        ? "skip"
-        : step.type === "select"
-          ? (step.initialValue ?? step.options?.[0]?.value)
-          : null,
+      step.options?.some((o) => o.value === "recommended")
+        ? "recommended"
+        : step.section?.id === "auth"
+          ? "skip"
+          : step.type === "select"
+            ? (step.initialValue ?? step.options?.[0]?.value)
+            : null,
     );
     expect(status).toBe("done");
     expect(steps.filter((s) => s.section).map((s) => [s.section?.id, s.section?.total])).toEqual([
@@ -680,6 +682,85 @@ describe("setup over the wizard session (the RPC renderer)", () => {
     );
     const written = readConfigFile() as { agents: { defaults: { model: { primary: string } } } };
     expect(written.agents.defaults.model.primary).toBe("openrouter/some-model");
+  });
+
+  it("leaves local mode only after confirmation and defers the new route to restart", async () => {
+    const { configureLocalModel } = await import("../agents/local-setup.js");
+    const { config } = configureLocalModel(
+      {},
+      { runtime: "ollama", id: "model:4b", window: 32000, digest: "abc" },
+      { restrict: true, tools: false, download: false },
+    );
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    const deps = baseDeps();
+    let confirmations = 0;
+    const result = await drive(deps, (step) => {
+      if (step.message?.includes("Remove the local AI restriction")) {
+        expect(step.initialValue).toBe(false);
+        return ++confirmations > 1;
+      }
+      if (step.options?.some((o) => o.value === "local-model")) {
+        expect(step.initialValue).toBe("local-model");
+        return "recommended";
+      }
+      if (step.title === "Done")
+        expect(readConfigFile().models).toMatchObject({ localOnly: { model: "model:4b" } });
+      return step.type === "select" ? step.initialValue : null;
+    });
+    expect(result.status, result.error).toBe("done");
+    expect(confirmations).toBe(2);
+    expect(readConfigFile().models).not.toHaveProperty("localOnly");
+    expect(readConfigFile().agents).toMatchObject({
+      defaults: { model: { primary: expect.stringMatching(/^anthropic\//) } },
+    });
+    expect(deps.runFirstTurn).not.toHaveBeenCalled();
+  });
+
+  it("rejects a local draft when settings change before Finish, without installing the service", async () => {
+    const fixture = { name: "sample:4b", digest: "abc", context_length: 16384 };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      switch (new URL(String(input)).pathname) {
+        case "/api/v1/models":
+          return Response.json({ models: [] });
+        case "/api/tags":
+        case "/api/ps":
+          return Response.json({ models: [fixture] });
+        case "/api/show":
+          return Response.json({
+            capabilities: ["completion"],
+            model_info: { "general.architecture": "sample", "sample.context_length": 32000 },
+          });
+        case "/api/chat":
+          return Response.json({
+            model: fixture.name,
+            done: true,
+            done_reason: "stop",
+            message: { role: "assistant", content: "Hello" },
+          });
+        default:
+          throw new Error("unexpected network request");
+      }
+    });
+    const installService = vi.fn();
+    const deps = baseDeps({ installService, service: { kind: "available", label: "service" } });
+    try {
+      const result = await drive(deps, (step) => {
+        if (step.options?.some((o) => o.value === "local-model")) return "local-model";
+        if (step.section?.id === "service" && step.type === "select") return "install";
+        if (step.title === "Done") {
+          expect(fs.existsSync(configPath)).toBe(false);
+          fs.writeFileSync(configPath, JSON.stringify({ gateway: { port: 19005 } }));
+        }
+        return step.type === "select" ? step.initialValue : null;
+      });
+      expect(result.error).toMatch(/Settings changed/);
+      expect(readConfigFile()).toEqual({ gateway: { port: 19005 } });
+      expect(deps.onComplete).not.toHaveBeenCalled();
+      expect(deps.runFirstTurn).not.toHaveBeenCalled();
+      expect(installService).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("refuses to overwrite an invalid config", async () => {

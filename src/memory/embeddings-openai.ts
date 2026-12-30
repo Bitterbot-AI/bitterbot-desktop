@@ -1,3 +1,4 @@
+import { privateModelEndpoint } from "../agents/local-route.js";
 import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { digestFromOllama } from "./embedding-profile.js";
 import {
@@ -102,23 +103,32 @@ export async function resolveOpenAiEmbeddingClient(
   const remoteApiKey = remote?.apiKey?.trim();
   const remoteBaseUrl = remote?.baseUrl?.trim();
 
-  const apiKey = remoteApiKey
-    ? remoteApiKey
-    : requireApiKey(
-        await resolveApiKeyForProvider({
-          provider: "openai",
-          cfg: options.config,
-          agentDir: options.agentDir,
-        }),
-        "openai",
-      );
-
+  if (options.config.models?.localOnly)
+    throw new Error("Remote embeddings are unavailable in local mode.");
   const providerConfig = options.config.models?.providers?.openai;
   const baseUrl = remoteBaseUrl || providerConfig?.baseUrl?.trim() || DEFAULT_OPENAI_BASE_URL;
-  const headerOverrides = Object.assign({}, providerConfig?.headers, remote?.headers);
+  const privateTarget = privateModelEndpoint(baseUrl);
+  const apiKey = privateTarget
+    ? remoteApiKey
+    : remoteApiKey
+      ? remoteApiKey
+      : requireApiKey(
+          await resolveApiKeyForProvider({
+            provider: "openai",
+            cfg: options.config,
+            agentDir: options.agentDir,
+          }),
+          "openai",
+        );
+
+  const headerOverrides = Object.assign(
+    {},
+    privateTarget ? undefined : providerConfig?.headers,
+    remote?.headers,
+  );
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${apiKey}`,
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     ...headerOverrides,
   };
   const model = normalizeOpenAiModel(options.model);

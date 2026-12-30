@@ -86,6 +86,7 @@ export function ModelPicker() {
   const selectable = catalog.filter((m) => m.allowed !== false);
   const featuredTiers = groupFeaturedByTier(selectable);
   const providerGroups = groupCatalogByProvider(selectable);
+  const local = selectable.filter((m) => /^local-(ollama|lmstudio)(-\d+)?$/.test(m.provider));
   const hasFeatured = featuredTiers.length > 0;
   // Default to the lean curated view; fall through to the full catalog when the
   // user searches, opts in, or the node has nothing featured to promote.
@@ -175,6 +176,11 @@ export function ModelPicker() {
                 </CommandGroup>
                 <CommandSeparator />
               </>
+            )}
+            {!showFullList && local.length > 0 && (
+              <CommandGroup heading="Local models">
+                {local.map((entry) => renderItem(entry, { showProvider: true }))}
+              </CommandGroup>
             )}
             {showFullList
               ? providerGroups.map(([provider, entries]) => (

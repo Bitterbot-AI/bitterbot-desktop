@@ -604,7 +604,7 @@ export async function runCapability(params: {
 }): Promise<RunCapabilityResult> {
   const { capability, cfg, ctx } = params;
   const config = params.config ?? cfg.tools?.media?.[capability];
-  if (config?.enabled === false) {
+  if (cfg.models?.localOnly || config?.enabled === false) {
     return {
       outputs: [],
       decision: { capability, outcome: "disabled", attachments: [] },

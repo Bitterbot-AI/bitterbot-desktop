@@ -229,9 +229,10 @@ export async function completeAttributed(
     agentDir: params.agentDir,
   });
   // Only touch requireApiKey when asked: test doubles of model-auth may not define it.
-  const apiKey = params.requireApiKey
-    ? modelAuth.requireApiKey(auth, params.provider)
-    : auth?.apiKey;
+  const apiKey =
+    params.requireApiKey && auth?.mode !== "none"
+      ? modelAuth.requireApiKey(auth, params.provider)
+      : auth?.apiKey;
 
   const messages: Message[] =
     params.messages ??
@@ -324,8 +325,15 @@ export async function completeAttributed(
 
   const startedAt = Date.now();
   const modelKey = `${providerName}/${resolved.model.id}`;
+  const local =
+    resolved.model.api === "ollama" || auth?.mode === "none"
+      ? (await import("./local-transport.js")).localTransport(params.cfg, resolved.model)
+      : undefined;
+  const complete = local
+    ? (await import("./runtime/compaction/summary-policy.js")).completeThrough(local)
+    : completeSimple;
   const callLive = (thinkingOff: ThinkingOffMode) =>
-    completeSimple(
+    complete(
       resolved.model!,
       { messages },
       {
@@ -390,5 +398,7 @@ export async function completeAttributed(
     );
   }
 
+  if (local && failure.stopReason === "length")
+    throw new Error("Local model response was truncated.");
   return { text: extractAssistantText(message), message, costUsd: message.usage?.cost?.total ?? 0 };
 }

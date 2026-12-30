@@ -11,6 +11,7 @@ import {
 } from "../agents/agent-scope.js";
 import { resolveUserTimezone } from "../agents/date-time.js";
 import { resolveHarnessPolicy } from "../agents/embedded-runner/harness-policy.js";
+import { localRef } from "../agents/local-route.js";
 import type { ResolvedMemorySearchConfig } from "../agents/memory-search.js";
 import { resolveMemorySearchConfig } from "../agents/memory-search.js";
 import { resolveDefaultModelForAgent } from "../agents/model-selection.js";
@@ -614,7 +615,11 @@ export class MemoryIndexManager implements MemorySearchManager {
       return null;
     }
     const workspaceDir = resolveAgentWorkspaceDir(params.cfg, params.agentId);
-    return INDEX_CACHE.get(`${params.agentId}:${workspaceDir}:${JSON.stringify(settings)}`) ?? null;
+    return (
+      INDEX_CACHE.get(
+        `${params.agentId}:${workspaceDir}:${JSON.stringify(settings)}:${JSON.stringify([params.cfg.models?.localOnly, params.cfg.compute?.embeddings?.provider, params.cfg.memory?.dream?.model])}`,
+      ) ?? null
+    );
   }
 
   static async get(params: {
@@ -628,7 +633,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       return null;
     }
     const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-    const key = `${agentId}:${workspaceDir}:${JSON.stringify(settings)}`;
+    const key = `${agentId}:${workspaceDir}:${JSON.stringify(settings)}:${JSON.stringify([params.cfg.models?.localOnly, params.cfg.compute?.embeddings?.provider, params.cfg.memory?.dream?.model])}`;
     const existing = INDEX_CACHE.get(key);
     if (existing) {
       // The cached instance is shared across purposes; a status probe may have
@@ -658,7 +663,9 @@ export class MemoryIndexManager implements MemorySearchManager {
       // until a backend, a runtime and a resolved profile all exist.
       let built: MemoryIndexManager | null = null;
       const providerResult: EmbeddingProviderResult =
-        cfg.compute?.enabled !== false && cfg.compute?.embeddings?.provider !== "local"
+        !cfg.models?.localOnly &&
+        cfg.compute?.enabled !== false &&
+        cfg.compute?.embeddings?.provider !== "local"
           ? {
               ...baseProviderResult,
               provider: createPoolEmbeddingProvider({
@@ -2109,6 +2116,7 @@ export class MemoryIndexManager implements MemorySearchManager {
    * is a tight bounded JSON-out task and doesn't need the dream model.
    */
   private getSagePlannerLlmCall(): ((prompt: string) => Promise<string>) | null {
+    if (this.cfg.models?.localOnly) return null; // Use the bounded heuristic on the search hot path.
     if (this.sagePlannerLlmCall) {
       return this.sagePlannerLlmCall;
     }
@@ -3872,7 +3880,7 @@ export class MemoryIndexManager implements MemorySearchManager {
   private buildCostedLlmCall(
     modelSpec: string,
   ): ((prompt: string) => Promise<{ text: string; costUsd: number }>) | null {
-    const parts = modelSpec.split("/");
+    const parts = (localRef(this.cfg) ?? modelSpec).split("/");
     if (parts.length < 2) {
       return null;
     }
@@ -4325,7 +4333,7 @@ export class MemoryIndexManager implements MemorySearchManager {
    * planner above: deterministic, no auth-resolver walk.
    */
   private resolveCheapLlmSpec(): string {
-    return resolveCheapLlmSpec(process.env);
+    return localRef(this.cfg) ?? resolveCheapLlmSpec(process.env);
   }
 
   /**
@@ -4357,7 +4365,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       batch?: boolean;
     },
   ): ((prompt: string, callOpts?: { signal?: AbortSignal }) => Promise<string>) | null {
-    const parts = modelSpec.split("/");
+    const parts = (localRef(this.cfg) ?? modelSpec).split("/");
     if (parts.length < 2) {
       return null;
     }

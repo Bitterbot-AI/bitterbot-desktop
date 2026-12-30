@@ -527,6 +527,12 @@ export function resolveMemorySearchConfig(
   const defaults = cfg.agents?.defaults?.memorySearch;
   const overrides = resolveAgentConfig(cfg, agentId)?.memorySearch;
   const resolved = mergeConfig(defaults, overrides, agentId);
+  if (cfg.models?.localOnly) {
+    resolved.provider = "local";
+    resolved.fallback = "none";
+    resolved.remote = undefined;
+    resolved.local = { ...defaults?.local, autoDownload: defaults?.local?.autoDownload === true };
+  }
   if (!resolved.enabled) {
     return null;
   }

@@ -3,7 +3,6 @@
 
 import { loadConfig } from "../config/config.js";
 import { resolveBitterbotAgentDir } from "./agent-paths.js";
-import { ensureBitterbotModelsJson } from "./models-config.js";
 
 type ModelEntry = { id: string; contextWindow?: number };
 type ModelRegistryLike = {
@@ -70,12 +69,8 @@ const loadPromise = (async () => {
     return;
   }
 
-  try {
-    await ensureBitterbotModelsJson(cfg);
-  } catch {
-    // Continue with best-effort discovery/overrides.
-  }
-
+  // Reading a token budget must never start provider discovery. The catalog
+  // and the runner own refreshes. Explicit config is overlaid below.
   try {
     const { discoverAuthStorage, discoverModels } = await import("./runtime/models/index.js");
     const agentDir = resolveBitterbotAgentDir();

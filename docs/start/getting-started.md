@@ -55,8 +55,9 @@ docker compose logs bitterbot-gateway   # shows a setup link and the token
 
 Open the setup link from the log (`http://127.0.0.1:19001/setup?token=...`,
 valid 30 minutes, works until setup finishes) and finish setup in the
-browser: model key, model, memory, web search, channels, P2P, then a first
-reply from your agent with its latency. Link expired? Get a new one with
+browser. Choose **Run a local model** for [Ollama or LM Studio](/gateway/local-models)
+on the gateway, or choose a hosted provider. In Docker, localhost means the
+gateway container. A model server on the host needs an explicit connection. Link expired? Get a new one with
 `docker compose exec -u node bitterbot-gateway node bitterbot.mjs onboard`.
 Afterwards the Control UI is `http://127.0.0.1:19001/`; it asks for the token
 printed in the same log. The token is printed once; read it again any time with

@@ -64,6 +64,7 @@ export function resolveProbeRecipe(params: {
 }): { baseUrl: string; style: ProbeStyle } | null {
   const provider = normalizeProviderId(params.provider);
   const configured = params.cfg?.models?.providers?.[provider];
+  if (configured?.auth === "none" || params.cfg?.models?.localOnly) return null;
   const explicitBase = params.baseUrl?.trim() || configured?.baseUrl?.trim();
   if (explicitBase) {
     // Style precedence: configured api mode, then the provider's built-in
@@ -112,7 +113,7 @@ export async function probeProviderKey(params: {
   try {
     const res = await fetchWithTimeout(
       joinModelsEndpoint(recipe.baseUrl),
-      { method: "GET", headers: buildProbeHeaders(recipe.style, apiKey) },
+      { method: "GET", redirect: "error", headers: buildProbeHeaders(recipe.style, apiKey) },
       params.timeoutMs ?? PROBE_TIMEOUT_MS,
     );
     // Rate-limited means the credential authenticated; treat as success so a

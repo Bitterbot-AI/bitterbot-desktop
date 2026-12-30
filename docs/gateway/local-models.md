@@ -9,142 +9,127 @@ title: "Local Models"
 
 # Local models
 
-Local is doable, but Bitterbot expects large context + strong defenses against prompt injection. Small cards truncate context and leak safety. Aim high: **≥2 maxed-out Mac Studios or equivalent GPU rig (~$30k+)**. A single **24 GB** GPU works only for lighter prompts with higher latency. Use the **largest / full-size model variant you can run**; aggressively quantized or “small” checkpoints raise prompt-injection risk (see [Security](/gateway/security)).
+Run `bitterbot onboard` and choose **Run a local model**. For a terminal, use
+`bitterbot onboard --no-browser` and select QuickStart. After setup, open
+**Models & Keys → Set up a local model** as an administrator. The gateway
+tests the connection. If you open Bitterbot from a phone, install the model
+on the computer that runs the gateway.
 
-## Recommended: LM Studio + MiniMax M2.1 (Responses API, full-size)
+## Get to your first message
 
-Best current local stack. Load MiniMax M2.1 in LM Studio, enable the local server (default `http://127.0.0.1:1234`), and use Responses API to keep reasoning separate from final text.
+1. Start [Ollama](https://ollama.com/download) with an installed chat model
+   or [LM Studio](https://lmstudio.ai/download) with its local server running.
+   Check the model's license, disk space and memory needs before downloading.
+   For example, run `ollama pull qwen3:4b` on the gateway machine. In LM Studio,
+   load your chosen model with at least 16,384 context tokens. Keep the app running.
+2. Choose the installed model. Bitterbot checks Ollama on `127.0.0.1:11434`
+   and LM Studio on `127.0.0.1:1234`. If the list is empty, follow the instructions
+   in setup and choose **Check again**. There is no API key to paste.
+3. Wait for the test result. A cold start may take a minute. The test sends
+   generated text through the agent loop. It doesn't send your files, conversation
+   history or memories. A separate tool check uses a disposable verification code.
+4. Review the route and choose whether to allow a separate embedding download.
+   If the tool test passed, you can also allow read-only memory and agent status
+   tools. Existing guest, sandbox and tool policies still apply.
+5. Choose your voice and whether to keep the gateway running. Finish setup.
+   Reconnect after a restart, open Chat and send a message. Check the active
+   model in the chat picker. The latency in setup was measured before any
+   service handoff. If you run the gateway as a service, make sure its account
+   can reach the same server when you log out. In restricted mode, use **Test chat**
+   in **Models & Keys** to check the saved model from the running gateway.
 
-```json5
-{
-  agents: {
-    defaults: {
-      model: { primary: "lmstudio/minimax-m2.1-gs32" },
-      models: {
-        "anthropic/claude-opus-4-6": { alias: "Opus" },
-        "lmstudio/minimax-m2.1-gs32": { alias: "Minimax" },
-      },
-    },
-  },
-  models: {
-    mode: "merge",
-    providers: {
-      lmstudio: {
-        baseUrl: "http://127.0.0.1:1234/v1",
-        apiKey: "lmstudio",
-        api: "openai-responses",
-        models: [
-          {
-            id: "minimax-m2.1-gs32",
-            name: "MiniMax M2.1 GS32",
-            reasoning: false,
-            input: ["text"],
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 196608,
-            maxTokens: 8192,
-          },
-        ],
-      },
-    },
-  },
-}
+## Decide where data goes
+
+**Restrict AI to this model** limits built-in chat and background generation
+to the selected gateway runtime. Hosted fallbacks are blocked. Speech and
+automatic media processing are disabled. Ollama tags marked as hosted are
+excluded and a changed digest requires another check. LM Studio reports a
+model or instance ID and loaded context. An ID alone cannot prove which
+weights a server uses. Use a runtime you trust.
+
+On a new installation, web search, peer sharing, A2A, live model discovery,
+startup update checks and live pricing start off. This setting does not
+isolate the computer from the internet. Channels, online services, scheduled
+tasks, plugins, downloads and the server itself have separate network behavior.
+Existing integrations stay configured. Review them separately.
+
+**Change the default chat model only** is available on existing unrestricted
+installations. Other agents and background work can keep using hosted providers.
+An existing conversation may have a model override. Use **Reset to default** in
+that conversation or choose another allowed model. To leave restricted mode,
+run setup as the owner, select a hosted path and explicitly confirm removal.
+Check the selected model and memory settings before finishing.
+
+**Semantic recall** uses a separate embedding model. Allow the download to use
+EmbeddingGemma (about 330 MB by default), or skip it and later configure
+`agents.defaults.memorySearch.local.modelPath` with a file. You can also
+set `agents.defaults.memorySearch.local.autoDownload` to `true` later.
+Skipping keeps the transcript and notes. Semantic indexing needs working
+embeddings. Verify recall separately with `bitterbot memory status --deep`.
+A configured alternate embedding source can have a different size.
+
+## Scripted installation
+
+Use the exact Ollama tag or LM Studio instance ID. The part after the first
+slash is the full model name. Run on the gateway host after downloading the
+model and reviewing [security](/gateway/security).
+
+```bash
+bitterbot onboard --non-interactive --accept-risk --local-model ollama/qwen3:4b
 ```
 
-**Setup checklist**
+The command tests one installed model, restricts inference, leaves tools off
+and defers embedding downloads. Add `--local-memory-download` to allow the
+separate download. Use `--local-model lmstudio/vendor/model` for an instance
+named `vendor/model`. A missing or ambiguous model fails setup. No cloud key
+is needed. The existing `--mode` option controls gateway placement.
 
-- Install LM Studio: [https://lmstudio.ai](https://lmstudio.ai)
-- In LM Studio, download the **largest MiniMax M2.1 build available** (avoid “small”/heavily quantized variants), start the server, confirm `http://127.0.0.1:1234/v1/models` lists it.
-- Keep the model loaded; cold-load adds startup latency.
-- Adjust `contextWindow`/`maxTokens` if your LM Studio build differs.
-- For WhatsApp, stick to Responses API so only final text is sent.
+## Connect another server
 
-Keep hosted models configured even when running local; use `models.mode: "merge"` so fallbacks stay available.
+Use terminal advanced setup for [vLLM](/providers/vllm), llama.cpp, a
+different port or an authenticated endpoint. For a compatible server choose
+the OpenAI Chat Completions protocol and provide its base URL and exact served
+model ID. A bare origin uses `/v1`. Keep any reverse-proxy prefix.
+Leave the key blank only for a trusted private server. A manually entered
+server is a separate connection and does not establish an on-device restriction.
 
-### Hybrid config: hosted primary, local fallback
-
-```json5
-{
-  agents: {
-    defaults: {
-      model: {
-        primary: "anthropic/claude-sonnet-4-6",
-        fallbacks: ["lmstudio/minimax-m2.1-gs32", "anthropic/claude-opus-4-6"],
-      },
-      models: {
-        "anthropic/claude-sonnet-4-6": { alias: "Sonnet" },
-        "lmstudio/minimax-m2.1-gs32": { alias: "MiniMax Local" },
-        "anthropic/claude-opus-4-6": { alias: "Opus" },
-      },
-    },
-  },
-  models: {
-    mode: "merge",
-    providers: {
-      lmstudio: {
-        baseUrl: "http://127.0.0.1:1234/v1",
-        apiKey: "lmstudio",
-        api: "openai-responses",
-        models: [
-          {
-            id: "minimax-m2.1-gs32",
-            name: "MiniMax M2.1 GS32",
-            reasoning: false,
-            input: ["text"],
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 196608,
-            maxTokens: 8192,
-          },
-        ],
-      },
-    },
-  },
-}
-```
-
-### Local-first with hosted safety net
-
-Swap the primary and fallback order; keep the same providers block and `models.mode: "merge"` so you can fall back to Sonnet or Opus when the local box is down.
-
-### Regional hosting / data routing
-
-- Hosted MiniMax/Kimi/GLM variants also exist on OpenRouter with region-pinned endpoints (e.g., US-hosted). Pick the regional variant there to keep traffic in your chosen jurisdiction while still using `models.mode: "merge"` for Anthropic/OpenAI fallbacks.
-- Local-only remains the strongest privacy path; hosted regional routing is the middle ground when you need provider features but want control over data flow.
-
-## Other OpenAI-compatible local proxies
-
-vLLM, LiteLLM, OAI-proxy, or custom gateways work if they expose an OpenAI-style `/v1` endpoint. Replace the provider block above with your endpoint and model ID:
+For example, a manual keyless provider for a server with a 16,384-token window
+can be configured as follows. Check the server's real allocation first.
+The context value is an operator budget for compatible servers.
 
 ```json5
 {
   models: {
-    mode: "merge",
     providers: {
-      local: {
+      myserver: {
         baseUrl: "http://127.0.0.1:8000/v1",
-        apiKey: "sk-local",
-        api: "openai-responses",
-        models: [
-          {
-            id: "my-local-model",
-            name: "Local Model",
-            reasoning: false,
-            input: ["text"],
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 120000,
-            maxTokens: 8192,
-          },
-        ],
+        api: "openai-completions",
+        auth: "none",
+        localTools: "off",
+        models: [{ id: "vendor/model", name: "My chat model", contextWindow: 16384, maxTokens: 2048 }],
       },
     },
   },
+  agents: { defaults: { model: { primary: "myserver/vendor/model" } } },
 }
 ```
 
-Keep `models.mode: "merge"` so hosted models stay available as fallbacks.
+Keyless connections accept loopback or private IPv4 addresses, with no
+credentials, custom headers, query strings or redirects. In Docker, WSL or
+a VM, loopback may be a different machine. Use a reachable private address
+or an authenticated proxy. Keep unauthenticated inference ports off public
+networks.
 
 ## Troubleshooting
 
-- Gateway can reach the proxy? `curl http://127.0.0.1:1234/v1/models`.
-- LM Studio model unloaded? Reload; cold start is a common “hanging” cause.
-- Context errors? Lower `contextWindow` or raise your server limit.
-- Safety: local models skip provider-side filters; keep agents narrow and compaction on to limit prompt injection blast radius.
+| What you see | What to check |
+| --- | --- |
+| No server or no eligible models | Start the local server, check its port and install a chat model. Embedding-only models cannot answer chat. Update the app if it cannot report model details. |
+| Model needs a key | Use an authenticated connection in advanced setup. |
+| Context too short | Bitterbot needs at least 16,000 tokens. Guided setup tests up to 16,384 and respects a smaller user cap. Increase loaded context or choose another model. Check the compaction reserve on existing installs. |
+| Text works but tools are off | Continue with chat. Check the chat template and tool parser, then repeat setup. The test requires a real call and a correct reply using the tool result. |
+| Model changed or disappeared | Restart the runtime or reinstall the model. Repeat setup after changing weights. An unavailable pinned model will stop instead of quietly sending a message elsewhere. |
+| Settings changed while testing | Open setup again to review the latest settings. The stale draft cannot replace them. |
+| Slow or stalled reply | Check available RAM and GPU memory, unload other models, and try a smaller chat model with enough context. Run `bitterbot doctor` to check the live route. |
+
+For advanced configuration, see [Ollama](/providers/ollama) and [model providers](/concepts/model-providers).

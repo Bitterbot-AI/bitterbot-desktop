@@ -19,6 +19,19 @@ export function resolveProviderAuthOverview(params: {
   modelsPath: string;
 }): ProviderAuthOverview {
   const { provider, cfg, store } = params;
+  if (cfg.models?.providers?.[provider]?.auth === "none") {
+    return {
+      provider,
+      effective: {
+        kind: "keyless",
+        detail:
+          cfg.models.localOnly?.provider === provider
+            ? "restricted local model"
+            : "no key required",
+      },
+      profiles: { count: 0, oauth: 0, token: 0, apiKey: 0, labels: [] },
+    };
+  }
   const now = Date.now();
   const profiles = listProfilesForProvider(store, provider);
   const withUnusableSuffix = (base: string, profileId: string) => {

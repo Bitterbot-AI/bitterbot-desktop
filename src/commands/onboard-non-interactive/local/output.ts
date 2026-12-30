@@ -27,6 +27,13 @@ export function logNonInteractiveOnboardingJson(params: {
         mode: params.mode,
         workspace: params.workspaceDir,
         authChoice: params.authChoice,
+        ...(params.opts.localModel
+          ? {
+              localModel: params.opts.localModel,
+              restricted: true,
+              memoryDownload: params.opts.localMemoryDownload === true,
+            }
+          : {}),
         gateway: params.gateway,
         installDaemon: Boolean(params.installDaemon),
         daemonRuntime: params.daemonRuntime,

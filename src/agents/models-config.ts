@@ -86,25 +86,32 @@ export async function ensureBitterbotModelsJson(
   const agentDir = agentDirOverride?.trim() ? agentDirOverride.trim() : resolveBitterbotAgentDir();
 
   const explicitProviders = cfg.models?.providers ?? {};
-  const implicitProviders = await resolveImplicitProviders({ agentDir, explicitProviders });
+  const skipDiscovery = Boolean(
+    cfg.models?.localOnly || cfg.models?.liveDiscovery?.enabled === false,
+  );
+  // Disabling network discovery must not hide built-in credential-backed
+  // catalogs which need no I/O beyond reading the auth store.
+  const implicitProviders = cfg.models?.localOnly
+    ? undefined
+    : await resolveImplicitProviders({ agentDir, explicitProviders, skipDiscovery });
   const providers: Record<string, ProviderConfig> = mergeProviders({
     implicit: implicitProviders,
     explicit: explicitProviders,
   });
-  const implicitBedrock = await resolveImplicitBedrockProvider({ agentDir, config: cfg });
+  const implicitBedrock = skipDiscovery
+    ? undefined
+    : await resolveImplicitBedrockProvider({ agentDir, config: cfg });
   if (implicitBedrock) {
     const existing = providers["amazon-bedrock"];
     providers["amazon-bedrock"] = existing
       ? mergeProviderModels(implicitBedrock, existing)
       : implicitBedrock;
   }
-  const implicitCopilot = await resolveImplicitCopilotProvider({ agentDir });
+  const implicitCopilot = skipDiscovery
+    ? undefined
+    : await resolveImplicitCopilotProvider({ agentDir });
   if (implicitCopilot && !providers["github-copilot"]) {
     providers["github-copilot"] = implicitCopilot;
-  }
-
-  if (Object.keys(providers).length === 0) {
-    return { agentDir, wrote: false };
   }
 
   const mode = cfg.models?.mode ?? DEFAULT_MODE;
@@ -112,15 +119,27 @@ export async function ensureBitterbotModelsJson(
 
   let mergedProviders = providers;
   let existingRaw = "";
-  if (mode === "merge") {
+  if (mode === "merge" || Object.keys(providers).length === 0) {
     const existing = await readJson(targetPath);
     if (isRecord(existing) && isRecord(existing.providers)) {
       const existingProviders = existing.providers as Record<
         string,
         NonNullable<ModelsConfig["providers"]>[string]
       >;
-      mergedProviders = { ...existingProviders, ...providers };
-    }
+      // Only reconcile entries explicitly owned by keyless setup. Leave unrelated
+      // manual catalog entries alone even when the last local provider is removed.
+      const retained = Object.fromEntries(
+        Object.entries(existingProviders).filter(
+          ([key, value]) => value?.auth !== "none" || Object.hasOwn(explicitProviders, key),
+        ),
+      );
+      if (
+        !Object.keys(providers).length &&
+        Object.keys(retained).length === Object.keys(existingProviders).length
+      )
+        return { agentDir, wrote: false };
+      mergedProviders = { ...retained, ...providers };
+    } else if (!Object.keys(providers).length) return { agentDir, wrote: false };
   }
 
   const normalizedProviders = normalizeProviders({

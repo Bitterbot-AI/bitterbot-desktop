@@ -51,6 +51,9 @@ type DoneInfo = { channelsNext?: boolean; restart?: boolean; service?: ServiceIn
 const STEP_TIMEOUT_MS = 240_000;
 
 export type SetupWizardProps = {
+  /** Settings already has an authenticated connection, possibly to a remote gateway. */
+  connectedRequest?: GatewayClient["request"];
+  onReturn?: () => void;
   /** Test seam: build the gateway client. */
   createClient?: (
     opts: ConstructorParameters<typeof GatewayClient>[0],
@@ -88,7 +91,13 @@ function explain(err: unknown): string {
   return message;
 }
 
-export function SetupWizard({ createClient, resolveAdminToken, location }: SetupWizardProps) {
+export function SetupWizard({
+  createClient,
+  resolveAdminToken,
+  location,
+  connectedRequest,
+  onReturn,
+}: SetupWizardProps) {
   const loc = location ?? window.location;
   const basePath = setupBasePath(loc.pathname);
   const [phase, setPhase] = useState<Phase>("connecting");
@@ -122,12 +131,35 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
       return;
     }
     lastDataRef.current = result.step?.data ?? null;
-    setStep(result.step ?? null);
+    const step = result.step;
+    setStep(
+      connectedRequest && step?.options?.some((o) => o.value === "local-model")
+        ? { ...step, initialValue: "local-model" }
+        : (step ?? null),
+    );
     setPhase("running");
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    if (connectedRequest) {
+      // Borrow only the request method. This page never closes the dashboard socket.
+      clientRef.current = { start: () => {}, stop: () => {}, request: connectedRequest };
+      void connectedRequest<NextResult>("wizard.start", {}, { timeoutMs: STEP_TIMEOUT_MS })
+        .then((result) => {
+          if (!cancelled) apply(result);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setError(explain(err));
+            setPhase("error");
+          }
+        });
+      return () => {
+        cancelled = true;
+        clientRef.current = null;
+      };
+    }
     const make: NonNullable<SetupWizardProps["createClient"]> =
       createClient ?? ((opts) => new GatewayClient(opts));
 
@@ -232,8 +264,9 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
           { sessionId, answer: { stepId: step.id, value } },
           { timeoutMs: STEP_TIMEOUT_MS },
         );
-        apply(result);
+        if (sessionRef.current === sessionId) apply(result);
       } catch (err) {
+        if (sessionRef.current !== sessionId) return;
         const message = err instanceof Error ? err.message : String(err);
         if (/wizard not found/.test(message)) {
           // The gateway restarted and its setup session went with it; the
@@ -267,6 +300,7 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
     if (!clientRef.current || !sessionId) {
       return;
     }
+    sessionRef.current = null;
     await clientRef.current.request("wizard.cancel", { sessionId }).catch(() => undefined);
     setPhase("cancelled");
   }, []);
@@ -274,7 +308,13 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
   const controlUiHref = `${basePath}/`;
 
   return (
-    <div className="min-h-screen flex items-start justify-center bg-background text-foreground px-6 py-12">
+    <div
+      className={
+        connectedRequest
+          ? "flex h-full overflow-y-auto justify-center p-6"
+          : "min-h-screen flex items-start justify-center bg-background text-foreground px-6 py-12"
+      }
+    >
       <div className="w-full max-w-xl space-y-6">
         <header className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Set up Bitterbot</h1>
@@ -341,15 +381,20 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
             {doneInfo.channelsNext ? (
               <p className="text-sm">Open Control Center → Channels to connect a chat app.</p>
             ) : null}
-            <Button asChild>
-              <a href={controlUiHref}>Open the Control UI</a>
-            </Button>
+            {!onReturn && (
+              <Button asChild>
+                <a href={controlUiHref}>Open the Control UI</a>
+              </Button>
+            )}
           </div>
         ) : null}
 
+        {onReturn && (phase === "done" || phase === "error" || phase === "cancelled") && (
+          <Button onClick={onReturn}>Return to Models &amp; Keys</Button>
+        )}
         {phase === "cancelled" ? (
           <p className="text-sm" data-testid="setup-cancelled">
-            Setup cancelled. Reload this page to start again.
+            {onReturn ? "Setup cancelled." : "Setup cancelled. Reload this page to start again."}
           </p>
         ) : null}
 
@@ -368,7 +413,9 @@ export function SetupWizard({ createClient, resolveAdminToken, location }: Setup
             type="button"
             className="text-xs text-muted-foreground underline"
             onClick={() => void cancel()}
-            disabled={busy}
+            disabled={
+              busy && (step?.data as { kind?: string } | undefined)?.kind !== "local-models"
+            }
           >
             Cancel setup
           </button>

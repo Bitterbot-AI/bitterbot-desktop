@@ -55,6 +55,9 @@ class WizardSessionPrompter implements WizardPrompter {
   private currentSection: WizardSectionInfo | undefined;
 
   constructor(private session: WizardSession) {}
+  get signal() {
+    return this.session.signal;
+  }
 
   section(info: WizardSectionInfo | null): void {
     this.currentSection = info ? { ...info } : undefined;
@@ -165,7 +168,7 @@ class WizardSessionPrompter implements WizardPrompter {
       initialValue: params.initialValue,
       executor: "client",
     });
-    return Boolean(res);
+    return res === true;
   }
 
   progress(_label: string): WizardProgress {
@@ -225,6 +228,10 @@ export class WizardSession {
   private pendingSteps = new Map<string, WizardStep>();
   private stepDeferred: Deferred<WizardStep | null> | null = null;
   private answerDeferred = new Map<string, Deferred<unknown>>();
+  private readonly controller = new AbortController();
+  get signal() {
+    return this.controller.signal;
+  }
   private status: WizardSessionStatus = "running";
   private error: string | undefined;
 
@@ -277,6 +284,7 @@ export class WizardSession {
     if (this.status !== "running") {
       return;
     }
+    this.controller.abort();
     this.status = "cancelled";
     this.error = "cancelled";
     this.currentStep = null;
@@ -312,6 +320,7 @@ export class WizardSession {
 
   async awaitAnswer(step: WizardStep): Promise<unknown> {
     if (this.status !== "running") {
+      if (this.status === "cancelled") throw new WizardCancelledError();
       throw new Error("wizard: session not running");
     }
     this.pushStep(step);

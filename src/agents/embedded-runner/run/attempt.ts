@@ -50,9 +50,9 @@ import {
 import { subscribeEmbeddedPiSession } from "../../embedded-subscribe.js";
 import { resolveEndocrineState } from "../../endocrine-state.js";
 import { isTimeoutError } from "../../failover-error.js";
+import { localTransport } from "../../local-transport.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveDefaultModelForAgent } from "../../model-selection.js";
-import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "../../ollama-stream.js";
 import { resolvePracticesBlock } from "../../practices-block.js";
 import { resolveAgentCompaction } from "../../runtime/compaction/agent-config.js";
 import { resolveHeartbeatPromptSet } from "../../runtime/compaction/heartbeat.js";
@@ -382,8 +382,9 @@ export async function runEmbeddedAttempt(
 
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
+    const ceiling = params.config?.models?.providers?.[params.provider]?.localTools;
     const toolsRaw =
-      params.disableTools || params.draftOnly
+      params.disableTools || params.draftOnly || ceiling === "off"
         ? []
         : createBitterbotCodingTools({
             project,
@@ -445,12 +446,19 @@ export async function runEmbeddedAttempt(
         workspaceDir: resolvedWorkspace,
         sessionKey: params.sessionKey,
       }) ?? loadActiveHarnessPolicy(params.config);
-    const tools = isolated
+    const eligibleTools = isolated
       ? sanitizeToolsForGoogle({ tools: toolsRaw, provider: params.provider })
       : applyToolDescriptionOverrides(
           sanitizeToolsForGoogle({ tools: toolsRaw, provider: params.provider }),
           harnessPolicy,
         );
+    const tools = !ceiling
+      ? eligibleTools
+      : ceiling === "off"
+        ? []
+        : eligibleTools.filter((t) =>
+            ["memory_search", "memory_get", "memory_status", "self_state"].includes(t.name),
+          );
     logToolSchemasForGoogle({ tools, provider: params.provider });
 
     const machineName = await getMachineDisplayName();
@@ -878,7 +886,7 @@ export async function runEmbeddedAttempt(
             ? []
             : [
                 ...toRuntimeTools(tools),
-                ...(!isolated && params.clientTools
+                ...(!isolated && !ceiling && params.clientTools
                   ? toRuntimeClientTools(
                       params.clientTools,
                       onClientToolCall,
@@ -975,21 +983,7 @@ export async function runEmbeddedAttempt(
         workspaceDir: params.workspaceDir,
       });
 
-      // Ollama native API: bypass SDK's streamSimple and use direct /api/chat calls
-      // for reliable streaming + tool calling support (#11828).
-      if (params.model.api === "ollama") {
-        // Use the resolved model baseUrl first so custom provider aliases work.
-        const providerConfig = params.config?.models?.providers?.[params.model.provider];
-        const modelBaseUrl =
-          typeof params.model.baseUrl === "string" ? params.model.baseUrl.trim() : "";
-        const providerBaseUrl =
-          typeof providerConfig?.baseUrl === "string" ? providerConfig.baseUrl.trim() : "";
-        const ollamaBaseUrl = modelBaseUrl || providerBaseUrl || OLLAMA_NATIVE_BASE_URL;
-        activeSession.agent.streamFn = createOllamaStreamFn(ollamaBaseUrl);
-      } else {
-        // Force a stable streamFn reference so vitest can reliably mock @mariozechner/pi-ai.
-        activeSession.agent.streamFn = streamSimple;
-      }
+      activeSession.agent.streamFn = localTransport(params.config, params.model) ?? streamSimple;
 
       applyExtraParamsToAgent(
         activeSession.agent,

@@ -91,6 +91,8 @@ type ConfigWriteAuditRecord = {
 
 export type ParseConfigJson5Result = { ok: true; parsed: unknown } | { ok: false; error: string };
 export type ConfigWriteOptions = {
+  /** Refuse to commit a reviewed setup draft against a different revision. */
+  expectedHash?: string | null;
   /**
    * Read-time env snapshot used to validate `${VAR}` restoration decisions.
    * If omitted, write falls back to current process env.
@@ -1039,6 +1041,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     clearConfigCache();
     let persistCandidate: unknown = cfg;
     const { snapshot } = await readConfigFileSnapshotInternal();
+    if (
+      options.expectedHash !== undefined &&
+      options.expectedHash !== resolveConfigSnapshotHash(snapshot)
+    ) {
+      throw new Error("Settings changed during setup. Reopen setup to review the new settings.");
+    }
     let envRefMap: Map<string, string> | null = null;
     let changedPaths: Set<string> | null = null;
     if (snapshot.valid && !snapshot.exists) {
@@ -1373,6 +1381,7 @@ export async function readConfigFileSnapshotForWrite(): Promise<ReadConfigFileSn
   return await createConfigIO().readConfigFileSnapshotForWrite();
 }
 
+let pendingWrite = Promise.resolve();
 export async function writeConfigFile(
   cfg: BitterbotConfig,
   options: ConfigWriteOptions = {},
@@ -1380,7 +1389,12 @@ export async function writeConfigFile(
   const io = createConfigIO();
   const sameConfigPath =
     options.expectedConfigPath === undefined || options.expectedConfigPath === io.configPath;
-  await io.writeConfigFile(cfg, {
-    envSnapshotForRestore: sameConfigPath ? options.envSnapshotForRestore : undefined,
-  });
+  const write = pendingWrite.then(() =>
+    io.writeConfigFile(cfg, {
+      expectedHash: options.expectedHash,
+      envSnapshotForRestore: sameConfigPath ? options.envSnapshotForRestore : undefined,
+    }),
+  );
+  pendingWrite = write.catch(() => undefined);
+  await write;
 }

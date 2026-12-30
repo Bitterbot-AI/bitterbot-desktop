@@ -127,7 +127,12 @@ export function SetupStepView(props: StepProps) {
 }
 
 function StepForm({ step, busy, onAnswer }: StepProps) {
-  const data = step.data as FirstTurnData | DoctorData | DoneData | undefined;
+  const data = step.data as
+    | FirstTurnData
+    | DoctorData
+    | DoneData
+    | { kind: "local-install" | "local-models" }
+    | undefined;
   const options = step.options ?? [];
   const [selected, setSelected] = useState<string>(() =>
     keyOf(step.initialValue ?? options[0]?.value),
@@ -155,6 +160,16 @@ function StepForm({ step, busy, onAnswer }: StepProps) {
       {step.message && data?.kind !== "first-turn" && data?.kind !== "doctor" ? (
         <p className="text-sm leading-relaxed whitespace-pre-wrap">{step.message}</p>
       ) : null}
+      {data?.kind === "local-install" && (
+        <div className="flex flex-wrap gap-4 text-sm underline">
+          <a href="https://ollama.com/download" target="_blank" rel="noreferrer">
+            Get Ollama
+          </a>
+          <a href="https://lmstudio.ai/download" target="_blank" rel="noreferrer">
+            Get LM Studio
+          </a>
+        </div>
+      )}
       {data?.kind === "first-turn" ? (
         (data as FirstTurnData).skipped ? (
           <p className="text-sm leading-relaxed whitespace-pre-wrap">{step.message}</p>
@@ -199,6 +214,11 @@ function StepForm({ step, busy, onAnswer }: StepProps) {
               );
             })}
           </div>
+          {busy && data?.kind === "local-models" && selected.startsWith("candidate-") && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading the model and checking chat and tools on your gateway…
+            </p>
+          )}
           <Button type="submit" disabled={busy}>
             Continue
           </Button>

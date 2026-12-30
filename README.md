@@ -254,7 +254,9 @@ The marketplace is early and has not carried meaningful paid volume. Payment fun
 
 ## Models
 
-Bring your own model. Setup offers **Anthropic** (Claude Sonnet 5.5 recommended, plus Opus 5.5, Fable 5.1, and Haiku), **OpenAI** (GPT-5.5), **Google Gemini**, and **OpenRouter**. After setup you can also use Bedrock, Together, Venice, and others, or run fully local models through Ollama or vLLM. The model list is discovered live from your provider, so new models appear without an update.
+**Run a local model** in `bitterbot onboard` checks Ollama and LM Studio on the gateway. Pick an installed chat model and test it without an API key. Decide separately whether to download the memory model and allow read-only tools. [Local setup, existing servers and troubleshooting](docs/gateway/local-models.md).
+
+For hosted inference, setup offers **Anthropic** (Claude Sonnet 5.5 recommended, plus Opus 5.5, Fable 5.1, and Haiku), **OpenAI** (GPT-5.5), **Google Gemini**, and **OpenRouter**. After setup you can also use Bedrock, Together, Venice, and others, or connect a private vLLM server. The model list is discovered live from your provider, so new models appear without an update.
 
 - **Switch models any time**, per conversation, from the Control UI. The agent is told which model it is running on every turn, so it answers that question correctly right after a switch.
 - **Shortcuts follow the newest model.** `opus`, `sonnet`, `haiku`, and `fable` point at the newest model of that family your provider serves.

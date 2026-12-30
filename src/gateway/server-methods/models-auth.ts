@@ -48,6 +48,8 @@ type ProviderAuthStatus = {
   envSource?: string;
   /** True when models.providers[provider].apiKey is set in config. */
   configKeyPresent: boolean;
+  keyless?: boolean;
+  restricted?: boolean;
   /**
    * Which source wins under the runtime precedence chain
    * (profile > env > config), mirroring resolveApiKeyForProvider order.
@@ -88,6 +90,17 @@ function summarizeProvider(params: {
       };
     });
 
+  if (cfg.models?.providers?.[provider]?.auth === "none") {
+    return {
+      provider,
+      profiles: [],
+      envPresent: false,
+      configKeyPresent: false,
+      keyless: true,
+      restricted: cfg.models.localOnly?.provider === provider,
+      winningSource: "No key required",
+    };
+  }
   const env = resolveEnvApiKey(provider);
   const configKeyPresent = Boolean(cfg.models?.providers?.[provider]?.apiKey?.trim());
 
@@ -171,6 +184,45 @@ export const modelsAuthHandlers: GatewayRequestHandlers = {
     try {
       const cfg = loadConfig();
       const provider = normalizeProviderId(params.provider);
+      if (cfg.models?.providers?.[provider]?.auth === "none") {
+        if (
+          cfg.models.localOnly?.provider !== provider ||
+          params.baseUrl ||
+          params.apiKey ||
+          params.profileId
+        ) {
+          respond(
+            true,
+            {
+              result: {
+                ok: false,
+                unsupported: true,
+                error: "Keyless endpoints do not accept credential probes.",
+              },
+            },
+            undefined,
+          );
+          return;
+        }
+        try {
+          const { checkSavedLocalChat } = await import("../../agents/local-setup.js");
+          const result = await checkSavedLocalChat(cfg);
+          respond(true, { result: { ok: true, ...result }, source: "keyless" }, undefined);
+        } catch {
+          respond(
+            true,
+            {
+              result: {
+                ok: false,
+                error:
+                  "Local chat unavailable. Check the server, loaded context and selected model, then repeat local setup.",
+              },
+            },
+            undefined,
+          );
+        }
+        return;
+      }
       let apiKey = normalizeSecretInput(params.apiKey ?? "");
       if (!apiKey) {
         // Write-only contract: a stored credential may only be probed

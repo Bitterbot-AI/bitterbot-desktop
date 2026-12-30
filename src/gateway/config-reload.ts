@@ -74,6 +74,7 @@ const BASE_RELOAD_RULES_TAIL: ReloadRule[] = [
   { prefix: "identity", kind: "none" },
   { prefix: "wizard", kind: "none" },
   { prefix: "logging", kind: "none" },
+  { prefix: "models.localOnly", kind: "restart" },
   { prefix: "models", kind: "none" },
   { prefix: "agents", kind: "none" },
   { prefix: "tools", kind: "none" },
@@ -168,6 +169,12 @@ export function diffConfigPaths(prev: unknown, next: unknown, prefix = ""): stri
     if (prev.length === next.length && prev.every((val, idx) => val === next[idx])) {
       return [];
     }
+  }
+  if (
+    prefix === "models" &&
+    ((isPlainObject(prev) && prev.localOnly) || (isPlainObject(next) && next.localOnly))
+  ) {
+    return ["models", "models.localOnly"];
   }
   return [prefix || "<root>"];
 }

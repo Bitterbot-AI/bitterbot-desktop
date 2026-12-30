@@ -277,8 +277,16 @@ export async function startGatewayServer(
     );
   }
 
+  // The bootstrap gateway has no inference or sharing decision yet. The
+  // wizard writes gateway.mode at Finish, triggering normal supervised startup.
+  const setupBootstrap =
+    process.env.BITTERBOT_SETUP_GATEWAY === "1" &&
+    (!configSnapshot.exists ||
+      (await import("../wizard/onboarding.first-boot.js")).isFirstBootOnlyConfig(
+        configSnapshot.resolved,
+      ));
   const autoEnable = applyPluginAutoEnable({ config: configSnapshot.config, env: process.env });
-  if (autoEnable.changes.length > 0) {
+  if (!setupBootstrap && autoEnable.changes.length > 0) {
     try {
       await writeConfigFile(autoEnable.config);
       log.info(
@@ -291,13 +299,15 @@ export async function startGatewayServer(
     }
   }
 
-  const cfgAtStart = loadConfig();
+  const cfgAtStart = setupBootstrap
+    ? (await import("../wizard/onboarding.first-boot.js")).applyLocalOnlyPreset(loadConfig())
+    : loadConfig();
   bootStep("config-load");
 
   // PLAN-17 Phase 1: wire the long-horizon Task Judge to a real LLM provider.
   // No-op when no Anthropic credential is configured; `task_judge` then
   // reports "judge LLM call is not registered" and the agent can route around it.
-  registerJudgeFromConfig(cfgAtStart);
+  if (!setupBootstrap) registerJudgeFromConfig(cfgAtStart);
 
   // PLAN-50: open the usage ledger, prune to retention, and start the transcript reconciler
   // (one-time backfill, then a 10-minute safety net). On by default; BITTERBOT_USAGE_LEDGER=0
@@ -309,7 +319,7 @@ export async function startGatewayServer(
   // PLAN-17 follow-up: feed live hormonal state into the long-horizon task
   // concurrency gate. Refresh interval 30s; disable with
   // BITTERBOT_TASKS_HORMONAL_GATE=0 to fall back to the baseline policy.
-  startHormonalAccessor(cfgAtStart);
+  if (!setupBootstrap) startHormonalAccessor(cfgAtStart);
   // PLAN-22 Phase 3: register the complexity gate as the pre-turn decider.
   registerAutoInitiation();
 
@@ -603,12 +613,13 @@ export async function startGatewayServer(
   // PLAN-50 Phase 5: OTel token counters (no-op unless an OTLP endpoint is configured).
   const usageMetricsUnsub = minimalTestGateway ? null : startUsageMetricsExport();
 
-  let heartbeatRunner: HeartbeatRunner = minimalTestGateway
-    ? {
-        stop: () => {},
-        updateConfig: () => {},
-      }
-    : startHeartbeatRunner({ cfg: cfgAtStart });
+  let heartbeatRunner: HeartbeatRunner =
+    minimalTestGateway || setupBootstrap
+      ? {
+          stop: () => {},
+          updateConfig: () => {},
+        }
+      : startHeartbeatRunner({ cfg: cfgAtStart });
 
   // Recover pending outbound deliveries from previous crash/restart.
   if (!minimalTestGateway) {
@@ -726,15 +737,16 @@ export async function startGatewayServer(
     // version it expects (PLAN-56 Phase 3b).
     confirmBootHealthy(VERSION);
   }
-  const stopUpdateCheck = minimalTestGateway
-    ? null
-    : scheduleGatewayUpdateCheck({
-        cfg: cfgAtStart,
-        log,
-        isNixMode,
-        // Control UI listens for this to raise (or clear) its update prompt.
-        onStatus: (event) => broadcast("update", event, { dropIfSlow: true }),
-      });
+  const stopUpdateCheck =
+    minimalTestGateway || setupBootstrap
+      ? null
+      : scheduleGatewayUpdateCheck({
+          cfg: cfgAtStart,
+          log,
+          isNixMode,
+          // Control UI listens for this to raise (or clear) its update prompt.
+          onStatus: (event) => broadcast("update", event, { dropIfSlow: true }),
+        });
   const tailscaleCleanup = minimalTestGateway
     ? null
     : await startGatewayTailscaleExposure({
@@ -746,7 +758,7 @@ export async function startGatewayServer(
       });
 
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;
-  if (!minimalTestGateway) {
+  if (!minimalTestGateway && !setupBootstrap) {
     ({ browserControl, pluginServices, orchestratorBridge, computeMesh, peerRpcTransport } =
       await startGatewaySidecars({
         cfg: cfgAtStart,
@@ -874,9 +886,10 @@ export async function startGatewayServer(
     closeA2a,
   });
 
-  const stopDecisionPrefetch = minimalTestGateway
-    ? undefined
-    : (await import("./server-methods/decision-prefetch.js")).startDecisionPrefetch(cfgAtStart);
+  const stopDecisionPrefetch =
+    minimalTestGateway || setupBootstrap
+      ? undefined
+      : (await import("./server-methods/decision-prefetch.js")).startDecisionPrefetch(cfgAtStart);
   return {
     close: async (opts) => {
       stopDecisionPrefetch?.();

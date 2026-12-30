@@ -238,6 +238,13 @@ export const wizardHandlers: GatewayRequestHandlers = {
     respond(true, result, undefined);
   },
   "wizard.cancel": ({ params, respond, context, client }) => {
+    if (isSetupOnlyClient(client)) {
+      const check = verifySetupToken(client?.setupToken);
+      if (!check.ok) {
+        respond(false, undefined, setupLinkError(check.reason));
+        return;
+      }
+    }
     if (!assertValidParams(params, validateWizardCancelParams, "wizard.cancel", respond)) {
       return;
     }
@@ -253,6 +260,13 @@ export const wizardHandlers: GatewayRequestHandlers = {
     respond(true, status, undefined);
   },
   "wizard.status": ({ params, respond, context, client }) => {
+    if (isSetupOnlyClient(client)) {
+      const check = verifySetupToken(client?.setupToken);
+      if (!check.ok) {
+        respond(false, undefined, setupLinkError(check.reason));
+        return;
+      }
+    }
     if (!assertValidParams(params, validateWizardStatusParams, "wizard.status", respond)) {
       return;
     }

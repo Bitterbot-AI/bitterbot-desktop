@@ -51,6 +51,19 @@ const providers = [
 
 function primeResponses() {
   requestMock.mockImplementation((method: string) => {
+    if (method === "wizard.start")
+      return Promise.resolve({
+        sessionId: "s1",
+        step: {
+          id: "fork",
+          type: "select",
+          initialValue: "recommended",
+          options: [
+            { label: "Run a local model", value: "local-model" },
+            { label: "Hosted", value: "recommended" },
+          ],
+        },
+      });
     if (method === "models.list") return Promise.resolve({ models: catalog });
     if (method === "models.auth.list") return Promise.resolve({ providers });
     if (method === "sessions.list")
@@ -83,6 +96,49 @@ describe("ModelsView", () => {
       defaultModel: null,
     });
     primeResponses();
+  });
+
+  it("uses the existing gateway for local setup and refreshes after returning", async () => {
+    const user = userEvent.setup();
+    helloMethods?.push("wizard.start");
+    render(<ModelsView />);
+    await user.click(screen.getByRole("button", { name: "Set up a local model" }));
+    const selected = await screen.findByRole("radio", { name: "Run a local model" });
+    expect((selected as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Cancel setup" }));
+    await user.click(await screen.findByRole("button", { name: "Return to Models & Keys" }));
+    expect(requestMock).toHaveBeenCalledWith("wizard.cancel", { sessionId: "s1" });
+    await waitFor(() => expect(requestMock).toHaveBeenCalledWith("models.list", { refresh: true }));
+  });
+
+  it("checks a pinned model without opening the key modal", async () => {
+    const user = userEvent.setup();
+    useModelsStore.setState({ authStatus: [] });
+    requestMock.mockImplementation(async (method: string) => {
+      if (method === "models.auth.list")
+        return {
+          providers: [
+            {
+              provider: "local-ollama",
+              profiles: [],
+              winningSource: "No key required",
+              keyless: true,
+              restricted: true,
+            },
+          ],
+        };
+      if (method === "models.auth.test")
+        return { result: { ok: true, model: "sample", latencyMs: 112 } };
+      return {};
+    });
+    render(<ModelsView />);
+    await user.click(await screen.findByRole("button", { name: "Test chat" }));
+    expect(requestMock).toHaveBeenCalledWith(
+      "models.auth.test",
+      { provider: "local-ollama" },
+      { timeoutMs: 150000 },
+    );
+    expect(screen.queryByText("Rotate")).toBeNull();
   });
 
   it("renders provider rows with provenance and cooldown state", async () => {

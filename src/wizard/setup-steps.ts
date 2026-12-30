@@ -186,6 +186,7 @@ const WEB_SEARCH_PASTE: Array<{
 export type SetupContext = {
   /** Effective config (load-time defaults applied): read current values here. */
   effective: BitterbotConfig;
+  existingInstall?: boolean;
   /** Keys setup may offer (names and masked suffixes only). */
   keys: DetectedKey[];
   /** Saved OAuth / token sign-ins, offered as "already signed in". */
@@ -206,6 +207,8 @@ export type PendingKey = {
 export type SetupDraft = {
   /** The config file being built (no load-time defaults). */
   config: BitterbotConfig;
+  local?: import("../agents/local-setup.js").LocalTest;
+  leavingLocal?: boolean;
   provider?: SetupProvider;
   /** Written to the provider's secret location at commit, never before. */
   pendingKey?: PendingKey;
@@ -458,7 +461,7 @@ const modelStep: SetupStepDef = {
   // A model already in the config file is kept unless the user picks
   // another one: recommended defaults and --non-interactive never replace it.
   recommended: (_ctx, draft) => {
-    if (!draft.provider || currentPrimary(draft.config)) {
+    if (!draft.provider || (!draft.leavingLocal && currentPrimary(draft.config))) {
       return "keep";
     }
     return SETUP_PROVIDERS[draft.provider].models[0]?.id;
@@ -985,25 +988,67 @@ export async function runSetupSteps(params: {
   let askedSteps = steps.filter((step) => !step.applies || step.applies(ctx));
   let useRecommended = !prompter || params.acceptRecommended === true;
   if (prompter && !useRecommended && !params.skipFork && !params.only) {
-    const lines = applicable.map((step) => `- ${step.describe(ctx, draft)}`);
-    const fork = await prompter.select({
-      message: [
-        "Recommended defaults:",
-        ...lines,
-        "",
-        "Bitterbot can run tools and act for you once connected; read SECURITY.md before enabling channels or the wallet.",
-      ].join("\n"),
-      options: [
-        {
-          value: "recommended",
-          label: "Use recommended defaults",
-          hint: "One click; change anything later in Settings",
-        },
-        { value: "custom", label: "Choose each step", hint: `${applicable.length} short steps` },
-      ],
-      initialValue: "recommended",
-    });
-    useRecommended = fork !== "custom";
+    for (;;) {
+      const lines = applicable.map((step) => `- ${step.describe(ctx, draft)}`);
+      const fork = await prompter.select({
+        message: [
+          "Where should your agent run? Choose local to skip cloud accounts and keys.",
+          "",
+          "Recommended defaults: hosted setup only",
+          ...lines,
+          "",
+          "Bitterbot can run tools and act for you once connected; read SECURITY.md before enabling channels or the wallet.",
+        ].join("\n"),
+        options: [
+          {
+            value: "local-model",
+            label: "Run a local model",
+            hint: "Check Ollama or LM Studio on the gateway • no API key",
+          },
+          {
+            value: "recommended",
+            label: "Use recommended defaults (hosted provider)",
+            hint: "One click; change anything later in Settings",
+          },
+          { value: "custom", label: "Choose each step", hint: `${applicable.length} short steps` },
+        ],
+        initialValue:
+          draft.config.models?.localOnly ||
+          (!ctx.existingInstall && !recommendedAuth(ctx, draft) && !params.presets?.auth)
+            ? "local-model"
+            : "recommended",
+      });
+      if (fork === "local-model") {
+        const { chooseLocalModel } = await import("./setup-local.js");
+        const result = await chooseLocalModel(
+          draft.config,
+          prompter,
+          ctx.existingInstall ?? Boolean(draft.config.agents?.defaults?.model),
+        );
+        if (!result) continue;
+        draft.local = result.test;
+        draft.config = result.config;
+        delete draft.pendingKey;
+        delete draft.authProfile;
+        delete draft.provider;
+        if (ctx.existingInstall) return draft;
+        return runSetupSteps({ ...params, only: ["vibe", "service"] });
+      }
+      if (fork !== "recommended" && fork !== "custom")
+        throw new WizardCancelledError("Invalid connection choice.");
+      if (draft.config.models?.localOnly) {
+        const allow = await prompter.confirm({
+          message:
+            "Remove the local AI restriction? Hosted providers, stored fallback models and previous agent overrides can send data off this machine.",
+          initialValue: false,
+        });
+        if (allow !== true) continue;
+        draft.leavingLocal = true;
+        delete draft.config.models.localOnly;
+      }
+      useRecommended = fork !== "custom";
+      break;
+    }
   }
   const asksUnderRecommended = (step: SetupStepDef) =>
     step.recommended(ctx, draft) === undefined || step.askUnderRecommended?.(ctx, draft) === true;

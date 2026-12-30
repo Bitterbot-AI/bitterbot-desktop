@@ -67,6 +67,18 @@ async function collectMemorySearchResults(cfg: BitterbotConfig): Promise<CheckRe
   // If a specific provider is configured (not "auto"), check only that one.
   if (resolved.provider !== "auto") {
     if (resolved.provider === "local") {
+      if (
+        cfg.models?.localOnly &&
+        resolved.local.autoDownload === false &&
+        (!resolved.local.modelPath || /^(hf:|https?:)/i.test(resolved.local.modelPath))
+      ) {
+        results.push(
+          info(
+            "Local chat is independent of recall. The embedding download is deferred. Set agents.defaults.memorySearch.local.modelPath to a file or allow autoDownload to enable semantic recall.",
+          ),
+        );
+        return results;
+      }
       if (hasLocalEmbeddings(resolved.local)) {
         results.push(ok("Embedding provider: local model file present."));
       } else {
@@ -77,7 +89,11 @@ async function collectMemorySearchResults(cfg: BitterbotConfig): Promise<CheckRe
               "",
               "Fix (pick one):",
               `- Install node-llama-cpp and set a local model path in config`,
-              `- Switch to a remote provider: ${formatCliCommand("bitterbot config set agents.defaults.memorySearch.provider openai")}`,
+              ...(cfg.models?.localOnly
+                ? []
+                : [
+                    `- Switch to a remote provider: ${formatCliCommand("bitterbot config set agents.defaults.memorySearch.provider openai")}`,
+                  ]),
               "",
               `Verify: ${formatCliCommand("bitterbot memory status --deep")}`,
             ].join("\n"),

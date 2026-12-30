@@ -48,6 +48,33 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+describe("local setup", () => {
+  it("offers official download links and sends only gateway-provided choices", () => {
+    const onAnswer = vi.fn();
+    render(
+      <SetupStepView
+        step={{
+          id: "step",
+          type: "select",
+          message: "Start a server",
+          data: { kind: "local-install" },
+          options: [{ value: "retry", label: "Check again" }],
+        }}
+        busy={false}
+        onAnswer={onAnswer}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Get Ollama" }).getAttribute("href")).toBe(
+      "https://ollama.com/download",
+    );
+    expect(screen.getByRole("link", { name: "Get LM Studio" }).getAttribute("rel")).toContain(
+      "noreferrer",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onAnswer).toHaveBeenCalledWith("retry");
+  });
+});
+
 describe("setup route helpers", () => {
   it("recognises /setup under any base path", () => {
     expect(isSetupPath("/setup")).toBe(true);

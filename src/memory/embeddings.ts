@@ -113,6 +113,16 @@ async function createLocalEmbeddingProvider(
 ): Promise<EmbeddingProvider> {
   const modelPath = options.local?.modelPath?.trim() || DEFAULT_LOCAL_MODEL;
   const modelCacheDir = options.local?.modelCacheDir?.trim();
+  if (options.local?.autoDownload === false && !canAutoSelectLocal(options)) {
+    // Keep the SQLite manager (including notes, governance and usage) available.
+    // Never manufacture vectors or mark an embedding job as successful.
+    const deferred = async (): Promise<never> => {
+      throw new Error(
+        "Local memory download deferred. Choose a local model file or allow the memory model download.",
+      );
+    };
+    return { id: "local", model: modelPath, embedQuery: deferred, embedBatch: deferred };
+  }
 
   // Lazy-load node-llama-cpp to keep startup light unless local is enabled.
   const { getLlama, resolveModelFile, LlamaLogLevel } = await importNodeLlamaCpp();
@@ -230,8 +240,8 @@ async function probeLocalEmbeddingStack(): Promise<{ ok: boolean; error?: string
 export async function createEmbeddingProvider(
   options: EmbeddingProviderOptions,
 ): Promise<EmbeddingProviderResult> {
-  const requestedProvider = options.provider;
-  const fallback = options.fallback;
+  const requestedProvider = options.config.models?.localOnly ? "local" : options.provider;
+  const fallback = options.config.models?.localOnly ? "none" : options.fallback;
 
   const createProvider = async (id: EmbeddingProviderId) => {
     if (id === "local") {

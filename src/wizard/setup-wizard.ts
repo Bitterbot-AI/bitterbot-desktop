@@ -218,6 +218,9 @@ export async function runSetupWizard(
   const base: BitterbotConfig = snapshot.exists ? snapshot.config : {};
   const keyEnv = deps.keyEnv ?? { env };
   const ctx: SetupContext = {
+    existingInstall:
+      snapshot.exists &&
+      !(await import("./onboarding.first-boot.js")).isFirstBootOnlyConfig(snapshot.resolved),
     effective: loadConfig(),
     keys: detectSetupKeys(keyEnv),
     profiles: detectSignedInProfiles(keyEnv.agentDir),
@@ -249,76 +252,87 @@ export async function runSetupWizard(
 
   let firstTurn: FirstTurnResult | undefined;
   let deferredKeys: string[] = [];
-  for (;;) {
-    await commitSetupKey(draft, ctx);
-    if (draft.notices.length > 0) {
-      await prompter.note(draft.notices.join("\n"), "Your previous key was kept");
-      draft.notices = [];
-    }
+  if (draft.leavingLocal) {
+    // The old route is still enforced until restart. Never make an ordinary
+    // first turn under a half-applied provider change.
     draft.config = finishConfig(draft.config);
-    const split = await splitRestartSensitive(base, draft.config);
-    deferredKeys = split.deferredKeys;
-    // Setup is "in progress" until Finish: a lost session leaves a config a
-    // new setup link may still complete (wizard.start's onboardingComplete).
-    deps.markInProgress?.();
-    await writeConfigFile(split.hot);
-    await ensureWorkspaceAndSessions(workspaceDir, quietRuntime, {
-      skipBootstrap: Boolean(draft.config.agents?.defaults?.skipBootstrap),
-      vibe: draft.answers.vibe ? vibeLevelOf(draft.answers.vibe) : undefined,
-    });
-    if (!draftHasCredential(draft) || !deps.runFirstTurn) {
-      await prompter.note(
-        draftHasCredential(draft)
-          ? "The first reply runs in the browser setup; open the Control UI to say hello."
-          : "No model key yet, so there is no first reply to show. Add a key in Settings, then say hello in Chat.",
-        "First reply",
-        { data: { kind: "first-turn", skipped: true } },
-      );
-      break;
-    }
-    firstTurn = await deps.runFirstTurn(loadConfig());
-    if (firstTurn.ok) {
-      await prompter.note(
-        `${firstTurn.reply}\n\nFirst reply in ${formatLatency(firstTurn.latencyMs)}${firstTurn.model ? ` from ${firstTurn.model}` : ""}.`,
-        "First reply",
-        {
-          data: {
-            kind: "first-turn",
-            ok: true,
-            latencyMs: firstTurn.latencyMs,
-            reply: firstTurn.reply,
-            model: firstTurn.model,
+    deferredKeys = (await splitRestartSensitive(base, draft.config)).deferredKeys;
+  } else if (draft.local) {
+    if (!ctx.existingInstall) draft.config = finishConfig(draft.config);
+    deferredKeys = (await splitRestartSensitive(base, draft.config)).deferredKeys;
+    const { candidate, latencyMs } = draft.local;
+    firstTurn = { ok: true, reply: "Local chat verified", model: candidate.id, latencyMs };
+  } else {
+    for (;;) {
+      await commitSetupKey(draft, ctx);
+      if (draft.notices.length > 0) {
+        await prompter.note(draft.notices.join("\n"), "Your previous key was kept");
+        draft.notices = [];
+      }
+      draft.config = finishConfig(draft.config);
+      const split = await splitRestartSensitive(base, draft.config);
+      deferredKeys = split.deferredKeys;
+      // Setup is "in progress" until Finish: a lost session leaves a config a
+      // new setup link may still complete (wizard.start's onboardingComplete).
+      deps.markInProgress?.();
+      await writeConfigFile(split.hot);
+      await ensureWorkspaceAndSessions(workspaceDir, quietRuntime, {
+        skipBootstrap: Boolean(draft.config.agents?.defaults?.skipBootstrap),
+        vibe: draft.answers.vibe ? vibeLevelOf(draft.answers.vibe) : undefined,
+      });
+      if (!draftHasCredential(draft) || !deps.runFirstTurn) {
+        await prompter.note(
+          draftHasCredential(draft)
+            ? "The first reply runs in the browser setup; open the Control UI to say hello."
+            : "No model key yet, so there is no first reply to show. Add a key in Settings, then say hello in Chat.",
+          "First reply",
+          { data: { kind: "first-turn", skipped: true } },
+        );
+        break;
+      }
+      firstTurn = await deps.runFirstTurn(loadConfig());
+      if (firstTurn.ok) {
+        await prompter.note(
+          `${firstTurn.reply}\n\nFirst reply in ${formatLatency(firstTurn.latencyMs)}${firstTurn.model ? ` from ${firstTurn.model}` : ""}.`,
+          "First reply",
+          {
+            data: {
+              kind: "first-turn",
+              ok: true,
+              latencyMs: firstTurn.latencyMs,
+              reply: firstTurn.reply,
+              model: firstTurn.model,
+            },
           },
+        );
+        break;
+      }
+      const next = await prompter.select({
+        message: `The test turn failed after ${formatLatency(firstTurn.latencyMs)}. The provider said:\n${firstTurn.error}`,
+        options: [
+          { value: "retry", label: "Retry", hint: "Run the test turn again" },
+          { value: "back", label: "Back", hint: "Choose a different key or model" },
+          { value: "skip", label: "Skip", hint: "Finish setup and fix it in Settings" },
+        ],
+        initialValue: "retry",
+        data: {
+          kind: "first-turn",
+          ok: false,
+          latencyMs: firstTurn.latencyMs,
+          error: firstTurn.error,
         },
-      );
-      break;
-    }
-    const next = await prompter.select({
-      message: `The test turn failed after ${formatLatency(firstTurn.latencyMs)}. The provider said:\n${firstTurn.error}`,
-      options: [
-        { value: "retry", label: "Retry", hint: "Run the test turn again" },
-        { value: "back", label: "Back", hint: "Choose a different key or model" },
-        { value: "skip", label: "Skip", hint: "Finish setup and fix it in Settings" },
-      ],
-      initialValue: "retry",
-      data: {
-        kind: "first-turn",
-        ok: false,
-        latencyMs: firstTurn.latencyMs,
-        error: firstTurn.error,
-      },
-    });
-    if (next === "back") {
-      // The commit above moved the chosen key (an env key is now a saved
-      // one): offer what is there now, not the list from the start.
-      refreshSetupCredentials(ctx);
-      await runSetupSteps({ ctx, draft, prompter, only: ["auth", "model"] });
-    } else if (next !== "retry") {
-      break;
+      });
+      if (next === "back") {
+        // The commit above moved the chosen key (an env key is now a saved
+        // one): offer what is there now, not the list from the start.
+        refreshSetupCredentials(ctx);
+        await runSetupSteps({ ctx, draft, prompter, only: ["auth", "model"] });
+      } else if (next !== "retry") {
+        break;
+      }
     }
   }
-
-  if (deps.collectDoctorSummary) {
+  if (!draft.local && !draft.leavingLocal && deps.collectDoctorSummary) {
     const summary = await deps.collectDoctorSummary(
       mergeDeferred(loadConfig(), draft.config, deferredKeys),
     );
@@ -327,12 +341,16 @@ export async function runSetupWizard(
     });
   }
 
-  // "Keep running": install before the Done screen so it can say how it went.
+  // Existing hosted setup reports service installation on Done. Local changes
+  // wait for Finish and a fresh revision check before installing anything.
   // The service's gateway waits for this one to hand over its port at Finish.
   let service: ServiceOutcome;
-  if (draft.installService && deps.installService) {
+  const deferInstall = Boolean(
+    (draft.local || draft.leavingLocal) && draft.installService && deps.installService,
+  );
+  if (!deferInstall && draft.installService && deps.installService) {
     const result = await deps.installService(
-      mergeDeferred(loadConfig(), draft.config, deferredKeys),
+      draft.local ? draft.config : mergeDeferred(loadConfig(), draft.config, deferredKeys),
     );
     service = result.ok
       ? { state: "installed", label: result.label }
@@ -349,8 +367,12 @@ export async function runSetupWizard(
 
   await prompter.note(
     [
-      "Setup is complete.",
-      describeService(service),
+      draft.local
+        ? "Ready to save " +
+          draft.local.candidate.id +
+          ". Finish to apply your local model settings. If the gateway restarts, reconnect before sending a message."
+        : "Setup is complete.",
+      deferInstall ? "Finish will also install the background service." : describeService(service),
       draft.channelsNext
         ? "Next: connect a chat channel from the Channels page."
         : "Chat with your agent in the Control UI. Channels, keys and every setting stay editable in Settings.",
@@ -365,12 +387,37 @@ export async function runSetupWizard(
       data: {
         kind: "done",
         channelsNext: draft.channelsNext,
-        restart: deferredKeys.length > 0 || service.state === "installed",
-        service,
+        restart: deferInstall || deferredKeys.length > 0 || service.state === "installed",
+        service: deferInstall ? undefined : service,
       },
     },
   );
-  await writeConfigFile(draft.config);
+  if (draft.local || draft.leavingLocal) {
+    if (draft.local) await (await import("../agents/local-setup.js")).recheckLocalTest(draft.local);
+    prompter.signal?.throwIfAborted();
+    if ((await readConfigFileSnapshot()).hash !== snapshot.hash)
+      throw new Error("Settings changed during setup. Start again.");
+    if (draft.leavingLocal) await commitSetupKey(draft, ctx);
+    if (deferInstall && deps.installService) {
+      const installed = await deps.installService(draft.config);
+      service = installed.ok
+        ? { state: "installed", label: installed.label }
+        : { state: "failed", label: installed.label, error: installed.error };
+      if (service.state === "failed")
+        await prompter.note(describeService(service), "Background service");
+    }
+    prompter.signal?.throwIfAborted();
+    if (!ctx.existingInstall) deps.markInProgress?.();
+    await writeConfigFile(draft.config, { expectedHash: snapshot.hash });
+    (await import("../agents/model-catalog.js")).invalidateModelCatalog();
+    if (!ctx.existingInstall)
+      await ensureWorkspaceAndSessions(workspaceDir, quietRuntime, {
+        skipBootstrap: Boolean(draft.config.agents?.defaults?.skipBootstrap),
+        vibe: draft.answers.vibe ? vibeLevelOf(draft.answers.vibe) : undefined,
+      });
+  } else {
+    await writeConfigFile(draft.config);
+  }
   deps.onComplete?.();
   if (service.state === "installed") {
     deps.onHandover?.();

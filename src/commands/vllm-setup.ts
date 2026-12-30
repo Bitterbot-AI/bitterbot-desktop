@@ -1,4 +1,5 @@
 import { upsertAuthProfileWithLock } from "../agents/auth-profiles.js";
+import { compatibleBaseUrl, privateModelEndpoint } from "../agents/local-route.js";
 import type { BitterbotConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 
@@ -24,9 +25,10 @@ export async function promptAndConfigureVllm(params: {
     validate: (value) => (value?.trim() ? undefined : "Required"),
   });
   const apiKeyRaw = await params.prompter.text({
-    message: "vLLM API key",
-    placeholder: "sk-... (or any non-empty string)",
-    validate: (value) => (value?.trim() ? undefined : "Required"),
+    message: "vLLM API key (optional for a private server)",
+    sensitive: true,
+    validate: (value) =>
+      value?.trim() || privateModelEndpoint(baseUrlRaw) ? undefined : "Required for remote servers",
   });
   const modelIdRaw = await params.prompter.text({
     message: "vLLM model",
@@ -34,18 +36,18 @@ export async function promptAndConfigureVllm(params: {
     validate: (value) => (value?.trim() ? undefined : "Required"),
   });
 
-  const baseUrl = String(baseUrlRaw ?? "")
-    .trim()
-    .replace(/\/+$/, "");
+  const baseUrl = compatibleBaseUrl(baseUrlRaw);
   const apiKey = String(apiKeyRaw ?? "").trim();
   const modelId = String(modelIdRaw ?? "").trim();
   const modelRef = `vllm/${modelId}`;
 
-  await upsertAuthProfileWithLock({
-    profileId: "vllm:default",
-    credential: { type: "api_key", provider: "vllm", key: apiKey },
-    agentDir: params.agentDir,
-  });
+  if (!apiKey && !privateModelEndpoint(baseUrl)) throw new Error("Remote vLLM requires a key.");
+  if (apiKey)
+    await upsertAuthProfileWithLock({
+      profileId: "vllm:default",
+      credential: { type: "api_key", provider: "vllm", key: apiKey },
+      agentDir: params.agentDir,
+    });
 
   const nextConfig: BitterbotConfig = {
     ...params.cfg,
@@ -57,7 +59,9 @@ export async function promptAndConfigureVllm(params: {
         vllm: {
           baseUrl,
           api: "openai-completions",
-          apiKey: "VLLM_API_KEY",
+          ...(apiKey
+            ? { apiKey: "VLLM_API_KEY" }
+            : { auth: "none" as const, localTools: "off" as const }),
           models: [
             {
               id: modelId,
@@ -65,7 +69,7 @@ export async function promptAndConfigureVllm(params: {
               reasoning: false,
               input: ["text"],
               cost: VLLM_DEFAULT_COST,
-              contextWindow: VLLM_DEFAULT_CONTEXT_WINDOW,
+              contextWindow: apiKey ? VLLM_DEFAULT_CONTEXT_WINDOW : 16384,
               maxTokens: VLLM_DEFAULT_MAX_TOKENS,
             },
           ],

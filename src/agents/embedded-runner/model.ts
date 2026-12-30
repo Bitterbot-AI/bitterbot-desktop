@@ -3,6 +3,7 @@ import type { BitterbotConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.js";
 import { resolveBitterbotAgentDir } from "../agent-paths.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
+import { checkedModel, permitsModel } from "../local-route.js";
 import { buildModelAliasLines } from "../model-alias-lines.js";
 import { normalizeModelCompat } from "../model-compat.js";
 import { resolveForwardCompatModel } from "../model-forward-compat.js";
@@ -59,6 +60,39 @@ export function resolveModel(
   const retired = retiredProviderError(provider, modelId);
   if (retired) {
     return { error: retired, authStorage, modelRegistry };
+  }
+  if (!permitsModel(cfg, provider, modelId)) {
+    return {
+      error: "This model is outside the local inference policy.",
+      authStorage,
+      modelRegistry,
+    };
+  }
+  // A keyless endpoint must be explicitly present in the live config. Never
+  // borrow defaults from a different model or use a stale registry endpoint.
+  const entry = cfg?.models?.providers?.[provider];
+  if (entry?.auth === "none" || cfg?.models?.localOnly) {
+    const item = entry?.models.find((m) => m.id === modelId);
+    if (!item || !entry?.api)
+      return { error: "Local model no longer configured.", authStorage, modelRegistry };
+    try {
+      const model = checkedModel(
+        cfg,
+        normalizeModelCompat({
+          ...item,
+          provider,
+          baseUrl: entry.baseUrl,
+          api: entry.api,
+        } as Model<Api>),
+      );
+      return { model, authStorage, modelRegistry };
+    } catch (err) {
+      return {
+        error: err instanceof Error ? err.message : "Invalid local model",
+        authStorage,
+        modelRegistry,
+      };
+    }
   }
   const model = modelRegistry.find(provider, modelId) as Model<Api> | null;
   if (!model) {

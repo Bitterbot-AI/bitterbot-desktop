@@ -63,6 +63,10 @@ function applyOpenAICodexSparkFallback(models: ModelCatalogEntry[]): void {
   });
 }
 
+export function invalidateModelCatalog() {
+  modelCatalogPromise = null;
+}
+
 export function resetModelCatalogCacheForTest() {
   modelCatalogPromise = null;
   hasLoggedModelCatalogError = false;
@@ -78,6 +82,23 @@ export async function loadModelCatalog(params?: {
   config?: BitterbotConfig;
   useCache?: boolean;
 }): Promise<ModelCatalogEntry[]> {
+  const scope = params?.config ?? loadConfig();
+  if (scope.models?.localOnly) {
+    const pin = scope.models.localOnly;
+    const model = scope.models.providers?.[pin.provider]?.models.find((m) => m.id === pin.model);
+    return model
+      ? [
+          {
+            provider: pin.provider,
+            id: model.id,
+            name: model.name,
+            input: model.input,
+            contextWindow: model.contextWindow,
+            reasoning: model.reasoning,
+          },
+        ]
+      : [];
+  }
   if (params?.useCache === false) {
     modelCatalogPromise = null;
   }
@@ -96,7 +117,7 @@ export async function loadModelCatalog(params?: {
         return a.name.localeCompare(b.name);
       });
     try {
-      const cfg = params?.config ?? loadConfig();
+      const cfg = scope;
       await ensureBitterbotModelsJson(cfg);
       await (
         await import("./runtime/models/auth-json.js")

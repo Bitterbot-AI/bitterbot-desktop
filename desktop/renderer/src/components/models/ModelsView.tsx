@@ -7,6 +7,7 @@ import {
   type ProviderAuthStatus,
   useModelsStore,
 } from "../../stores/models-store";
+import { SetupWizard } from "../setup/SetupWizard";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
@@ -45,6 +46,7 @@ export function ModelsView() {
   const testKey = useModelsStore((s) => s.testKey);
   const deleteProfile = useModelsStore((s) => s.deleteProfile);
 
+  const [settingUp, setSettingUp] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalProvider, setModalProvider] = useState<string | undefined>(undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -77,10 +79,19 @@ export function ModelsView() {
     }
   };
 
-  const handleProbeStored = async (provider: string) => {
+  const handleProbeStored = async (provider: string, local = false) => {
     setProbing(provider);
     try {
-      const result = await testKey({ provider });
+      const result = await testKey({ provider }, local ? 150000 : undefined);
+      if (local) {
+        if (result.ok)
+          toast.success("Local chat verified", {
+            description:
+              result.model + " replied in " + ((result.latencyMs ?? 0) / 1000).toFixed(1) + " s.",
+          });
+        else toast.error("Local chat unavailable", { description: result.error });
+        return;
+      }
       if (result.ok) {
         toast.success(`${provider}: credential verified`, {
           description: result.error,
@@ -120,6 +131,19 @@ export function ModelsView() {
     setModalOpen(true);
   };
 
+  if (settingUp) {
+    return (
+      <SetupWizard
+        connectedRequest={useGatewayStore.getState().request}
+        onReturn={() => {
+          setSettingUp(false);
+          void loadCatalog({ force: true });
+          void loadDefaultModel();
+          if (authSupported) void loadAuthStatus();
+        }}
+      />
+    );
+  }
   const groups = groupCatalogByProvider(catalog);
   const configured = authStatus.filter((p) => p.winningSource !== null);
   const unconfigured = authStatus.filter((p) => p.winningSource === null);
@@ -131,9 +155,18 @@ export function ModelsView() {
         <div>
           <h1 className="text-2xl font-semibold">Models &amp; Keys</h1>
           <p className="text-sm text-muted-foreground">
-            Switch the default model and manage provider credentials. Changes apply live.
+            Switch the default model and manage provider credentials. Local inference restrictions
+            may restart the gateway.
           </p>
         </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={status !== "connected" || (methods && !methods.includes("wizard.start"))}
+          onClick={() => setSettingUp(true)}
+        >
+          Set up a local model
+        </Button>
         <Button size="sm" onClick={() => openModal()}>
           <Plus className="h-3.5 w-3.5 mr-1" /> Add key
         </Button>
@@ -244,7 +277,7 @@ export function ModelsView() {
                 status={p}
                 probing={probing === p.provider}
                 onAddKey={() => openModal(p.provider)}
-                onProbe={() => void handleProbeStored(p.provider)}
+                onProbe={() => void handleProbeStored(p.provider, p.restricted)}
                 onDelete={(profileId) => void handleDelete(profileId)}
               />
             ))}
@@ -290,17 +323,28 @@ function ProviderRow({
                 retired
               </Badge>
             )}
+            {status.keyless && (
+              <Badge variant="outline">
+                {status.restricted ? "Restricted to this model" : "Keyless"}
+              </Badge>
+            )}
             {status.envPresent && <Badge variant="outline">env</Badge>}
             {status.configKeyPresent && <Badge variant="outline">config</Badge>}
             {!hasCredentials && <Badge variant="secondary">no key</Badge>}
           </div>
           <div className="flex items-center gap-1">
-            {hasCredentials && !status.retired && (
+            {hasCredentials && !status.retired && (!status.keyless || status.restricted) && (
               <Button size="sm" variant="ghost" onClick={onProbe} disabled={probing}>
-                {probing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Test"}
+                {probing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : status.restricted ? (
+                  "Test chat"
+                ) : (
+                  "Test"
+                )}
               </Button>
             )}
-            {!status.retired && (
+            {!status.retired && !status.keyless && (
               <Button size="sm" variant="outline" onClick={onAddKey}>
                 <Plus className="h-3 w-3 mr-1" />
                 {hasCredentials ? "Rotate" : "Add key"}

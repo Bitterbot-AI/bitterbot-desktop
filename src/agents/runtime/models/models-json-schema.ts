@@ -240,6 +240,7 @@ const ModelOverrideSchema = object({
 });
 
 const ProviderConfigSchema = object({
+  auth: optional(string({ minLength: 1 })),
   name: optional(string({ minLength: 1 })),
   baseUrl: optional(string({ minLength: 1 })),
   apiKey: optional(string({ minLength: 1 })),
@@ -294,6 +295,7 @@ export type ModelOverride = {
 };
 
 export type ProviderConfig = {
+  auth?: string;
   name?: string;
   baseUrl?: string;
   apiKey?: string;

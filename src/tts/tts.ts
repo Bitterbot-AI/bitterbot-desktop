@@ -536,6 +536,8 @@ export async function textToSpeech(params: {
   channel?: string;
   overrides?: TtsDirectiveOverrides;
 }): Promise<TtsResult> {
+  if (params.cfg.models?.localOnly)
+    return { success: false, error: "Speech providers are disabled for local inference." };
   const config = resolveTtsConfig(params.cfg);
   const prefsPath = params.prefsPath ?? resolveTtsPrefsPath(config);
   const channelId = resolveChannelId(params.channel);
@@ -700,6 +702,8 @@ export async function textToSpeechTelephony(params: {
   cfg: BitterbotConfig;
   prefsPath?: string;
 }): Promise<TtsTelephonyResult> {
+  if (params.cfg.models?.localOnly)
+    return { success: false, error: "Speech providers are disabled for local inference." };
   const config = resolveTtsConfig(params.cfg);
   const prefsPath = params.prefsPath ?? resolveTtsPrefsPath(config);
 
@@ -792,6 +796,7 @@ export async function maybeApplyTtsToPayload(params: {
   inboundAudio?: boolean;
   ttsAuto?: string;
 }): Promise<ReplyPayload> {
+  if (params.cfg.models?.localOnly) return params.payload;
   const config = resolveTtsConfig(params.cfg);
   const prefsPath = resolveTtsPrefsPath(config);
   const autoMode = resolveTtsAutoMode({

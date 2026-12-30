@@ -33,5 +33,19 @@ export async function runNonInteractiveOnboarding(
     return;
   }
 
-  await runNonInteractiveOnboardingLocal({ opts, runtime, baseConfig });
+  await runNonInteractiveOnboardingLocal({
+    opts,
+    runtime,
+    baseConfig,
+    ...(opts.localModel
+      ? {
+          expectedHash: snapshot.hash,
+          existingInstall:
+            snapshot.exists &&
+            !(await import("../wizard/onboarding.first-boot.js")).isFirstBootOnlyConfig(
+              snapshot.resolved,
+            ),
+        }
+      : {}),
+  });
 }

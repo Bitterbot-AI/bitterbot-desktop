@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkKeylessProvider, LOCAL_RUNTIMES, isHostedTag } from "../agents/local-route.js";
 import { isSafeExecutableValue } from "../infra/exec-safety.js";
 import { createAllowDenyChannelRulesSchema } from "./zod-schema.allowdeny.js";
 import { sensitive } from "./zod-schema.sensitive.js";
@@ -60,14 +61,32 @@ export const ModelProviderSchema = z
     baseUrl: z.string().min(1),
     apiKey: z.string().optional().register(sensitive),
     auth: z
-      .union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")])
+      .union([
+        z.literal("api-key"),
+        z.literal("aws-sdk"),
+        z.literal("oauth"),
+        z.literal("token"),
+        z.literal("none"),
+      ])
       .optional(),
     api: ModelApiSchema.optional(),
     headers: z.record(z.string(), z.string()).optional(),
     authHeader: z.boolean().optional(),
+    localTools: z.enum(["off", "read"]).optional(),
     models: z.array(ModelDefinitionSchema),
   })
-  .strict();
+  .strict()
+  .superRefine((provider, ctx) => {
+    if (provider.auth !== "none") return;
+    try {
+      checkKeylessProvider(provider);
+    } catch {
+      ctx.addIssue({
+        code: "custom",
+        message: "Keyless inference needs a local or private chat endpoint without credentials.",
+      });
+    }
+  });
 
 export const BedrockDiscoverySchema = z
   .object({
@@ -95,8 +114,38 @@ export const ModelsConfigSchema = z
     providers: z.record(z.string(), ModelProviderSchema).optional(),
     bedrockDiscovery: BedrockDiscoverySchema,
     liveDiscovery: LiveModelDiscoverySchema,
+    localOnly: z
+      .object({
+        provider: z.string().min(1),
+        model: z.string().min(1),
+        baseUrl: z.string().url(),
+        api: z.enum(["ollama", "openai-completions"]),
+        digest: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
+  .superRefine((models, ctx) => {
+    const pin = models.localOnly;
+    if (!pin) return;
+    const route = models.providers?.[pin.provider];
+    if (
+      route?.auth !== "none" ||
+      route.api !== pin.api ||
+      route.baseUrl !== pin.baseUrl ||
+      isHostedTag(pin.model) ||
+      !Object.values(LOCAL_RUNTIMES).some((r) => r.api === pin.api && r.baseUrl === pin.baseUrl) ||
+      (pin.api === "ollama" && !pin.digest) ||
+      !route.models.some((m) => m.id === pin.model)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["localOnly"],
+        message: "The restricted model must match a configured local runtime. Run setup again.",
+      });
+    }
+  })
   .optional();
 
 export const GroupChatSchema = z

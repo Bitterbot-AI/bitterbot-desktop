@@ -65,6 +65,8 @@ export async function runCliAgent(params: {
   messageProvider?: string | null;
   senderIsOwner?: boolean;
 }): Promise<EmbeddedPiRunResult> {
+  if (params.config?.models?.localOnly)
+    throw new Error("External model commands are disabled for local inference.");
   const started = Date.now();
   const workspaceResolution = resolveRunWorkspaceDir({
     workspaceDir: params.workspaceDir,

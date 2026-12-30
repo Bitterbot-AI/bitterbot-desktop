@@ -45,11 +45,12 @@ export function GetStartedCard({ channelsConfigured }: { channelsConfigured: boo
           profiles?: unknown[];
           envPresent?: boolean;
           configKeyPresent?: boolean;
+          keyless?: boolean;
         }>;
       }>("models.auth.list", {});
       setKeyConfigured(
         (auth.providers ?? []).some(
-          (p) => (p.profiles?.length ?? 0) > 0 || p.envPresent || p.configKeyPresent,
+          (p) => (p.profiles?.length ?? 0) > 0 || p.envPresent || p.configKeyPresent || p.keyless,
         ),
       );
     } catch {
@@ -76,7 +77,7 @@ export function GetStartedCard({ channelsConfigured }: { channelsConfigured: boo
   const steps: Step[] = [
     {
       id: "key",
-      label: "Add a model provider key",
+      label: "Connect a local model or add a provider key",
       done: keyConfigured === true,
       tab: "models",
       cta: "Models & Keys",

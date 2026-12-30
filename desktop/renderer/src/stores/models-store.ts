@@ -56,6 +56,8 @@ export interface ProviderAuthStatus {
   envPresent: boolean;
   envSource?: string;
   configKeyPresent: boolean;
+  keyless?: boolean;
+  restricted?: boolean;
   winningSource: string | null;
   /** Provider removed upstream; listed only so a stale profile can be deleted. */
   retired?: string;
@@ -64,6 +66,8 @@ export interface ProviderAuthStatus {
 export interface AuthProbeResult {
   ok: boolean;
   status?: number;
+  latencyMs?: number;
+  model?: string;
   error?: string;
   unsupported?: boolean;
 }
@@ -87,12 +91,15 @@ interface ModelsState {
   loadAuthStatus: () => Promise<void>;
   loadDefaultModel: () => Promise<void>;
   setDefaultModel: (modelRef: string) => Promise<void>;
-  testKey: (params: {
-    provider: string;
-    apiKey?: string;
-    profileId?: string;
-    baseUrl?: string;
-  }) => Promise<AuthProbeResult>;
+  testKey: (
+    params: {
+      provider: string;
+      apiKey?: string;
+      profileId?: string;
+      baseUrl?: string;
+    },
+    timeoutMs?: number,
+  ) => Promise<AuthProbeResult>;
   saveKey: (params: {
     provider: string;
     name?: string;
@@ -170,7 +177,10 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     set({ catalogLoading: true });
     try {
       const { request, client } = useGatewayStore.getState();
-      const res = await request<{ models?: ModelCatalogEntry[] }>("models.list", {});
+      const res = await request<{ models?: ModelCatalogEntry[] }>(
+        "models.list",
+        opts?.force ? { refresh: true } : {},
+      );
       if (client !== useGatewayStore.getState().client) return;
       set({
         catalog: Array.isArray(res?.models) ? res.models : [],
@@ -292,9 +302,12 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     await get().loadDefaultModel();
   },
 
-  testKey: async (params) => {
+  testKey: async (params, timeoutMs) => {
     const request = useGatewayStore.getState().request;
-    const res = await request<{ result?: AuthProbeResult }>("models.auth.test", params);
+    type ProbeResponse = { result?: AuthProbeResult };
+    const res = timeoutMs
+      ? await request<ProbeResponse>("models.auth.test", params, { timeoutMs })
+      : await request<ProbeResponse>("models.auth.test", params);
     return res?.result ?? { ok: false, error: "empty probe response" };
   },
 

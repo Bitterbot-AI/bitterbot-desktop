@@ -62,7 +62,13 @@ function resolveProviderAuthOverride(
 ): ModelProviderAuthMode | undefined {
   const entry = resolveProviderConfig(cfg, provider);
   const auth = entry?.auth;
-  if (auth === "api-key" || auth === "aws-sdk" || auth === "oauth" || auth === "token") {
+  if (
+    auth === "api-key" ||
+    auth === "aws-sdk" ||
+    auth === "none" ||
+    auth === "oauth" ||
+    auth === "token"
+  ) {
     return auth;
   }
   return undefined;
@@ -130,7 +136,7 @@ export type ResolvedProviderAuth = {
   apiKey?: string;
   profileId?: string;
   source: string;
-  mode: "api-key" | "oauth" | "token" | "aws-sdk";
+  mode: ModelProviderAuthMode;
 };
 
 export async function resolveApiKeyForProvider(params: {
@@ -142,6 +148,11 @@ export async function resolveApiKeyForProvider(params: {
   agentDir?: string;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+  if (cfg?.models?.localOnly && provider !== cfg.models.localOnly.provider)
+    throw new Error("Provider blocked by the local inference policy.");
+  if (resolveProviderAuthOverride(cfg, provider) === "none") {
+    return { mode: "none", source: "keyless endpoint" };
+  }
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
 
   if (profileId) {
@@ -249,7 +260,7 @@ export async function resolveApiKeyForProvider(params: {
 }
 
 export type EnvApiKeyResult = { apiKey: string; source: string };
-export type ModelAuthMode = "api-key" | "oauth" | "token" | "mixed" | "aws-sdk" | "unknown";
+export type ModelAuthMode = ModelProviderAuthMode | "mixed" | "unknown";
 
 export function resolveEnvApiKey(provider: string): EnvApiKeyResult | null {
   const normalized = normalizeProviderId(provider);
@@ -304,6 +315,7 @@ export function resolveModelAuthMode(
   }
 
   const authOverride = resolveProviderAuthOverride(cfg, resolved);
+  if (authOverride === "none") return "none";
   if (authOverride === "aws-sdk") {
     return "aws-sdk";
   }

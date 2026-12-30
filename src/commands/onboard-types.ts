@@ -134,6 +134,8 @@ export type OnboardOptions = {
   opencodeZenApiKey?: string;
   xaiApiKey?: string;
   qianfanApiKey?: string;
+  localModel?: string;
+  localMemoryDownload?: boolean;
   customBaseUrl?: string;
   customApiKey?: string;
   customModelId?: string;

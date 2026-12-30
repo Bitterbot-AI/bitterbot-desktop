@@ -43,9 +43,9 @@ import {
 } from "../embedded-helpers.js";
 import { resolveEndocrineState } from "../endocrine-state.js";
 import { resolveIdentityName } from "../identity.js";
+import { localTransport } from "../local-transport.js";
 import { getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { ensureBitterbotModelsJson } from "../models-config.js";
-import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "../ollama-stream.js";
 import { compressOldMessages } from "../progressive-compression.js";
 import { openTranscript } from "../runtime/open-transcript.js";
 import { createOwnedSession } from "../runtime/session/create.js";
@@ -319,7 +319,7 @@ export async function compactEmbeddedPiSessionDirect(
     });
 
     if (!apiKeyInfo.apiKey) {
-      if (apiKeyInfo.mode !== "aws-sdk") {
+      if (apiKeyInfo.mode !== "aws-sdk" && apiKeyInfo.mode !== "none") {
         throw new Error(
           `No API key resolved for provider "${model.provider}" (auth mode: ${apiKeyInfo.mode}).`,
         );
@@ -397,29 +397,31 @@ export async function compactEmbeddedPiSessionDirect(
       warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
     });
     const runAbortController = new AbortController();
-    const toolsRaw = createBitterbotCodingTools({
-      exec: {
-        elevated: params.bashElevated,
-      },
-      sandbox,
-      messageProvider: params.messageChannel ?? params.messageProvider,
-      agentAccountId: params.agentAccountId,
-      sessionKey: params.sessionKey ?? params.sessionId,
-      sessionId: params.sessionId,
-      sessionFile: params.sessionFile,
-      groupId: params.groupId,
-      groupChannel: params.groupChannel,
-      groupSpace: params.groupSpace,
-      spawnedBy: params.spawnedBy,
-      senderIsOwner: params.senderIsOwner,
-      agentDir,
-      workspaceDir: effectiveWorkspace,
-      config: params.config,
-      abortSignal: runAbortController.signal,
-      modelProvider: model.provider,
-      modelId,
-      modelAuthMode: resolveModelAuthMode(model.provider, params.config),
-    });
+    const toolsRaw = params.config?.models?.providers?.[provider]?.localTools
+      ? []
+      : createBitterbotCodingTools({
+          exec: {
+            elevated: params.bashElevated,
+          },
+          sandbox,
+          messageProvider: params.messageChannel ?? params.messageProvider,
+          agentAccountId: params.agentAccountId,
+          sessionKey: params.sessionKey ?? params.sessionId,
+          sessionId: params.sessionId,
+          sessionFile: params.sessionFile,
+          groupId: params.groupId,
+          groupChannel: params.groupChannel,
+          groupSpace: params.groupSpace,
+          spawnedBy: params.spawnedBy,
+          senderIsOwner: params.senderIsOwner,
+          agentDir,
+          workspaceDir: effectiveWorkspace,
+          config: params.config,
+          abortSignal: runAbortController.signal,
+          modelProvider: model.provider,
+          modelId,
+          modelAuthMode: resolveModelAuthMode(model.provider, params.config),
+        });
     const tools = sanitizeToolsForGoogle({ tools: toolsRaw, provider });
     logToolSchemasForGoogle({ tools, provider });
     const machineName = await getMachineDisplayName();
@@ -606,17 +608,7 @@ export async function compactEmbeddedPiSessionDirect(
           modelRegistry.find(targetProvider, targetModelId),
         log: (message) => log.info(`[runtime] compaction diagId=${diagId} ${message}`),
       });
-      if (model.api === "ollama") {
-        const providerConfig = params.config?.models?.providers?.[model.provider];
-        const modelBaseUrl = typeof model.baseUrl === "string" ? model.baseUrl.trim() : "";
-        const providerBaseUrl =
-          typeof providerConfig?.baseUrl === "string" ? providerConfig.baseUrl.trim() : "";
-        session.agent.streamFn = createOllamaStreamFn(
-          modelBaseUrl || providerBaseUrl || OLLAMA_NATIVE_BASE_URL,
-        );
-      } else {
-        session.agent.streamFn = streamSimple;
-      }
+      session.agent.streamFn = localTransport(params.config, model) ?? streamSimple;
       applyExtraParamsToAgent(session.agent, params.config, provider, modelId);
       session.agent.streamFn = withSessionRequestAuth(session.agent.streamFn, modelRegistry);
 

@@ -176,6 +176,10 @@ export function applyDefaultModelPrimaryUpdate(params: {
 }): BitterbotConfig {
   const resolved = resolveModelTarget({ raw: params.modelRaw, cfg: params.cfg });
   const key = `${resolved.provider}/${resolved.model}`;
+  const pin = params.cfg.models?.localOnly;
+  if (pin && (pin.provider !== resolved.provider || pin.model !== resolved.model)) {
+    throw new Error("Local inference is restricted. Change the connection in Models & Keys first.");
+  }
 
   const nextModels = { ...params.cfg.agents?.defaults?.models };
   if (!nextModels[key]) {

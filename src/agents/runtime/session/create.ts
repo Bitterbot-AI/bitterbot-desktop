@@ -75,7 +75,7 @@ export function resolveCompactionPolicy(params: {
 }): CompactionPolicy {
   const summary = createSummaryCompactionPolicy();
   const compaction = resolveAgentCompaction(params.config, params.agentId);
-  if (compaction.policy !== "offload") {
+  if (params.config?.models?.localOnly || compaction.policy !== "offload") {
     return summary;
   }
   const offload = compaction.offload;
@@ -107,6 +107,15 @@ export function createOwnedSession(params: CreateOwnedSessionParams): AgentSessi
       Math.ceil(session.systemPrompt.length / 4) + estimateToolTokens(session.agent.state.tools)
     );
   };
+  const local = params.config?.models?.providers?.[params.model.provider]?.auth === "none";
+  const window = params.model.contextWindow;
+  const reserve = Math.max(
+    params.model.maxTokens,
+    Math.floor(window / 5),
+    params.config?.agents?.defaults?.compaction?.reserveTokensFloor ?? 0,
+  );
+  if (local && reserve >= window)
+    throw new Error("Local compaction reserve exceeds the model context.");
   const session = new AgentSession({
     model: params.model,
     thinkingLevel: params.thinkingLevel,
@@ -116,10 +125,13 @@ export function createOwnedSession(params: CreateOwnedSessionParams): AgentSessi
     settings: {
       compaction: {
         // Floor from `agents.defaults.compaction.reserveTokensFloor`.
-        reserveTokens: Math.max(
-          DEFAULT_SESSION_SETTINGS.compaction.reserveTokens,
-          resolveCompactionReserveTokensFloor(params.config),
-        ),
+        ...(local ? { keepRecentTokens: Math.min(8192, Math.floor((window - reserve) / 3)) } : {}),
+        reserveTokens: local
+          ? reserve
+          : Math.max(
+              DEFAULT_SESSION_SETTINGS.compaction.reserveTokens,
+              resolveCompactionReserveTokensFloor(params.config),
+            ),
       },
     },
     resolveRequestAuth: params.resolveRequestAuth,

@@ -10,33 +10,11 @@ title: "vLLM"
 
 vLLM can serve open-source (and some custom) models via an **OpenAI-compatible** HTTP API. Bitterbot can connect to vLLM using the `openai-completions` API.
 
-Bitterbot can also **auto-discover** available models from vLLM when you opt in with `VLLM_API_KEY` (any value works if your server doesn’t enforce auth) and you do not define an explicit `models.providers.vllm` entry.
-
 ## Quick start
 
-1. Start vLLM with an OpenAI-compatible server.
+Start the compatible server, then run `bitterbot onboard --no-browser` and select advanced setup. Choose vLLM and enter the base URL (usually `http://127.0.0.1:8000/v1`) and the full served model ID. Leave the key blank for an unauthenticated private server. A protected server needs its real key.
 
-Your base URL should expose `/v1` endpoints (e.g. `/v1/models`, `/v1/chat/completions`). vLLM commonly runs on:
-
-- `http://127.0.0.1:8000/v1`
-
-2. Opt in (any value works if no auth is configured):
-
-```bash
-export VLLM_API_KEY="vllm-local"
-```
-
-3. Select a model (replace with one of your vLLM model IDs):
-
-```json5
-{
-  agents: {
-    defaults: {
-      model: { primary: "vllm/your-model-id" },
-    },
-  },
-}
-```
+Check that the served context is at least 16,384 tokens, then test chat. Manual keyless setup starts with tools off. See [local models](/gateway/local-models) for the explicit configuration and the distinction between a private endpoint and a local restriction.
 
 ## Model discovery (implicit provider)
 

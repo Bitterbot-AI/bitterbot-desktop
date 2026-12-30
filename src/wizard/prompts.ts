@@ -46,6 +46,7 @@ export type WizardSectionInfo = {
 };
 
 export type WizardPrompter = {
+  readonly signal?: AbortSignal;
   intro: (title: string) => Promise<void>;
   outro: (message: string) => Promise<void>;
   note: (message: string, title?: string, opts?: { data?: unknown }) => Promise<void>;

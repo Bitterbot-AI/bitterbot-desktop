@@ -9,9 +9,7 @@ import type {
   Usage,
 } from "@mariozechner/pi-ai";
 import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
-import { createSubsystemLogger } from "../logging/subsystem.js";
-
-const log = createSubsystemLogger("agent/ollama-stream");
+import { compatibleBody, compatibleChunks } from "./local-compatible.js";
 
 export const OLLAMA_NATIVE_BASE_URL = "http://127.0.0.1:11434";
 
@@ -43,6 +41,7 @@ interface OllamaTool {
 }
 
 interface OllamaToolCall {
+  id?: string;
   function: {
     name: string;
     arguments: Record<string, unknown>;
@@ -53,7 +52,8 @@ interface OllamaToolCall {
 
 interface OllamaChatResponse {
   model: string;
-  created_at: string;
+  created_at?: string;
+  error?: string;
   message: {
     role: "assistant";
     content: string;
@@ -203,7 +203,7 @@ export function buildAssistantMessage(
     for (const tc of toolCalls) {
       content.push({
         type: "toolCall",
-        id: `ollama_call_${randomUUID()}`,
+        id: tc.id ?? `ollama_call_${randomUUID()}`,
         name: tc.function.name,
         arguments: tc.function.arguments,
       });
@@ -211,7 +211,8 @@ export function buildAssistantMessage(
   }
 
   const hasToolCalls = toolCalls && toolCalls.length > 0;
-  const stopReason: StopReason = hasToolCalls ? "toolUse" : "stop";
+  const stopReason: StopReason =
+    response.done_reason === "length" ? "length" : hasToolCalls ? "toolUse" : "stop";
 
   const usage: Usage = {
     input: response.prompt_eval_count ?? 0,
@@ -250,26 +251,19 @@ export async function* parseNdjsonStream(
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
     buffer = lines.pop() ?? "";
+    if (buffer.length > 2_000_000) throw new Error("Oversized Ollama response");
 
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) {
         continue;
       }
-      try {
-        yield JSON.parse(trimmed) as OllamaChatResponse;
-      } catch {
-        log.warn(`Skipping malformed NDJSON line: ${trimmed.slice(0, 120)}`);
-      }
+      yield JSON.parse(trimmed) as OllamaChatResponse;
     }
   }
 
   if (buffer.trim()) {
-    try {
-      yield JSON.parse(buffer.trim()) as OllamaChatResponse;
-    } catch {
-      log.warn(`Skipping malformed trailing data: ${buffer.trim().slice(0, 120)}`);
-    }
+    yield JSON.parse(buffer.trim()) as OllamaChatResponse;
   }
 }
 
@@ -282,8 +276,13 @@ function resolveOllamaChatUrl(baseUrl: string): string {
   return `${apiBase}/api/chat`;
 }
 
-export function createOllamaStreamFn(baseUrl: string): StreamFn {
-  const chatUrl = resolveOllamaChatUrl(baseUrl);
+export function createOllamaStreamFn(
+  baseUrl: string,
+  local?: { compatible: boolean; verify: (signal?: AbortSignal) => Promise<void> },
+): StreamFn {
+  const chatUrl = local?.compatible
+    ? baseUrl.replace(/\/$/, "") + "/chat/completions"
+    : resolveOllamaChatUrl(baseUrl);
 
   return (model, context, options) => {
     const stream = createAssistantMessageEventStream();
@@ -315,22 +314,40 @@ export function createOllamaStreamFn(baseUrl: string): StreamFn {
           options: ollamaOptions,
         };
 
+        if (local) {
+          await local.verify(options?.signal);
+          ollamaOptions.num_predict = Math.min(
+            options?.maxTokens ?? model.maxTokens,
+            model.maxTokens,
+          );
+        }
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
-          ...options?.headers,
+          ...(local ? {} : options?.headers),
         };
-        if (options?.apiKey) {
+        if (!local && options?.apiKey) {
           headers.Authorization = `Bearer ${options.apiKey}`;
         }
 
         const response = await fetch(chatUrl, {
           method: "POST",
           headers,
-          body: JSON.stringify(body),
+          redirect: "error",
+          body: JSON.stringify(
+            local?.compatible
+              ? compatibleBody(
+                  context,
+                  model.id,
+                  Number(ollamaOptions.num_predict),
+                  options?.temperature,
+                )
+              : body,
+          ),
           signal: options?.signal,
         });
 
         if (!response.ok) {
+          if (local) throw new Error("Local model request failed (HTTP " + response.status + ").");
           const errorText = await response.text().catch(() => "unknown error");
           throw new Error(`Ollama API error ${response.status}: ${errorText}`);
         }
@@ -344,29 +361,88 @@ export function createOllamaStreamFn(baseUrl: string): StreamFn {
         const accumulatedToolCalls: OllamaToolCall[] = [];
         let finalResponse: OllamaChatResponse | undefined;
 
-        for await (const chunk of parseNdjsonStream(reader)) {
-          if (chunk.message?.content) {
-            accumulatedContent += chunk.message.content;
-          }
+        const partial = buildAssistantMessage(
+          { model: model.id, done: false, message: { role: "assistant", content: "" } },
+          model,
+        );
+        stream.push({ type: "start", partial });
+        const chunks: AsyncIterable<OllamaChatResponse> = local?.compatible
+          ? compatibleChunks(reader)
+          : parseNdjsonStream(reader);
+        try {
+          for await (const chunk of chunks) {
+            if (chunk.error) throw new Error("The model server reported an inference error.");
+            if (
+              local &&
+              chunk.model !== model.id &&
+              !(model.api === "ollama" && chunk.model + ":latest" === model.id)
+            ) {
+              throw new Error(
+                "The server did not confirm the selected model. Refresh the connection.",
+              );
+            }
+            if (chunk.message?.content) {
+              if (!accumulatedContent) {
+                partial.content.push({ type: "text", text: "" });
+                stream.push({ type: "text_start", contentIndex: 0, partial });
+              }
+              if (
+                local &&
+                (typeof chunk.message.content !== "string" ||
+                  accumulatedContent.length + chunk.message.content.length > 2_000_000)
+              )
+                throw new Error("Invalid or oversized local model response.");
+              accumulatedContent += chunk.message.content;
+              partial.content[0] = { type: "text", text: accumulatedContent };
+              stream.push({
+                type: "text_delta",
+                contentIndex: 0,
+                delta: chunk.message.content,
+                partial,
+              });
+            }
 
-          // Ollama sends tool_calls in intermediate (done:false) chunks,
-          // NOT in the final done:true chunk. Collect from all chunks.
-          if (chunk.message?.tool_calls) {
-            accumulatedToolCalls.push(...chunk.message.tool_calls);
-          }
+            // Ollama sends tool_calls in intermediate (done:false) chunks,
+            // NOT in the final done:true chunk. Collect from all chunks.
+            if (chunk.message?.tool_calls?.length) {
+              if (
+                local &&
+                (accumulatedToolCalls.length + chunk.message.tool_calls.length > 64 ||
+                  !ollamaTools.length)
+              )
+                throw new Error("Unexpected local tool call.");
+              accumulatedToolCalls.push(...chunk.message.tool_calls);
+            }
 
-          if (chunk.done) {
-            finalResponse = chunk;
-            break;
+            if (chunk.done) {
+              finalResponse = chunk;
+              break;
+            }
           }
+        } finally {
+          await reader.cancel().catch(() => undefined);
         }
-
-        if (!finalResponse) {
+        if (accumulatedContent)
+          stream.push({ type: "text_end", contentIndex: 0, content: accumulatedContent, partial });
+        if (!finalResponse?.message) {
           throw new Error("Ollama API stream ended without a final response");
         }
 
+        if (
+          local &&
+          (finalResponse.message.role !== "assistant" ||
+            (finalResponse.done_reason &&
+              !["stop", "length", "tool_calls"].includes(finalResponse.done_reason)) ||
+            (!accumulatedContent.trim() &&
+              !accumulatedToolCalls.length &&
+              finalResponse.done_reason !== "length"))
+        ) {
+          throw new Error("The local server did not return a complete assistant response.");
+        }
         finalResponse.message.content = accumulatedContent;
-        if (accumulatedToolCalls.length > 0) {
+        if (finalResponse.done_reason === "length") {
+          finalResponse.message.tool_calls = [];
+        } else if (accumulatedToolCalls.length > 0) {
           finalResponse.message.tool_calls = accumulatedToolCalls;
         }
 
@@ -377,7 +453,11 @@ export function createOllamaStreamFn(baseUrl: string): StreamFn {
         });
 
         const reason: Extract<StopReason, "stop" | "length" | "toolUse"> =
-          assistantMessage.stopReason === "toolUse" ? "toolUse" : "stop";
+          assistantMessage.stopReason === "toolUse"
+            ? "toolUse"
+            : assistantMessage.stopReason === "length"
+              ? "length"
+              : "stop";
 
         stream.push({
           type: "done",
@@ -386,13 +466,14 @@ export function createOllamaStreamFn(baseUrl: string): StreamFn {
         });
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : String(err);
+        const reason = options?.signal?.aborted ? "aborted" : "error";
         stream.push({
           type: "error",
-          reason: "error",
+          reason,
           error: {
             role: "assistant" as const,
             content: [],
-            stopReason: "error" as StopReason,
+            stopReason: reason,
             errorMessage,
             api: model.api,
             provider: model.provider,

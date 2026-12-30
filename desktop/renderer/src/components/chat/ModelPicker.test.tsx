@@ -81,6 +81,21 @@ describe("ModelPicker", () => {
     });
   });
 
+  it("keeps local models visible alongside featured hosted models", async () => {
+    const user = userEvent.setup();
+    useModelsStore.setState({
+      catalogLoaded: true,
+      catalog: [
+        { ...catalog[0], featured: true, tier: "frontier" },
+        { provider: "local-lmstudio", id: "vendor/local", name: "Home model" },
+      ],
+    });
+    render(<ModelPicker />);
+    await user.click(await screen.findByText("Claude Opus 4.8"));
+    expect(await screen.findByText("Home model")).toBeTruthy();
+    expect(screen.getByText("Local models")).toBeTruthy();
+  });
+
   it("opens the catalog grouped by provider and patches the session on select", async () => {
     const user = userEvent.setup();
     render(<ModelPicker />);

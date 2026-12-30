@@ -377,7 +377,7 @@ export function normalizeProviders(params: {
     // Fill it from the environment or auth profiles when possible.
     const hasModels =
       Array.isArray(normalizedProvider.models) && normalizedProvider.models.length > 0;
-    if (hasModels && !normalizedProvider.apiKey?.trim()) {
+    if (hasModels && normalizedProvider.auth !== "none" && !normalizedProvider.apiKey?.trim()) {
       const authMode =
         normalizedProvider.auth ?? (normalizedKey === "amazon-bedrock" ? "aws-sdk" : undefined);
       if (authMode === "aws-sdk") {
@@ -669,6 +669,7 @@ export function buildNvidiaProvider(): ProviderConfig {
 export async function resolveImplicitProviders(params: {
   agentDir: string;
   explicitProviders?: Record<string, ProviderConfig> | null;
+  skipDiscovery?: boolean;
 }): Promise<ModelsConfig["providers"]> {
   const providers: Record<string, ProviderConfig> = {};
   const authStore = ensureAuthProfileStore(params.agentDir, {
@@ -707,14 +708,14 @@ export async function resolveImplicitProviders(params: {
   const veniceKey =
     resolveEnvApiKeyVarName("venice") ??
     resolveApiKeyFromProfiles({ provider: "venice", store: authStore });
-  if (veniceKey) {
+  if (veniceKey && !params.skipDiscovery) {
     providers.venice = { ...(await buildVeniceProvider()), apiKey: veniceKey };
   }
 
   const nearAiKey =
     resolveEnvApiKeyVarName("nearai") ??
     resolveApiKeyFromProfiles({ provider: "nearai", store: authStore });
-  if (nearAiKey) {
+  if (nearAiKey && !params.skipDiscovery) {
     providers.nearai = { ...(await buildNearAiProvider()), apiKey: nearAiKey };
   }
 
@@ -767,14 +768,14 @@ export async function resolveImplicitProviders(params: {
   const ollamaKey =
     resolveEnvApiKeyVarName("ollama") ??
     resolveApiKeyFromProfiles({ provider: "ollama", store: authStore });
-  if (ollamaKey) {
+  if (!params.skipDiscovery && ollamaKey && params.explicitProviders?.ollama?.auth !== "none") {
     const ollamaBaseUrl = params.explicitProviders?.ollama?.baseUrl;
     providers.ollama = { ...(await buildOllamaProvider(ollamaBaseUrl)), apiKey: ollamaKey };
   }
 
   // vLLM provider - OpenAI-compatible local server (opt-in via env/profile).
   // If explicitly configured, keep user-defined models/settings as-is.
-  if (!params.explicitProviders?.vllm) {
+  if (!params.skipDiscovery && !params.explicitProviders?.vllm) {
     const vllmEnvVar = resolveEnvApiKeyVarName("vllm");
     const vllmProfileKey = resolveApiKeyFromProfiles({ provider: "vllm", store: authStore });
     const vllmKey = vllmEnvVar ?? vllmProfileKey;
@@ -802,7 +803,7 @@ export async function resolveImplicitProviders(params: {
   const huggingfaceKey =
     resolveEnvApiKeyVarName("huggingface") ??
     resolveApiKeyFromProfiles({ provider: "huggingface", store: authStore });
-  if (huggingfaceKey) {
+  if (huggingfaceKey && !params.skipDiscovery) {
     const hfProvider = await buildHuggingfaceProvider(huggingfaceKey);
     providers.huggingface = {
       ...hfProvider,

@@ -6,7 +6,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { loadConfig } from "../config/config.js";
 import { rawDataToString } from "../infra/ws.js";
@@ -170,6 +170,49 @@ function connectWithSetupToken(ws: WebSocket, setupToken: string) {
 }
 
 describe("browser setup over wizard.* (setup token)", () => {
+  it("limits local discovery to gateway recipes and cancels without committing the draft", async () => {
+    const { token } = issueSetupToken({ stateDir: stateDir() });
+    const ws = await open();
+    const file = path.join(stateDir(), "bitterbot.json");
+    const before = await fs.readFile(file, "utf8").catch(() => null);
+    const destinations: string[] = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      destinations.push(String(input));
+      return Response.json({ models: [] });
+    });
+    try {
+      expect((await connectWithSetupToken(ws, token)).ok).toBe(true);
+      let next = (await request(ws, "wizard.start", {})).payload as NextResult;
+      const sessionId = next.sessionId!;
+      for (let i = 0; i < 5 && next.step?.data?.kind !== "local-install"; i++) {
+        const step = next.step!;
+        const value =
+          step.type === "confirm" ? true : step.type === "select" ? "local-model" : null;
+        const res = await request(ws, "wizard.next", {
+          sessionId,
+          answer: { stepId: step.id, value },
+        });
+        expect(res.ok, res.error?.message).toBe(true);
+        next = res.payload as NextResult;
+      }
+      expect(next.step?.data?.kind).toBe("local-install");
+      const invalid = await request(ws, "wizard.next", {
+        sessionId,
+        answer: { stepId: next.step!.id, value: "https://example.com" },
+      });
+      expect(invalid.ok).toBe(false);
+      expect((await request(ws, "wizard.cancel", { sessionId })).ok).toBe(true);
+      expect(destinations.toSorted()).toEqual([
+        "http://127.0.0.1:11434/api/tags",
+        "http://127.0.0.1:1234/api/v1/models",
+      ]);
+      expect(await fs.readFile(file, "utf8").catch(() => null)).toBe(before);
+    } finally {
+      fetch.mockRestore();
+      ws.close();
+    }
+  }, 60000);
+
   it("runs start -> each step -> complete, writes config, then spends the token", async () => {
     const { token } = issueSetupToken({ stateDir: stateDir() });
     const ws = await open();
