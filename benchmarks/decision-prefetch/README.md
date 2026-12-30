@@ -28,6 +28,15 @@ The trials ran sequentially. The baseline experienced slower responses near its 
 
 The timed candidate used bundle `8ac31b4f0770` (SHA-256 prefix). Subsequent changes preserve the pending timer across retries, invalidate it when a genuine early request fails, align the UI with disabled prediction and configured-agent policy, and use non-mutating sorting. The benchmark schedule did not exercise early requests or retries. Run `smoke` to exercise one prediction on the final build and verify the stop command. The smoke trial is separate from the 78 timed observations.
 
+## Final build verification
+
+Two [five-question smoke trials](smoke.json) ran on commit `a813d9e1` using the PR target. All ten answers were correct. Each trial made one prediction after four requests.
+
+- The first trial failed its local-hit assertion. A background attempt started but published no result in time. The fifth question fell back to a live answer in 3,688 ms. The gateway logged a 1,513 ms event loop stall around that trial. The cause of the miss is uncertain.
+- On repeat, the fifth answer arrived in 539 ms using a verified observation made 4,185 ms before the question. The explicit stop command succeeded. The client checked GitHub again before asserting the publication count in each trial. The first assertion failure prevented the final success marker from being logged.
+
+Both trials removed the temporary check. These two observations show that even predictable demand can miss its preparation deadline. They are excluded from the timing table.
+
 ## Controlled changes and service failures
 
 The [gateway replay tests](../../src/gateway/server-methods/decision-prefetch.test.ts) use the real approval, acquisition, SQLite, timer-claim and trust code with a simulated clock and a controlled npm response. Each scenario sends 12 questions through the ordinary and predictive paths. Intervals are one minute unless noted. Except for the cold case, the test first earns trust through 25 ordinary checks. The control makes 24 service reads and gives 12 correct answers except during the outage, when it makes 23 reads, gives 11 correct answers and returns unknown once.

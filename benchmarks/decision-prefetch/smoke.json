@@ -1,0 +1,143 @@
+[
+  [
+    {
+      "arm": "smoke",
+      "ref": [
+        false,
+        true
+      ],
+      "connected": true
+    },
+    {
+      "n": 0,
+      "i": 0,
+      "ms": 1544,
+      "slip": 2,
+      "age": -755,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 0,
+      "ms": 1646,
+      "slip": 13,
+      "age": -759,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 0,
+      "ms": 1538,
+      "slip": 2,
+      "age": -783,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 0,
+      "ms": 3033,
+      "slip": 13,
+      "age": -1683,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 0,
+      "ms": 3688,
+      "slip": 7,
+      "age": -2444,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "stats": [
+        {
+          "attempts": 1,
+          "published": 0,
+          "hits": 0,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "removed": 1,
+      "empty": true
+    }
+  ],
+  [
+    {
+      "arm": "smoke",
+      "ref": [
+        false,
+        true
+      ],
+      "connected": true
+    },
+    {
+      "n": 0,
+      "i": 0,
+      "ms": 5627,
+      "slip": 5,
+      "age": -4044,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 0,
+      "ms": 5055,
+      "slip": 2,
+      "age": -2305,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 0,
+      "ms": 4204,
+      "slip": 9,
+      "age": -3226,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 0,
+      "ms": 1780,
+      "slip": 4,
+      "age": -1171,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 0,
+      "ms": 539,
+      "slip": 0,
+      "age": 4185,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "stats": [
+        {
+          "attempts": 1,
+          "published": 1,
+          "hits": 1,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "stable": true
+    },
+    {
+      "removed": 1,
+      "empty": true
+    }
+  ]
+]
