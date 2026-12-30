@@ -81,6 +81,7 @@ function describe(c: ResolvedCapability, nextTurn?: ResolvedCapability) {
 }
 
 export function createSelfStateTool(options: {
+  modelProvider?: string;
   config?: BitterbotConfig;
   agentSessionKey?: string;
   /** Guests do not see how the owner's agent is configured. */
@@ -115,10 +116,9 @@ export function createSelfStateTool(options: {
         // provenance unknown: reported as default unless the turn's config sets it
       }
       const observed = await observe(config, agentId);
-      const now = resolveCapabilities(config, { agentId, observed, fileConfig });
-      const next = nextConfig
-        ? resolveCapabilities(nextConfig, { agentId, observed, fileConfig })
-        : [];
+      const context = { agentId, observed, fileConfig, modelProvider: options.modelProvider };
+      const now = resolveCapabilities(config, context);
+      const next = nextConfig ? resolveCapabilities(nextConfig, context) : [];
       const parts = now
         .map((c, i) => ({ c, next: next[i] }))
         .filter(({ c }) => !area || c.area === area)

@@ -539,6 +539,7 @@ export function createBitterbotCodingTools(options?: {
       : ceiling === "read"
         ? createLocalReadTools({
             config: options?.config,
+            modelProvider: options?.modelProvider,
             agentSessionKey: options?.sessionKey,
             memoryGuest,
           })

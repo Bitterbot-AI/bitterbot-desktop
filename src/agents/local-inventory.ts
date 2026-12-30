@@ -80,7 +80,9 @@ async function request(
   model?: string,
 ): Promise<unknown> {
   const url = new URL(path, LOCAL_RUNTIMES[runtime].baseUrl);
-  const timeout = AbortSignal.timeout(4000);
+  // Ollama may refresh GPU availability here after idle eviction. Keep
+  // discovery fast, but give the post-test allocation check more time.
+  const timeout = AbortSignal.timeout(path === "/api/ps" ? 10000 : 4000);
   const res = await fetch(url.href, {
     redirect: "error",
     credentials: "omit",
@@ -197,9 +199,11 @@ export async function confirmLocalModel(
   candidate: LocalCandidate,
   window: number,
   signal?: AbortSignal,
+  options?: { allowIdle?: boolean },
 ) {
   if (candidate.runtime === "ollama") {
     const state = loaded.parse(await request("ollama", "/api/ps", signal));
+    if (options?.allowIdle && !state.models.some((m) => m.name === candidate.id)) return;
     const instance = state.models.find(
       (m) => m.name === candidate.id && (!m.digest || m.digest === candidate.digest),
     );

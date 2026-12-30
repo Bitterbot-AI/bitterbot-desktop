@@ -164,9 +164,10 @@ export async function runNonInteractiveOnboardingLocal(params: {
   }
   // A browser setup abandoned halfway is finished now.
   (await import("../../gateway/setup-token.js")).clearSetupInProgress();
-  logConfigUpdated(runtime);
+  const progress = localTest && opts.json ? { ...runtime, log: runtime.error } : runtime;
+  logConfigUpdated(progress);
 
-  await ensureWorkspaceAndSessions(workspaceDir, runtime, {
+  await ensureWorkspaceAndSessions(workspaceDir, progress, {
     skipBootstrap: Boolean(nextConfig.agents?.defaults?.skipBootstrap),
     vibe,
   });
@@ -174,7 +175,7 @@ export async function runNonInteractiveOnboardingLocal(params: {
   await installGatewayDaemonNonInteractive({
     nextConfig,
     opts,
-    runtime,
+    runtime: progress,
     port: gatewayResult.port,
     gatewayToken: gatewayResult.gatewayToken,
   });
@@ -192,7 +193,7 @@ export async function runNonInteractiveOnboardingLocal(params: {
       token: gatewayResult.gatewayToken,
       deadlineMs: 15_000,
     });
-    await healthCommand({ json: false, timeoutMs: 10_000 }, runtime);
+    await healthCommand({ json: false, timeoutMs: 10_000 }, progress);
   }
 
   logNonInteractiveOnboardingJson({

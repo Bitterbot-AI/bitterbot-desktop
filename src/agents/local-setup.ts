@@ -82,6 +82,7 @@ export function configureLocalModel(
             {
               id: candidate.id,
               name: candidate.id,
+              ...(candidate.digest ? { localDigest: candidate.digest } : {}),
               reasoning: false,
               input: ["text"],
               contextWindow: window,
@@ -125,7 +126,10 @@ export async function recheckLocalTest(test: LocalTest) {
   if (!match || ((await inspectLocalModel(match)).window ?? 0) < window) {
     throw new Error("The model or its loaded context changed. Run setup again.");
   }
-  await confirmLocalModel(candidate, window);
+  // Ollama evicts idle models (often after five minutes). The completed
+  // probe already confirmed the allocation. On the next request we re-pin
+  // the digest and send num_ctx again. LM Studio needs a loaded instance.
+  await confirmLocalModel(candidate, window, undefined, { allowIdle: true });
 }
 
 /** Recheck the saved route under the running gateway identity after handoff. */
@@ -136,7 +140,12 @@ export async function checkSavedLocalChat(config: BitterbotConfig) {
   const { candidates } = await listLocalModels(runtime);
   const candidate = candidates.find((m) => m.id === pin.model && m.digest === pin.digest);
   if (!candidate) throw new Error("The selected model was removed or changed.");
-  const test = await testLocalModel(config, candidate, undefined, true);
+  const test = await probeLocalModel(
+    config,
+    pin.provider,
+    await inspectLocalModel(candidate),
+    true,
+  );
   return { model: pin.model, latencyMs: test.latencyMs };
 }
 
@@ -146,10 +155,9 @@ export async function testLocalModel(
   base: BitterbotConfig,
   choice: LocalCandidate,
   signal?: AbortSignal,
-  chatOnly = false,
 ): Promise<LocalTest> {
   const candidate = await inspectLocalModel(choice, signal);
-  const { config, provider, ref, window } = configureLocalModel(
+  const { config, provider } = configureLocalModel(
     {
       agents: {
         defaults: {
@@ -161,11 +169,24 @@ export async function testLocalModel(
     candidate,
     { restrict: true, tools: false, download: false },
   );
+  return probeLocalModel(config, provider, candidate, false, signal);
+}
+
+async function probeLocalModel(
+  config: BitterbotConfig,
+  provider: string,
+  candidate: LocalCandidate,
+  chatOnly: boolean,
+  signal?: AbortSignal,
+): Promise<LocalTest> {
+  const ref = provider + "/" + candidate.id;
   const directory = await mkdtemp(join(tmpdir(), "bitterbot-model-check-"));
   try {
     const { model, error } = resolveModel(provider, candidate.id, directory, config);
     if (!model) throw new Error(error);
-    const stream = localTransport(config, model);
+    const window = model.contextWindow;
+    if ((candidate.window ?? 0) < window) throw new Error("The loaded context is too small.");
+    const stream = localTransport(config, model, { syntheticProbe: true });
     if (!stream) throw new Error("Missing local transport.");
     const run = async (prompt: string, tools: AgentTool[], timeout: number) => {
       const systemPrompt = buildEmbeddedSystemPrompt({
@@ -182,15 +203,24 @@ export async function testLocalModel(
         initialState: { model, systemPrompt, tools, thinkingLevel: "off" },
         streamFn: (target, context, opts) => {
           if (++requests > (tools.length ? 2 : 1)) throw new Error("Unexpected extra turn");
-          return stream(target, context, opts);
+          return stream(target, context, { ...opts, temperature: 0 });
         },
       });
       signal?.throwIfAborted();
       const abort = () => agent.abort();
       signal?.addEventListener("abort", abort, { once: true });
-      const timer = setTimeout(abort, timeout);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        abort();
+      }, timeout);
       try {
         await agent.prompt(prompt);
+        signal?.throwIfAborted();
+        if (timedOut)
+          throw new Error(
+            "The local model timed out. Let it finish loading in the server, then retry or choose a smaller model.",
+          );
         const last = agent.state.messages.at(-1);
         if (last?.role !== "assistant" || last.stopReason !== "stop") return "";
         return last.content
@@ -203,7 +233,9 @@ export async function testLocalModel(
       }
     };
     const start = Date.now();
-    const reply = await run("Say hello in one short sentence. Do not call tools.", [], 90000);
+    // The first GPU load can compile kernels for several minutes. Keep
+    // the chat plus tool check within the browser's five-minute RPC budget.
+    const reply = await run("Say hello in one short sentence. Do not call tools.", [], 240_000);
     if (!reply)
       throw new Error(
         "No complete text reply. Check that the model is loaded, has enough memory and supports streaming chat.",

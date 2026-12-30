@@ -3,6 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const closeMemory = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../memory/manager.js", () => ({ MemoryIndexManager: { closeAllForCli: closeMemory } }));
+
 vi.mock("../gateway/call.js", () => ({
   callGateway: vi.fn(),
   randomIdempotencyKey: () => "idem-1",
@@ -92,6 +95,7 @@ describe("agentCliCommand", () => {
 
       expect(callGateway).toHaveBeenCalledTimes(1);
       expect(agentCommand).not.toHaveBeenCalled();
+      expect(closeMemory).not.toHaveBeenCalled();
       expect(runtime.log).toHaveBeenCalledWith("hello");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -115,9 +119,18 @@ describe("agentCliCommand", () => {
       expect(callGateway).toHaveBeenCalledTimes(1);
       expect(agentCommand).toHaveBeenCalledTimes(1);
       expect(runtime.log).toHaveBeenCalledWith("local");
+      expect(closeMemory).toHaveBeenCalledTimes(1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("closes memory even when the embedded turn throws", async () => {
+    vi.mocked(agentCommand).mockRejectedValueOnce(new Error("offline"));
+    await expect(agentCliCommand({ message: "hi", local: true }, runtime)).rejects.toThrow(
+      "offline",
+    );
+    expect(closeMemory).toHaveBeenCalledTimes(1);
   });
 
   it("skips gateway when --local is set", async () => {
@@ -143,6 +156,7 @@ describe("agentCliCommand", () => {
       expect(callGateway).not.toHaveBeenCalled();
       expect(agentCommand).toHaveBeenCalledTimes(1);
       expect(runtime.log).toHaveBeenCalledWith("local");
+      expect(closeMemory).toHaveBeenCalledTimes(1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

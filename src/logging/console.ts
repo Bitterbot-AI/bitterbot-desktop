@@ -96,8 +96,12 @@ export function getResolvedConsoleSettings(): ConsoleLoggerSettings {
 
 // Route all console output (including tslog console writes) to stderr.
 // This keeps stdout clean for RPC/JSON modes.
-export function routeLogsToStderr(): void {
+export function routeLogsToStderr(): () => void {
+  const previous = loggingState.forceConsoleToStderr;
   loggingState.forceConsoleToStderr = true;
+  return () => {
+    loggingState.forceConsoleToStderr = previous;
+  };
 }
 
 export function setConsoleSubsystemFilter(filters?: string[] | null): void {

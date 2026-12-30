@@ -136,7 +136,7 @@ describe("ModelsView", () => {
     expect(requestMock).toHaveBeenCalledWith(
       "models.auth.test",
       { provider: "local-ollama" },
-      { timeoutMs: 150000 },
+      { timeoutMs: 270_000 },
     );
     expect(screen.queryByText("Rotate")).toBeNull();
   });

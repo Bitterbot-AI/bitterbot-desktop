@@ -1,13 +1,14 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { Api, Model } from "@mariozechner/pi-ai";
 import type { BitterbotConfig } from "../config/types.js";
-import { checkedModel, type LocalRuntime } from "./local-route.js";
+import { checkedModel, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
 import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "./ollama-stream.js";
 
 /** The same adapter serves chat, compaction, Doctor and attributed jobs. */
 export function localTransport(
   cfg: BitterbotConfig | undefined,
   model: Model<Api>,
+  options?: { syntheticProbe?: boolean },
 ): StreamFn | undefined {
   const provider = cfg?.models?.providers?.[model.provider];
   if (provider?.auth !== "none") {
@@ -18,18 +19,23 @@ export function localTransport(
   }
   const selected = checkedModel(cfg, model);
   const pin = cfg?.models?.localOnly;
+  const digest = provider.models.find((m) => m.id === selected.id)?.localDigest;
+  const runtime: LocalRuntime = selected.api === "ollama" ? "ollama" : "lmstudio";
+  const guided =
+    selected.baseUrl === LOCAL_RUNTIMES[runtime].baseUrl && (pin || digest || provider.localTools);
   const transport = createOllamaStreamFn(selected.baseUrl, {
     compatible: selected.api === "openai-completions",
     verify: async (signal) => {
-      if (!pin) return;
-      const { listLocalModels } = await import("./local-inventory.js");
-      const runtime: LocalRuntime = pin.api === "ollama" ? "ollama" : "lmstudio";
+      if (!guided) return;
+      const { listLocalModels, inspectLocalModel } = await import("./local-inventory.js");
       const { candidates, problem } = await listLocalModels(runtime, signal);
-      const match = candidates.find((c) => c.id === pin.model);
+      const match = candidates.find((c) => c.id === selected.id);
       if (
         !match ||
-        (runtime === "ollama" && (!pin.digest || match.digest !== pin.digest)) ||
-        (runtime === "lmstudio" && (match.window ?? 0) < selected.contextWindow)
+        (pin && runtime === "ollama" && (!pin.digest || match.digest !== pin.digest)) ||
+        (digest && match.digest !== digest) ||
+        (runtime === "lmstudio" && !match.loaded && !options?.syntheticProbe) ||
+        ((await inspectLocalModel(match, signal)).window ?? 0) < selected.contextWindow
       ) {
         throw new Error(
           problem ?? "The local model changed or was removed. Test it again in Models & Keys.",

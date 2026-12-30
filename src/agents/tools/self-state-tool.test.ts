@@ -44,6 +44,38 @@ beforeEach(() => {
 });
 
 describe("self_state tool", () => {
+  it("reports the active model's read-only tool permissions even when the gateway enables web fetch", async () => {
+    const config: BitterbotConfig = {
+      models: {
+        providers: {
+          local: {
+            api: "ollama",
+            auth: "none",
+            baseUrl: "http://127.0.0.1:11434",
+            models: [],
+            localTools: "read",
+          },
+        },
+      },
+      tools: { web: { fetch: { enabled: true } } },
+    };
+    snapshot.current.config = config;
+    const tool = createSelfStateTool({ config, modelProvider: "local" });
+    const result = await tool!.execute("local", { area: "tools" });
+    expect(result.details).toMatchObject({
+      parts: expect.arrayContaining([
+        expect.objectContaining({
+          part: "web fetch",
+          state: "blocked",
+          settings: expect.arrayContaining(["models.providers.local.localTools"]),
+        }),
+      ]),
+    });
+    expect((await parts(config, "tools")).find((p) => p.part === "web fetch")).toMatchObject({
+      state: "on",
+    });
+  });
+
   it("is not offered to guests or without a config", () => {
     expect(createSelfStateTool({ config: {}, guest: true })).toBeNull();
     expect(createSelfStateTool({})).toBeNull();

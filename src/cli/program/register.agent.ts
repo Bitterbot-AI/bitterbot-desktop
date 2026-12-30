@@ -1,3 +1,4 @@
+import { format } from "node:util";
 import type { Command } from "commander";
 import { DEFAULT_CHAT_CHANNEL } from "../../channels/registry.js";
 import { agentCliCommand } from "../../commands/agent-via-gateway.js";
@@ -8,6 +9,7 @@ import {
   agentsSetIdentityCommand,
 } from "../../commands/agents.js";
 import { setVerbose } from "../../globals.js";
+import { routeLogsToStderr } from "../../logging/console.js";
 import { defaultRuntime } from "../../runtime.js";
 import { formatDocsLink } from "../../terminal/links.js";
 import { theme } from "../../terminal/theme.js";
@@ -36,7 +38,7 @@ export function registerAgentCommands(program: Command, args: { agentChannelOpti
     .option("--reply-account <id>", "Delivery account id override")
     .option(
       "--local",
-      "Run the embedded agent locally (requires model provider API keys in your shell)",
+      "Run the embedded agent in this process using the configured model and credentials, if needed",
       false,
     )
     .option("--deliver", "Send the agent's reply back to the selected channel", false)
@@ -76,7 +78,27 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.bitterbot.ai/cli/ag
       // Build default deps (keeps parity with other commands; future-proofing).
       const deps = createDefaultDeps();
       await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentCliCommand(opts, defaultRuntime, deps);
+        if (!opts.json) {
+          await agentCliCommand(opts, defaultRuntime, deps);
+          return;
+        }
+        // Embedded memory and plugin startup can log during the turn. Only
+        // the command's result belongs on stdout in machine-readable mode.
+        const restore = routeLogsToStderr();
+        try {
+          await agentCliCommand(
+            opts,
+            {
+              ...defaultRuntime,
+              log: (...args) => {
+                process.stdout.write(format(...args) + "\n");
+              },
+            },
+            deps,
+          );
+        } finally {
+          restore();
+        }
       });
     });
 

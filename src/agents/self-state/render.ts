@@ -19,6 +19,8 @@ function hasPath(config: unknown, dotted: string): boolean {
 }
 
 export type ResolveOptions = {
+  /** The provider taking this turn can have narrower access than the gateway. */
+  modelProvider?: string;
   env?: NodeJS.ProcessEnv;
   /**
    * The config file as written, before load-time defaults. When given,
@@ -44,6 +46,25 @@ export function resolveCapability(
     agentId: options.agentId,
     observed: options.observed,
   });
+  const provider = options.modelProvider;
+  if (
+    capability.area === "tools" &&
+    reading.state === "on" &&
+    provider &&
+    config.models?.providers?.[provider]?.localTools
+  ) {
+    return {
+      ...rest,
+      state: "blocked",
+      source: "config",
+      missing: "permission for this model",
+      because: {
+        kind: "parent",
+        detail: "Unavailable in this chat under the local model's tool permissions.",
+        keys: [`models.providers.${provider}.localTools`],
+      },
+    };
+  }
   const written = options.fileConfig ?? config;
   // A parent or the environment decided it: its own keys say nothing about who set that.
   const deciding = reading.because?.keys?.length ? reading.because.keys : capability.keys;
@@ -82,7 +103,10 @@ function labelWithMode(c: ResolvedCapability): string {
  * cached half of the prompt; what is observed live (pauses, backends,
  * peers) is left to `self_state`.
  */
-export function renderSelfStateBlock(resolved: readonly ResolvedCapability[]): string {
+export function renderSelfStateBlock(
+  resolved: readonly ResolvedCapability[],
+  localTools?: "off" | "read",
+): string {
   const lines = ["## Your Current State"];
   for (const { state, title } of LINE_ORDER) {
     const names = resolved.filter((c) => c.state === state).map(labelWithMode);
@@ -91,17 +115,26 @@ export function renderSelfStateBlock(resolved: readonly ResolvedCapability[]): s
     }
   }
   lines.push(
-    "This is what your settings switch on, read every turn. It cannot see whether a switched-on part is working at this moment (paused by the owner, no backend or model, no peers). Before saying a part is running, call `self_state`: it checks that, and says what each part does, why it is in its state and the setting that changes it.",
+    localTools === "off"
+      ? "Tools are off for this local model. Treat these settings as configuration only. You cannot check live status."
+      : "This is what your settings switch on, read every turn. It cannot see whether a switched-on part is working at this moment (paused by the owner, no backend or model, no peers). Before saying a part is running, call `self_state`: it checks that, and says what each part does, why it is in its state and the setting that changes it.",
   );
+  if (localTools === "read")
+    lines.push(
+      "This local model can only use the read-only memory and status tools listed for this turn.",
+    );
   return lines.join("\n");
 }
 
 export function resolveSelfStateBlock(
   config: BitterbotConfig | undefined,
-  options: { agentId?: string } = {},
+  options: Pick<ResolveOptions, "agentId" | "modelProvider"> = {},
 ): string | undefined {
   if (!config) {
     return undefined;
   }
-  return renderSelfStateBlock(resolveCapabilities(config, { agentId: options.agentId }));
+  return renderSelfStateBlock(
+    resolveCapabilities(config, options),
+    config.models?.providers?.[options.modelProvider ?? ""]?.localTools,
+  );
 }

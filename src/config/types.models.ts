@@ -24,6 +24,8 @@ export type ModelCompatConfig = {
 export type ModelProviderAuthMode = "api-key" | "aws-sdk" | "oauth" | "token" | "none";
 
 export type ModelDefinitionConfig = {
+  /** Digest captured during guided local setup, including default-only selections. */
+  localDigest?: string;
   id: string;
   name: string;
   api?: ModelApi;

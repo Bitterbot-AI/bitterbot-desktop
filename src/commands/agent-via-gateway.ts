@@ -183,14 +183,22 @@ export async function agentCliCommand(opts: AgentCliOpts, runtime: RuntimeEnv, d
     agentId: opts.agent,
     replyAccountId: opts.replyAccount,
   };
-  if (opts.local === true) {
-    return await agentCommand(localOpts, runtime, deps);
+  if (!opts.local) {
+    try {
+      return await agentViaGatewayCommand(opts, runtime);
+    } catch (err) {
+      runtime.error?.(`Gateway agent failed; falling back to embedded: ${String(err)}`);
+    }
   }
-
   try {
-    return await agentViaGatewayCommand(opts, runtime);
-  } catch (err) {
-    runtime.error?.(`Gateway agent failed; falling back to embedded: ${String(err)}`);
     return await agentCommand(localOpts, runtime, deps);
+  } finally {
+    // This CLI process owns the embedded runtime, including file watchers.
+    try {
+      const { MemoryIndexManager } = await import("../memory/manager.js");
+      await MemoryIndexManager.closeAllForCli();
+    } catch (err) {
+      runtime.error?.(`Memory cleanup failed: ${String(err)}`);
+    }
   }
 }

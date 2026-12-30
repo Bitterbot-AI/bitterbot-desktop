@@ -249,6 +249,7 @@ export function SetupWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const choosingLocal = (step?.data as { kind?: string } | undefined)?.kind === "local-models";
   const answer = useCallback(
     async (value: unknown) => {
       const client = clientRef.current;
@@ -262,7 +263,7 @@ export function SetupWizard({
         const result = await client.request<NextResult>(
           "wizard.next",
           { sessionId, answer: { stepId: step.id, value } },
-          { timeoutMs: STEP_TIMEOUT_MS },
+          { timeoutMs: choosingLocal ? 300_000 : STEP_TIMEOUT_MS },
         );
         if (sessionRef.current === sessionId) apply(result);
       } catch (err) {
@@ -292,7 +293,7 @@ export function SetupWizard({
         setBusy(false);
       }
     },
-    [apply, step],
+    [apply, step, choosingLocal],
   );
 
   const cancel = useCallback(async () => {
@@ -413,9 +414,7 @@ export function SetupWizard({
             type="button"
             className="text-xs text-muted-foreground underline"
             onClick={() => void cancel()}
-            disabled={
-              busy && (step?.data as { kind?: string } | undefined)?.kind !== "local-models"
-            }
+            disabled={busy && !choosingLocal}
           >
             Cancel setup
           </button>

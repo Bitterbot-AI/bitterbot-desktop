@@ -743,6 +743,7 @@ export async function runEmbeddedAttempt(
         ? undefined
         : (await import("../../self-state/render.js")).resolveSelfStateBlock(params.config, {
             agentId: sessionAgentId,
+            modelProvider: params.provider,
           });
 
     const appendPrompt = params.draftOnly

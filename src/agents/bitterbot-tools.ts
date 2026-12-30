@@ -107,6 +107,7 @@ export function refuseForGuest(tool: AnyAgentTool): AnyAgentTool {
 /** Build only the built-in read tools. Never initialize plugins or permit a
  * same-named plugin to substitute for a built-in tool on a restricted route. */
 export function createLocalReadTools(options: {
+  modelProvider?: string;
   config?: BitterbotConfig;
   agentSessionKey?: string;
   memoryGuest: boolean;

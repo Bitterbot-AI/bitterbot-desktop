@@ -339,15 +339,19 @@ export async function startGatewayServer(
   registerTaskCheckContext({ workspaceDir: defaultWorkspaceDir });
   const baseMethods = listGatewayMethods();
   const emptyPluginRegistry = createEmptyPluginRegistry();
-  const { pluginRegistry, gatewayMethods: baseGatewayMethods } = minimalTestGateway
-    ? { pluginRegistry: emptyPluginRegistry, gatewayMethods: baseMethods }
-    : loadGatewayPlugins({
-        cfg: cfgAtStart,
-        workspaceDir: defaultWorkspaceDir,
-        log,
-        coreGatewayHandlers,
-        baseMethods,
-      });
+  // The bootstrap gateway only serves the built-in setup RPCs. Loading the
+  // full extension tree here can exceed the onboard launch deadline before
+  // the user has even chosen a model. Normal startup loads it after Finish.
+  const { pluginRegistry, gatewayMethods: baseGatewayMethods } =
+    minimalTestGateway || setupBootstrap
+      ? { pluginRegistry: emptyPluginRegistry, gatewayMethods: baseMethods }
+      : loadGatewayPlugins({
+          cfg: cfgAtStart,
+          workspaceDir: defaultWorkspaceDir,
+          log,
+          coreGatewayHandlers,
+          baseMethods,
+        });
   const channelLogs = Object.fromEntries(
     listChannelPlugins().map((plugin) => [plugin.id, logChannels.child(plugin.id)]),
   ) as Record<ChannelId, ReturnType<typeof createSubsystemLogger>>;
@@ -473,7 +477,7 @@ export async function startGatewayServer(
   const { getRuntimeSnapshot, startChannels, startChannel, stopChannel, markChannelLoggedOut } =
     channelManager;
 
-  if (!minimalTestGateway) {
+  if (!minimalTestGateway && !setupBootstrap) {
     const machineDisplayName = await getMachineDisplayName();
     await startGatewayDiscovery({
       machineDisplayName,
@@ -489,7 +493,7 @@ export async function startGatewayServer(
     bootStep("gateway-discovery");
   }
 
-  if (!minimalTestGateway) {
+  if (!minimalTestGateway && !setupBootstrap) {
     setSkillsRemoteRegistry(nodeRegistry);
     void primeRemoteSkillsCache();
   }
@@ -553,7 +557,10 @@ export async function startGatewayServer(
         removeChatRun,
         agentRunSeq,
         nodeSendToSession,
-        getConfig: loadConfig,
+        // The circles scheduler runs immediately. Re-reading the still-empty
+        // file here would enable circles and start indexing the workspace
+        // before the owner makes a memory download decision.
+        getConfig: setupBootstrap ? () => cfgAtStart : loadConfig,
       }));
   }
 

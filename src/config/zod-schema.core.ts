@@ -35,6 +35,7 @@ export const ModelCompatSchema = z
 
 export const ModelDefinitionSchema = z
   .object({
+    localDigest: z.string().min(1).max(128).optional(),
     id: z.string().min(1),
     name: z.string().min(1),
     api: ModelApiSchema.optional(),

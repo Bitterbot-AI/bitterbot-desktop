@@ -82,7 +82,7 @@ export function ModelsView() {
   const handleProbeStored = async (provider: string, local = false) => {
     setProbing(provider);
     try {
-      const result = await testKey({ provider }, local ? 150000 : undefined);
+      const result = await testKey({ provider }, local ? 270_000 : undefined);
       if (local) {
         if (result.ok)
           toast.success("Local chat verified", {

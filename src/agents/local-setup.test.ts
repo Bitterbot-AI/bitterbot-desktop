@@ -3,7 +3,13 @@ import { ModelsConfigSchema } from "../config/zod-schema.core.js";
 import { createEmbeddingProvider } from "../memory/embeddings.js";
 import { discoverLocalModels, type LocalCandidate } from "./local-inventory.js";
 import { checkedModel, compatibleBaseUrl, privateModelEndpoint } from "./local-route.js";
-import { configureLocalModel, recheckLocalTest, testLocalModel } from "./local-setup.js";
+import {
+  checkSavedLocalChat,
+  configureLocalModel,
+  recheckLocalTest,
+  testLocalModel,
+} from "./local-setup.js";
+import { localTransport } from "./local-transport.js";
 import { resolveMemorySearchConfig } from "./memory-search.js";
 import { runWithModelFallback } from "./model-fallback.js";
 
@@ -150,6 +156,7 @@ describe("explicit local inference", () => {
       model: "sample",
       local: settings?.local,
     });
+    expect(result.provider.deferred).toBe(true);
     await expect(result.provider.embedQuery("private")).rejects.toThrow(/deferred/);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -202,6 +209,99 @@ describe("explicit local inference", () => {
     );
     await expect(recheckLocalTest(test)).rejects.toThrow(/changed/);
     await expect(recheckLocalTest({ ...test, testedAt: 0 })).rejects.toThrow(/expired/);
+  });
+  function serveLocalFixture(opts: { idle?: boolean; changed?: boolean; hosted?: boolean } = {}) {
+    const request = vi.fn(async (input: string, init: RequestInit) => {
+      const path = new URL(input).pathname;
+      const instance = {
+        name: choice.id,
+        digest: opts.changed ? "replaced" : choice.digest,
+        context_length: 16384,
+      };
+      if (path === "/api/tags") return Response.json({ models: [instance] });
+      if (path === "/api/show")
+        return Response.json({
+          capabilities: ["completion"],
+          remote_host: opts.hosted ? "remote.example" : undefined,
+          model_info: { "general.architecture": "test", "test.context_length": 32768 },
+        });
+      if (path === "/api/ps") return Response.json({ models: opts.idle ? [] : [instance] });
+      if (path === "/api/chat" && init.method === "POST")
+        return Response.json({
+          model: choice.id,
+          done: true,
+          done_reason: "stop",
+          message: { role: "assistant", content: "Hello" },
+        });
+      throw new Error("Unexpected destination");
+    });
+    vi.stubGlobal("fetch", request);
+    return request;
+  }
+  it("permits idle eviction after a successful test, but still verifies the allocation during setup", async () => {
+    const request = serveLocalFixture({ idle: true });
+    await expect(
+      recheckLocalTest({
+        candidate: choice,
+        window: 16384,
+        latencyMs: 1,
+        tools: false,
+        testedAt: Date.now(),
+      }),
+    ).resolves.toBeUndefined();
+    expect(request.mock.calls.some(([url]) => url.endsWith("/api/chat"))).toBe(false);
+    await expect(testLocalModel({}, choice)).rejects.toThrow(/did not confirm/);
+  });
+  it("uses the saved limits for Test chat and refuses a mismatched saved provider", async () => {
+    const saved = structuredClone(config);
+    const route = saved.models!.providers![provider];
+    route.models[0].contextWindow = 16000;
+    route.models[0].maxTokens = 128;
+    const request = serveLocalFixture();
+    await expect(checkSavedLocalChat(saved)).resolves.toMatchObject({ model: choice.id });
+    const chat = request.mock.calls.filter(([url]) => url.endsWith("/api/chat"));
+    expect(chat).toHaveLength(1);
+    expect(JSON.parse(String(chat[0][1].body))).toMatchObject({
+      options: { num_ctx: 16000, num_predict: 128 },
+    });
+    route.baseUrl = "http://127.0.0.1:9000";
+    await expect(checkSavedLocalChat(saved)).rejects.toThrow();
+    expect(request.mock.calls.filter(([url]) => url.endsWith("/api/chat"))).toHaveLength(1);
+  });
+  it.each([{ changed: true }, { hosted: true }])(
+    "rejects a changed default-only tag before sending a prompt (%o)",
+    async (opts) => {
+      const selection = configureLocalModel({}, choice, { ...options, restrict: false });
+      const request = serveLocalFixture(opts);
+      const stream = localTransport(selection.config, model)!;
+      const result = await (await stream(model, { messages: [] })).result();
+      expect(result.stopReason).toBe("error");
+      expect(request.mock.calls.some(([url]) => url.endsWith("/api/chat"))).toBe(false);
+    },
+  );
+  it("does not send user data to an unloaded LM Studio instance with unknown serving limits", async () => {
+    const selection = configureLocalModel(
+      {},
+      { runtime: "lmstudio", id: "sample", window: 16384 },
+      options,
+    );
+    const route = selection.config.models!.providers![selection.provider];
+    const target = {
+      ...route.models[0],
+      api: "openai-completions" as const,
+      provider: selection.provider,
+      baseUrl: route.baseUrl,
+    };
+    const request = vi.fn(async () =>
+      Response.json({
+        models: [{ type: "llm", key: "sample", max_context_length: 32768, loaded_instances: [] }],
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    const stream = localTransport(selection.config, target)!;
+    const result = await (await stream(target, { messages: [] })).result();
+    expect(result.stopReason).toBe("error");
+    expect(request).toHaveBeenCalledTimes(1);
   });
   it.each(["wrong model", "truncated", "server error", "empty", "invalid JSON"])(
     "does not pass %s as a verified reply",

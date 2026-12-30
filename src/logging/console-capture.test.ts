@@ -55,6 +55,15 @@ afterEach(() => {
 });
 
 describe("enableConsoleCapture", () => {
+  it("restores the previous output route after a JSON command", () => {
+    const restore = routeLogsToStderr();
+    const inner = routeLogsToStderr();
+    inner();
+    expect(loggingState.forceConsoleToStderr).toBe(true);
+    restore();
+    expect(loggingState.forceConsoleToStderr).toBe(false);
+  });
+
   it("swallows EIO from stderr writes", () => {
     setLoggerOverride({ level: "info", file: tempLogPath() });
     vi.spyOn(process.stderr, "write").mockImplementation(() => {

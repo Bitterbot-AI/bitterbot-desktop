@@ -98,7 +98,7 @@ export async function chooseLocalModel(
       status +
         "\n\n" +
         (options.length
-          ? "Select a model to load and test on the gateway. This may take two minutes. Only synthetic text and an inert tool check will be sent. No personal messages or files."
+          ? "Select a model to load and test on the gateway. The first load can take several minutes. Only synthetic text and an inert tool check will be sent. No personal messages or files."
           : help),
       [
         ...options,
@@ -124,7 +124,7 @@ export async function chooseLocalModel(
       check.stop();
       const reason =
         err instanceof Error &&
-        /^(Bitterbot needs|No complete|The server did not confirm|Choose an installed|Ollama did not report)/.test(
+        /^(Bitterbot needs|No complete|The server did not confirm|The local model timed out|Choose an installed|Ollama did not report)/.test(
           err.message,
         )
           ? err.message

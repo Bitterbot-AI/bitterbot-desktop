@@ -25,7 +25,7 @@ on the computer that runs the gateway.
 2. Choose the installed model. Bitterbot checks Ollama on `127.0.0.1:11434`
    and LM Studio on `127.0.0.1:1234`. If the list is empty, follow the instructions
    in setup and choose **Check again**. There is no API key to paste.
-3. Wait for the test result. A cold start may take a minute. The test sends
+3. Wait for the test result. A first GPU load can take several minutes. If it times out, let the model finish loading in the server and retry. The test sends
    generated text through the agent loop. It doesn't send your files, conversation
    history or memories. A separate tool check uses a disposable verification code.
 4. Review the route and choose whether to allow a separate embedding download.
@@ -45,7 +45,10 @@ to the selected gateway runtime. Hosted fallbacks are blocked. Speech and
 automatic media processing are disabled. Ollama tags marked as hosted are
 excluded and a changed digest requires another check. LM Studio reports a
 model or instance ID and loaded context. An ID alone cannot prove which
-weights a server uses. Use a runtime you trust.
+weights a server uses. Use a runtime you trust. If Ollama unloads the model
+while idle, the next request reloads it with the tested context. For LM Studio,
+load the selected instance with the tested context before sending a message.
+Use **Test chat** to check it again.
 
 On a new installation, web search, peer sharing, A2A, live model discovery,
 startup update checks and live pricing start off. This setting does not
@@ -54,7 +57,8 @@ tasks, plugins, downloads and the server itself have separate network behavior.
 Existing integrations stay configured. Review them separately.
 
 **Change the default chat model only** is available on existing unrestricted
-installations. Other agents and background work can keep using hosted providers.
+installations. Bitterbot still checks the selected Ollama tag against the
+tested digest. Other agents and background work can keep using hosted providers.
 An existing conversation may have a model override. Use **Reset to default** in
 that conversation or choose another allowed model. To leave restricted mode,
 run setup as the owner, select a hosted path and explicitly confirm removal.

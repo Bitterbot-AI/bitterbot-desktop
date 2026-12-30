@@ -29,6 +29,8 @@ import { recordEmbeddingUsage } from "./embeddings-usage.js";
 export type { EmbedCallOptions } from "./embeddings-usage.js";
 
 export type EmbeddingProvider = {
+  /** The owner deferred the download and no local weights were configured. */
+  deferred?: boolean;
   id: string;
   model: string;
   maxInputTokens?: number;
@@ -121,7 +123,13 @@ async function createLocalEmbeddingProvider(
         "Local memory download deferred. Choose a local model file or allow the memory model download.",
       );
     };
-    return { id: "local", model: modelPath, embedQuery: deferred, embedBatch: deferred };
+    return {
+      id: "local",
+      model: modelPath,
+      deferred: true,
+      embedQuery: deferred,
+      embedBatch: deferred,
+    };
   }
 
   // Lazy-load node-llama-cpp to keep startup light unless local is enabled.

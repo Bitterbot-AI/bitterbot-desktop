@@ -622,6 +622,13 @@ export class MemoryIndexManager implements MemorySearchManager {
     );
   }
 
+  /** Drain open indexes at the end of a one-shot CLI invocation. Gateway
+   * callers share these managers and keep them open across turns. */
+  static async closeAllForCli(): Promise<void> {
+    await Promise.allSettled(INDEX_INFLIGHT.values());
+    await Promise.all([...INDEX_CACHE.values()].map((manager) => manager.close()));
+  }
+
   static async get(params: {
     cfg: BitterbotConfig;
     agentId: string;
@@ -664,6 +671,7 @@ export class MemoryIndexManager implements MemorySearchManager {
       let built: MemoryIndexManager | null = null;
       const providerResult: EmbeddingProviderResult =
         !cfg.models?.localOnly &&
+        !baseProviderResult.provider.deferred &&
         cfg.compute?.enabled !== false &&
         cfg.compute?.embeddings?.provider !== "local"
           ? {
@@ -777,11 +785,16 @@ export class MemoryIndexManager implements MemorySearchManager {
     void runSkillBootstrap({ db: this.db, workspaceDir: this.workspaceDir }).catch((err) => {
       log.warn(`skill bootstrap failed: ${String(err)}`);
     });
-    this.ensureWatcher();
+    // Keep notes and non-vector services available when the owner declined
+    // the download. Don't queue indexing work that cannot run. A new local
+    // file or download setting creates a new manager with normal sync.
+    if (!this.provider.deferred) {
+      this.ensureWatcher();
+      this.ensureSessionListener();
+      this.ensureSkillsListener();
+      this.ensureIntervalSync();
+    }
     step("ensureWatcher");
-    this.ensureSessionListener();
-    this.ensureSkillsListener();
-    this.ensureIntervalSync();
     this.ensureConsolidationInterval();
     this.ensureDreamEngine();
     step("ensureDreamEngine");
@@ -835,7 +848,7 @@ export class MemoryIndexManager implements MemorySearchManager {
   }
 
   async warmSession(sessionKey?: string): Promise<void> {
-    if (!this.settings.sync.onSessionStart) {
+    if (this.provider.deferred || !this.settings.sync.onSessionStart) {
       return;
     }
     const key = sessionKey?.trim() || "";
@@ -1703,7 +1716,11 @@ export class MemoryIndexManager implements MemorySearchManager {
     layers?: SearchLayerCounts,
   ): Promise<MemorySearchResult[]> {
     void this.warmSession(opts?.sessionKey);
-    if (this.settings.sync.onSearch && (this.dirty || this.sessionsDirty || this.skillsDirty)) {
+    if (
+      !this.provider.deferred &&
+      this.settings.sync.onSearch &&
+      (this.dirty || this.sessionsDirty || this.skillsDirty)
+    ) {
       void this.sync({ reason: "search" }).catch((err) => {
         log.warn(`memory sync failed (search): ${String(err)}`);
       });
@@ -3262,6 +3279,7 @@ export class MemoryIndexManager implements MemorySearchManager {
         log.warn(`memory consolidation failed: ${String(err)}`);
       }
     }, ms);
+    this.consolidationTimer.unref?.();
   }
 
   // --- Dream Engine ---

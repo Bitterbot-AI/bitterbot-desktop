@@ -17,6 +17,7 @@ export const OLLAMA_NATIVE_BASE_URL = "http://127.0.0.1:11434";
 
 interface OllamaChatRequest {
   model: string;
+  think?: boolean;
   messages: OllamaChatMessage[];
   stream: boolean;
   tools?: OllamaTool[];
@@ -310,6 +311,9 @@ export function createOllamaStreamFn(
           model: model.id,
           messages: ollamaMessages,
           stream: true,
+          // Some Ollama models spend the entire output budget on hidden
+          // reasoning by default, even on the 16-token Doctor check.
+          ...(local && model.reasoning === false ? { think: false } : {}),
           ...(ollamaTools.length > 0 ? { tools: ollamaTools } : {}),
           options: ollamaOptions,
         };

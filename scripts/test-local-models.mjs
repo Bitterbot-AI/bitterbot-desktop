@@ -304,7 +304,10 @@ async function smoke(runtime) {
     for (const { request, auth } of calls) {
       assert.equal(auth, undefined);
       assert.equal(request.model, id);
-      if (native) assert.equal(request.options.num_ctx, 16384);
+      if (native) {
+        assert.equal(request.options.num_ctx, 16384);
+        assert.equal(request.think, false);
+      }
     }
     console.log(
       runtime +
