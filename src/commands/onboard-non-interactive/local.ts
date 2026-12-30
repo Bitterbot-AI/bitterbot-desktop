@@ -174,7 +174,7 @@ export async function runNonInteractiveOnboardingLocal(params: {
   }
   // A browser setup abandoned halfway is finished now.
   (await import("../../gateway/setup-token.js")).clearSetupInProgress();
-  const progress = opts.json ? { ...runtime, log: runtime.error } : runtime;
+  const progress = localTest && opts.json ? { ...runtime, log: runtime.error } : runtime;
   logConfigUpdated(progress);
 
   await ensureWorkspaceAndSessions(workspaceDir, progress, {
