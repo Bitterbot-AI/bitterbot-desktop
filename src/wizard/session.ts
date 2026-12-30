@@ -339,6 +339,12 @@ export class WizardSession {
     deferred.resolve(step);
   }
 
+  /** A restart during a step can drop the final RPC and leave setup half committed.
+   * Idle wizards waiting for a person must never hold up a gateway restart. */
+  isAdvancing(): boolean {
+    return this.status === "running" && this.currentStep === null;
+  }
+
   getStatus(): WizardSessionStatus {
     return this.status;
   }

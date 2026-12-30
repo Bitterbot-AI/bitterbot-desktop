@@ -24,6 +24,7 @@
  * load-time defaults (src/config/io.ts `stripLoadTimeDefaults`).
  */
 
+import { LOCAL_RUNTIMES } from "../agents/local-route.js";
 import type { BitterbotConfig } from "../config/config.js";
 import type { InstallKind } from "../infra/install-kind.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -370,13 +371,15 @@ export async function runSetupWizard(
       draft.local
         ? "Ready to save " +
           draft.local.candidate.id +
+          " on " +
+          LOCAL_RUNTIMES[draft.local.candidate.runtime].name +
           ". Finish to apply your local model settings. If the gateway restarts, reconnect before sending a message."
         : "Setup is complete.",
       deferInstall ? "Finish will also install the background service." : describeService(service),
       draft.channelsNext
         ? "Next: connect a chat channel from the Channels page."
         : "Chat with your agent in the Control UI. Channels, keys and every setting stay editable in Settings.",
-      deferredKeys.length > 0 || service.state === "installed"
+      !draft.local && (deferredKeys.length > 0 || service.state === "installed")
         ? `Finishing writes the remaining settings${deferredKeys.length > 0 ? ` (${deferredKeys.join(", ")})` : ""}; the gateway restarts once to apply them.`
         : "",
     ]
@@ -389,6 +392,14 @@ export async function runSetupWizard(
         channelsNext: draft.channelsNext,
         restart: deferInstall || deferredKeys.length > 0 || service.state === "installed",
         service: deferInstall ? undefined : service,
+        ...(draft.local
+          ? {
+              localModel: {
+                id: draft.local.candidate.id,
+                runtime: LOCAL_RUNTIMES[draft.local.candidate.runtime].name,
+              },
+            }
+          : {}),
       },
     },
   );
@@ -407,14 +418,17 @@ export async function runSetupWizard(
         await prompter.note(describeService(service), "Background service");
     }
     prompter.signal?.throwIfAborted();
-    if (!ctx.existingInstall) deps.markInProgress?.();
-    await writeConfigFile(draft.config, { expectedHash: snapshot.hash });
-    (await import("../agents/model-catalog.js")).invalidateModelCatalog();
+    // Prepare the first workspace before the restart-sensitive write. Once
+    // it lands, the config watcher can start handing off to the new gateway.
     if (!ctx.existingInstall)
       await ensureWorkspaceAndSessions(workspaceDir, quietRuntime, {
         skipBootstrap: Boolean(draft.config.agents?.defaults?.skipBootstrap),
         vibe: draft.answers.vibe ? vibeLevelOf(draft.answers.vibe) : undefined,
       });
+    prompter.signal?.throwIfAborted();
+    if (!ctx.existingInstall) deps.markInProgress?.();
+    await writeConfigFile(draft.config, { expectedHash: snapshot.hash });
+    (await import("../agents/model-catalog.js")).invalidateModelCatalog();
   } else {
     await writeConfigFile(draft.config);
   }

@@ -421,7 +421,7 @@ export async function finalizeOnboardingWizard(
 
   // Web search status note — simplified since the wizard now prompts
   // for the key inline. This just confirms what the user set up.
-  {
+  if (!nextConfig.models?.localOnly) {
     const searchProvider = nextConfig.tools?.web?.search?.provider ?? "brave";
     const searchCfg = nextConfig.tools?.web?.search;
     const providerEnvVars: Record<string, string> = {

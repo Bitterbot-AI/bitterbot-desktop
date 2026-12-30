@@ -45,7 +45,12 @@ type ServiceInfo = {
   runsFrom?: string;
 };
 
-type DoneInfo = { channelsNext?: boolean; restart?: boolean; service?: ServiceInfo };
+type DoneInfo = {
+  channelsNext?: boolean;
+  restart?: boolean;
+  service?: ServiceInfo;
+  localModel?: { id: string; runtime: string };
+};
 
 /** Steps can wait on a real model turn and the doctor summary. */
 const STEP_TIMEOUT_MS = 240_000;
@@ -103,42 +108,47 @@ export function SetupWizard({
   const [phase, setPhase] = useState<Phase>("connecting");
   const [step, setStep] = useState<SetupStep | null>(null);
   const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState("");
+  const [ready, setReady] = useState<"waiting" | "ready" | "timeout">("waiting");
   const [error, setError] = useState<string | null>(null);
   const [doneInfo, setDoneInfo] = useState<DoneInfo>({});
   const clientRef = useRef<Pick<GatewayClient, "start" | "stop" | "request"> | null>(null);
   const sessionRef = useRef<string | null>(null);
   const lastDataRef = useRef<unknown>(null);
 
-  const apply = useCallback((result: NextResult) => {
-    if (result.sessionId) {
-      sessionRef.current = result.sessionId;
-    }
-    if (result.done) {
-      setStep(null);
-      if (result.status === "done") {
-        const last = lastDataRef.current as (DoneInfo & { kind?: string }) | null;
-        setDoneInfo(last?.kind === "done" ? last : {});
-        setPhase("done");
-        forgetSetupToken();
-        // The setup token is spent; stop reconnect attempts with it.
-        clientRef.current?.stop();
-      } else if (result.status === "cancelled") {
-        setPhase("cancelled");
-      } else {
-        setPhase("error");
-        setError(result.error ?? "setup stopped");
+  const apply = useCallback(
+    (result: NextResult) => {
+      if (result.sessionId) {
+        sessionRef.current = result.sessionId;
       }
-      return;
-    }
-    lastDataRef.current = result.step?.data ?? null;
-    const step = result.step;
-    setStep(
-      connectedRequest && step?.options?.some((o) => o.value === "local-model")
-        ? { ...step, initialValue: "local-model" }
-        : (step ?? null),
-    );
-    setPhase("running");
-  }, []);
+      if (result.done) {
+        setStep(null);
+        if (result.status === "done") {
+          const last = lastDataRef.current as (DoneInfo & { kind?: string }) | null;
+          setDoneInfo(last?.kind === "done" ? last : {});
+          setPhase("done");
+          forgetSetupToken();
+          // The setup token is spent; stop reconnect attempts with it.
+          clientRef.current?.stop();
+        } else if (result.status === "cancelled") {
+          setPhase("cancelled");
+        } else {
+          setPhase("error");
+          setError(result.error ?? "setup stopped");
+        }
+        return;
+      }
+      lastDataRef.current = result.step?.data ?? null;
+      const step = result.step;
+      setStep(
+        connectedRequest && step?.options?.some((o) => o.value === "local-model")
+          ? { ...step, initialValue: "local-model" }
+          : (step ?? null),
+      );
+      setPhase("running");
+    },
+    [connectedRequest],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -258,6 +268,25 @@ export function SetupWizard({
         return;
       }
       setBusy(true);
+      const model =
+        choosingLocal && typeof value === "string" && value.startsWith("candidate-")
+          ? step.options?.find((option) => option.value === value)
+          : undefined;
+      setWorking(
+        model
+          ? "Loading " +
+              model.label +
+              " and checking chat and tools. The first load can take several minutes."
+          : value === "local-model" ||
+              (value === "retry" &&
+                ["local-install", "local-models"].includes(
+                  (step.data as { kind?: string })?.kind ?? "",
+                ))
+            ? "Checking Ollama and LM Studio on the gateway…"
+            : (step.data as { kind?: string })?.kind === "done"
+              ? "Saving your settings…"
+              : "Working…",
+      );
       setError(null);
       try {
         const result = await client.request<NextResult>(
@@ -307,6 +336,42 @@ export function SetupWizard({
   }, []);
 
   const controlUiHref = `${basePath}/`;
+  const waitingForLocalGateway = Boolean(doneInfo.localModel && doneInfo.restart && !onReturn);
+  useEffect(() => {
+    if (phase !== "done" || !waitingForLocalGateway || ready !== "waiting") return;
+    // Keep the completion screen available while the old listener closes.
+    // Check the same UI path the link will open, including any path prefix.
+    const controller = new AbortController();
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      try {
+        const res = await fetch(controlUiHref, {
+          method: "HEAD",
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (res.ok) {
+          setReady("ready");
+          return;
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+      if (Date.now() - started > 120_000) {
+        setReady("timeout");
+        return;
+      }
+      timer = setTimeout(check, 1000);
+    };
+    timer = setTimeout(check, 2500);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [controlUiHref, phase, waitingForLocalGateway, ready]);
 
   return (
     <div
@@ -327,7 +392,9 @@ export function SetupWizard({
           </p>
         </header>
 
-        {phase === "running" && <ReportSample />}
+        {phase === "running" && (step?.data as { kind?: string })?.kind === "risk" && (
+          <ReportSample />
+        )}
 
         {phase === "connecting" ? (
           <p className="text-sm text-muted-foreground" data-testid="setup-connecting">
@@ -339,8 +406,12 @@ export function SetupWizard({
           <div className="rounded-lg border p-5" aria-busy={busy}>
             <SetupStepView step={step} busy={busy} onAnswer={(v) => void answer(v)} />
             {busy ? (
-              <p className="mt-3 text-xs text-muted-foreground" data-testid="setup-working">
-                Working (a first reply can take a little while)...
+              <p
+                role="status"
+                className="mt-3 text-sm text-muted-foreground"
+                data-testid="setup-working"
+              >
+                {working}
               </p>
             ) : null}
           </div>
@@ -349,6 +420,13 @@ export function SetupWizard({
         {phase === "done" ? (
           <div className="rounded-lg border p-5 space-y-3" data-testid="setup-done">
             <h2 className="text-lg font-semibold">You're set up</h2>
+            {doneInfo.localModel && (
+              <p className="break-words text-sm">
+                You selected <strong>{doneInfo.localModel.id}</strong> on{" "}
+                {doneInfo.localModel.runtime}. Keep {doneInfo.localModel.runtime} running on the
+                gateway computer to chat.
+              </p>
+            )}
             {doneInfo.service?.state === "installed" ? (
               <p className="text-sm" data-testid="setup-service">
                 Bitterbot now runs in the background as a {doneInfo.service.label} and starts on
@@ -374,7 +452,7 @@ export function SetupWizard({
                 Not running as a background service; start it with <code>bitterbot gateway</code>.
               </p>
             ) : null}
-            {doneInfo.restart ? (
+            {doneInfo.restart && !waitingForLocalGateway ? (
               <p className="text-sm text-muted-foreground">
                 The gateway restarts once to apply the last settings; give it a few seconds.
               </p>
@@ -382,10 +460,26 @@ export function SetupWizard({
             {doneInfo.channelsNext ? (
               <p className="text-sm">Open Control Center → Channels to connect a chat app.</p>
             ) : null}
-            {!onReturn && (
-              <Button asChild>
-                <a href={controlUiHref}>Open the Control UI</a>
-              </Button>
+            {waitingForLocalGateway && ready === "waiting" ? (
+              <p role="status" className="text-sm">
+                Waiting for the gateway to restart. You can open Chat here as soon as it’s ready.
+              </p>
+            ) : waitingForLocalGateway && ready === "timeout" ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm">
+                  Your settings are saved. If the gateway stopped, start it with{" "}
+                  <code>bitterbot gateway</code>.
+                </p>
+                <Button onClick={() => setReady("waiting")}>Check again</Button>
+              </div>
+            ) : (
+              !onReturn && (
+                <Button asChild>
+                  <a href={controlUiHref}>
+                    {doneInfo.localModel ? "Open Chat" : "Open the Control UI"}
+                  </a>
+                </Button>
+              )
             )}
           </div>
         ) : null}

@@ -49,6 +49,62 @@ afterEach(() => {
 });
 
 describe("local setup", () => {
+  it("keeps hosted defaults out of the local choice and shows them before hosted consent", () => {
+    render(
+      <SetupStepView
+        busy={false}
+        onAnswer={vi.fn()}
+        step={{
+          id: "connection",
+          type: "select",
+          message: "P2P network and hosted settings",
+          data: { connectionQuestion: "Which model?" },
+          options: [
+            { label: "Local", value: "local-model" },
+            { label: "Hosted", value: "recommended" },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText("Which model?")).toBeTruthy();
+    expect(screen.queryByText(/P2P network/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Hosted" }));
+    expect(screen.getByText(/P2P network/)).toBeTruthy();
+  });
+  it("displays the model being checked, locks selection and lets the owner cancel during a cold start", async () => {
+    const { factory, calls } = makeClientFactory((method) =>
+      method === "wizard.start"
+        ? {
+            sessionId: "s",
+            done: false,
+            step: {
+              id: "pick",
+              type: "select",
+              message: "Choose",
+              data: { kind: "local-models" },
+              options: [
+                { value: "candidate-0", label: "qwen" },
+                { value: "candidate-1", label: "other" },
+              ],
+            },
+          }
+        : method === "wizard.cancel"
+          ? { status: "cancelled" }
+          : new Promise(() => {}),
+    );
+    render(
+      <SetupWizard
+        createClient={factory}
+        location={fakeLocation("http://localhost/setup?token=abc")}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Loading qwen");
+    expect(screen.getByRole("radio", { name: "other" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel setup" }));
+    expect(await screen.findByTestId("setup-cancelled")).toBeTruthy();
+    expect(calls.at(-1)).toEqual({ method: "wizard.cancel", params: { sessionId: "s" } });
+  });
   it("offers official download links and sends only gateway-provided choices", () => {
     const onAnswer = vi.fn();
     render(
@@ -70,7 +126,7 @@ describe("local setup", () => {
     expect(screen.getByRole("link", { name: "Get LM Studio" }).getAttribute("rel")).toContain(
       "noreferrer",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(onAnswer).toHaveBeenCalledWith("retry");
   });
 });

@@ -47,6 +47,24 @@ describe("WizardSession", () => {
     expect(done.status).toBe("done");
   });
 
+  test("keeps a restart pending during Finish but not while the wizard is idle", async () => {
+    let finish!: () => void;
+    const commit = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const session = new WizardSession(async (p) => {
+      await p.note("Ready", "Done", { data: { kind: "done" } });
+      await commit;
+    });
+    const { step } = await session.next();
+    expect(session.isAdvancing()).toBe(false);
+    await session.answer(step!.id, null);
+    expect(session.isAdvancing()).toBe(true);
+    finish();
+    expect((await session.next()).status).toBe("done");
+    expect(session.isAdvancing()).toBe(false);
+  });
+
   test("invalid answers throw", async () => {
     const session = noteRunner();
     const first = await session.next();

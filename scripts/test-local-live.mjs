@@ -4,6 +4,7 @@
 // node scripts/test-local-live.mjs lmstudio/qwen3-4b-instruct-2507 [--unload] [--extensions] [--bundle]
 // --unload evicts this model before setup and before Finish. Use only on
 // an idle server. --extensions exercises bundled plugins with a built SDK.
+// --handoff runs only the packaged browser flow, including its automatic restart.
 // --bundle uses dist/entry.js for the CLI phase and checks JSON and process exit.
 // Add --switch=lmstudio/<key> or --switch=ollama/<tag> with --bundle to test
 // switching to a second installed model and back in the same temporary profile.
@@ -14,7 +15,8 @@ import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 const ref = process.argv[2] ?? "qwen3:8b";
@@ -42,7 +44,8 @@ if (!process.env.BITTERBOT_LIVE_TEMP) {
         ),
       ),
     );
-    for (const phase of ["setup", "restart", "cli"]) {
+    const handoff = process.argv.includes("--handoff");
+    for (const phase of handoff ? ["setup"] : ["setup", "restart", "cli"]) {
       // The restart must reuse the wizard config, while the CLI gets its own
       // first boot. No ambient provider keys or real user files.
       const home = join(root, phase === "cli" ? "cli" : "browser");
@@ -65,6 +68,7 @@ if (!process.env.BITTERBOT_LIVE_TEMP) {
                 "ms-playwright",
               ),
             BITTERBOT_TEST_EVICT: process.argv.includes("--unload") ? "1" : "0",
+            BITTERBOT_TEST_HANDOFF: handoff ? "1" : "0",
             BITTERBOT_TEST_ALTERNATE: alternate ?? "",
             BITTERBOT_TEST_BUNDLE: process.argv.includes("--bundle") ? "1" : "0",
             HOME: home,
@@ -86,7 +90,7 @@ if (!process.env.BITTERBOT_LIVE_TEMP) {
             BITTERBOT_SKIP_CRON: "1",
             BITTERBOT_SKIP_CANVAS_HOST: "1",
             BITTERBOT_SKIP_BROWSER_CONTROL_SERVER: "1",
-            ...(phase === "setup" ? { BITTERBOT_SETUP_GATEWAY: "1" } : {}),
+            ...(phase === "setup" && !handoff ? { BITTERBOT_SETUP_GATEWAY: "1" } : {}),
           },
         },
       );
@@ -112,6 +116,77 @@ async function freePort() {
   const { port } = server.address();
   await new Promise((resolve) => server.close(resolve));
   return port;
+}
+
+// Keep the real detached gateway and any respawned children scoped to this
+// temporary profile. Shutdown uses the gateway's own signal handler.
+function packagedSetup(port, origin) {
+  const home = process.env.BITTERBOT_LIVE_TEMP;
+  const lease = join(home, "live");
+  const hook = join(home, "lifetime.mjs");
+  const log = join(process.env.BITTERBOT_STATE_DIR, "logs", "gateway-setup.log");
+  writeFileSync(lease, "");
+  writeFileSync(
+    hook,
+    `
+    import { existsSync } from "node:fs";
+    if (process.argv[2] === "gateway") {
+      const timer = setInterval(() => {
+        if (!existsSync(${JSON.stringify(lease)})) {
+          clearInterval(timer);
+          if (!process.emit("SIGTERM")) process.exit(0);
+        }
+      },500);
+      timer.unref();
+    }
+  `,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      pathToFileURL(hook).href,
+      fileURLToPath(new URL("../dist/entry.js", import.meta.url)),
+      "onboard",
+      "--browser",
+    ],
+    {
+      windowsHide: true,
+      encoding: "utf8",
+      timeout: 125000,
+      env: { ...process.env, BITTERBOT_GATEWAY_PORT: String(port) },
+    },
+  );
+  const url = result.stdout?.match(/http:\/\/127\.0\.0\.1:\d+\/setup\?token=[\w-]+/)?.[0];
+  const readLog = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+  if (result.status !== 0 || !url?.startsWith(origin + "/setup?token=")) {
+    rmSync(lease, { force: true });
+    throw new Error(
+      "Packaged onboard did not return the expected setup link. Exit " + result.status,
+    );
+  }
+  return {
+    url,
+    async ready() {
+      for (let i = 0; i < 360; i++) {
+        if ((readLog().match(/listening on ws:\/\/127\.0\.0\.1/g) ?? []).length >= 2) return;
+        await delay(500);
+      }
+      throw new Error("Gateway did not restart after Finish");
+    },
+    async close() {
+      rmSync(lease, { force: true });
+      for (let i = 0; i < 40; i++) {
+        await delay(500);
+        try {
+          await fetch(origin + "/", { signal: AbortSignal.timeout(1000) });
+        } catch {
+          return;
+        }
+      }
+      throw new Error("Test gateway did not close");
+    },
+  };
 }
 
 async function live(phase) {
@@ -201,8 +276,6 @@ async function live(phase) {
       "--accept-risk",
       "--local-model",
       runtime + "/" + id,
-      "--skip-health",
-      "--no-install-daemon",
       "--json",
     ];
     if (process.env.BITTERBOT_TEST_BUNDLE === "1") {
@@ -225,13 +298,21 @@ async function live(phase) {
       const primary = runtime + "/" + id;
       const alternate = process.env.BITTERBOT_TEST_ALTERNATE;
       const configText = () => readFileSync(process.env.BITTERBOT_CONFIG_PATH, "utf8");
+      let gateway;
       for (const selection of alternate ? [primary, alternate, primary] : [primary]) {
         const name = selection.slice(selection.indexOf("/") + 1);
         const provider = "local-" + selection.split("/")[0];
         const summary = run(args.map((arg) => (arg === primary ? selection : arg)));
         assert.equal(summary.localModel, selection);
         assert.equal(summary.memoryDownload, false);
+        assert.equal(summary.skipHealth, true);
         const saved = JSON.parse(configText());
+        if (gateway)
+          assert.ok(
+            JSON.stringify(saved.gateway) === gateway,
+            "Model switching changed gateway settings",
+          );
+        gateway = JSON.stringify(saved.gateway);
         assert.equal(saved.models.localOnly.provider, provider);
         assert.equal(saved.models.localOnly.model, name);
         assert.equal(saved.agents.defaults.model.primary, provider + "/" + name);
@@ -295,10 +376,14 @@ async function live(phase) {
       writeFileSync(join(workspace, "MEMORY.md"), marker);
     }
     console.log("Booting gateway", phase);
-    const server = await startGatewayServer(port, {
-      bind: "loopback",
-      auth: { mode: "token", token: admin },
-    });
+    const packaged =
+      process.env.BITTERBOT_TEST_HANDOFF === "1" ? packagedSetup(port, origin) : undefined;
+    const server =
+      packaged ??
+      (await startGatewayServer(port, {
+        bind: "loopback",
+        auth: { mode: "token", token: admin },
+      }));
     console.log("Launching browser");
     const browser = await chromium.launch();
     const page = await browser.newPage();
@@ -310,8 +395,12 @@ async function live(phase) {
     page.on("pageerror", (e) => pageErrors.push(e.message.slice(0, 150)));
     try {
       if (phase === "setup") {
-        const { token } = issueSetupToken({ stateDir: process.env.BITTERBOT_STATE_DIR });
-        await page.goto(origin + "/setup?token=" + token);
+        const setupUrl =
+          packaged?.url ??
+          origin +
+            "/setup?token=" +
+            issueSetupToken({ stateDir: process.env.BITTERBOT_STATE_DIR }).token;
+        await page.goto(setupUrl);
         const step = page.locator('[data-testid^="setup-step-"]');
         const button = (name) => page.getByRole("button", { name, exact: true });
         const option = (name) => page.getByRole("radio", { name });
@@ -379,12 +468,25 @@ async function live(phase) {
           );
         }
         await page.getByTestId("setup-done").waitFor();
+        await page.getByTestId("setup-done").getByText(id, { exact: true }).waitFor();
         const { config, valid } = await readConfigFileSnapshot();
         assert.ok(valid);
         assert.equal(config.models.localOnly.model, id);
         assert.equal(config.models.localOnly.provider, "local-" + runtime);
         assert.equal(config.models.providers[config.models.localOnly.provider].localTools, "read");
         assert.equal(config.agents.defaults.memorySearch.local.autoDownload, false);
+        if (packaged) {
+          console.log("Waiting for the packaged gateway to restart");
+          await page.getByRole("link", { name: "Open Chat" }).click({ timeout: 150000 });
+          await packaged.ready();
+          const input = page.getByPlaceholder("Message Bitterbot");
+          await input.waitFor({ timeout: 60000 });
+          await input.fill("Give the sum of 413 and 209 as digits only. No tools.");
+          await input.press("Enter");
+          await page.getByText(/622/).first().waitFor({ timeout: 90000 });
+          console.log("Packaged setup link, automatic restart and first chat passed", id);
+          return;
+        }
         assert.ok(calls.length >= 3 && calls.every((c) => !c.workspace));
       } else {
         const { config } = await readConfigFileSnapshot();

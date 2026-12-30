@@ -144,8 +144,12 @@ function StepForm({ step, busy, onAnswer }: StepProps) {
     () => new Set(Array.isArray(step.initialValue) ? step.initialValue.map(keyOf) : []),
   );
 
+  const match = options.find((o) => keyOf(o.value) === selected);
+  const connectionQuestion = (step.data as { connectionQuestion?: string } | undefined)
+    ?.connectionQuestion;
+  const message =
+    match?.value === "local-model" && connectionQuestion ? connectionQuestion : step.message;
   const submitSelect = () => {
-    const match = options.find((o) => keyOf(o.value) === selected);
     onAnswer(match ? match.value : options[0]?.value);
   };
 
@@ -157,8 +161,8 @@ function StepForm({ step, busy, onAnswer }: StepProps) {
         </p>
       ) : null}
       {step.title ? <h2 className="text-lg font-semibold">{step.title}</h2> : null}
-      {step.message && data?.kind !== "first-turn" && data?.kind !== "doctor" ? (
-        <p className="text-sm leading-relaxed whitespace-pre-wrap">{step.message}</p>
+      {message && data?.kind !== "first-turn" && data?.kind !== "doctor" ? (
+        <p className="text-sm leading-relaxed whitespace-pre-wrap">{message}</p>
       ) : null}
       {data?.kind === "local-install" && (
         <div className="flex flex-wrap gap-4 text-sm underline">
@@ -201,10 +205,11 @@ function StepForm({ step, busy, onAnswer }: StepProps) {
                     type="radio"
                     name={`setup-${step.id}`}
                     className="mt-1"
+                    disabled={busy}
                     checked={selected === key}
                     onChange={() => setSelected(key)}
                   />
-                  <span>
+                  <span className="min-w-0 break-words">
                     <span className="font-medium">{option.label}</span>
                     {option.hint ? (
                       <span className="block text-xs text-muted-foreground">{option.hint}</span>
@@ -214,13 +219,10 @@ function StepForm({ step, busy, onAnswer }: StepProps) {
               );
             })}
           </div>
-          {busy && data?.kind === "local-models" && selected.startsWith("candidate-") && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading the model and checking chat and tools on your gateway…
-            </p>
-          )}
           <Button type="submit" disabled={busy}>
-            Continue
+            {data?.kind === "local-install" && match?.value === "retry"
+              ? "Check again"
+              : "Continue"}
           </Button>
         </form>
       ) : null}

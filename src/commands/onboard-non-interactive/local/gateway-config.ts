@@ -27,16 +27,45 @@ export function applyNonInteractiveGatewayConfig(params: {
   }
 
   const port = hasGatewayPort ? (opts.gatewayPort as number) : params.defaultPort;
-  let bind = opts.gatewayBind ?? "loopback";
-  const authModeRaw = opts.gatewayAuth ?? "token";
+  const saved = opts.localModel ? params.nextConfig.gateway : undefined;
+  const savedAuth = saved?.auth;
+  // Selecting another model must not invalidate paired clients, rotate the
+  // initial container token or change gateway exposure.
+  if (
+    saved &&
+    savedAuth &&
+    (savedAuth.mode || savedAuth.token || savedAuth.password) &&
+    !opts.gatewayAuth &&
+    !opts.gatewayToken &&
+    !opts.gatewayPassword &&
+    !opts.gatewayBind &&
+    !opts.tailscale &&
+    !opts.tailscaleResetOnExit
+  ) {
+    const authMode = savedAuth.mode ?? (savedAuth.password ? "password" : "token");
+    return {
+      nextConfig: hasGatewayPort
+        ? { ...params.nextConfig, gateway: { ...saved, port } }
+        : params.nextConfig,
+      port,
+      bind: saved.bind ?? "loopback",
+      authMode,
+      tailscaleMode: saved.tailscale?.mode ?? "off",
+      tailscaleResetOnExit: saved.tailscale?.resetOnExit ?? false,
+      gatewayToken: authMode === "token" ? savedAuth.token : undefined,
+    };
+  }
+  let bind = opts.gatewayBind ?? saved?.bind ?? "loopback";
+  const authModeRaw =
+    opts.gatewayAuth ?? savedAuth?.mode ?? (savedAuth?.password ? "password" : "token");
   if (authModeRaw !== "token" && authModeRaw !== "password") {
     runtime.error("Invalid --gateway-auth (use token|password).");
     runtime.exit(1);
     return null;
   }
   let authMode = authModeRaw;
-  const tailscaleMode = opts.tailscale ?? "off";
-  const tailscaleResetOnExit = Boolean(opts.tailscaleResetOnExit);
+  const tailscaleMode = opts.tailscale ?? saved?.tailscale?.mode ?? "off";
+  const tailscaleResetOnExit = Boolean(opts.tailscaleResetOnExit || saved?.tailscale?.resetOnExit);
 
   // Tighten config to safe combos:
   // - If Tailscale is on, force loopback bind (the tunnel handles external access).
@@ -49,7 +78,7 @@ export function applyNonInteractiveGatewayConfig(params: {
   }
 
   let nextConfig = params.nextConfig;
-  let gatewayToken = opts.gatewayToken?.trim() || undefined;
+  let gatewayToken = opts.gatewayToken?.trim() || savedAuth?.token || undefined;
 
   if (authMode === "token") {
     if (!gatewayToken) {
@@ -69,7 +98,7 @@ export function applyNonInteractiveGatewayConfig(params: {
   }
 
   if (authMode === "password") {
-    const password = opts.gatewayPassword?.trim();
+    const password = opts.gatewayPassword?.trim() || savedAuth?.password;
     if (!password) {
       runtime.error("Missing --gateway-password for password auth.");
       runtime.exit(1);

@@ -56,6 +56,13 @@ export async function runNonInteractiveOnboardingLocal(params: {
   const authChoice = opts.authChoice ?? inferredAuthChoice.choice ?? "skip";
   let localTest: import("../../agents/local-setup.js").LocalTest | undefined;
   if (opts.localModel) {
+    if (baseConfig.gateway?.mode === "remote" && opts.mode !== "local") {
+      runtime.error(
+        "Run --local-model on the gateway host. To switch this remote setup to a local gateway, also pass --mode local.",
+      );
+      runtime.exit(1);
+      return;
+    }
     if (authChoice !== "skip" || inferredAuthChoice.matches.length || opts.token) {
       runtime.error("Choose --local-model or a provider credential, not both.");
       runtime.exit(1);
@@ -153,7 +160,8 @@ export async function runNonInteractiveOnboardingLocal(params: {
   }
   nextConfig = gatewayResult.nextConfig;
 
-  nextConfig = applyNonInteractiveSkillsConfig({ nextConfig, opts, runtime });
+  if (!localTest || !params.existingInstall || opts.nodeManager)
+    nextConfig = applyNonInteractiveSkillsConfig({ nextConfig, opts, runtime });
 
   nextConfig = applyWizardMetadata(nextConfig, { command: "onboard", mode });
   if (localTest) {
@@ -181,7 +189,10 @@ export async function runNonInteractiveOnboardingLocal(params: {
   });
 
   const daemonRuntimeRaw = opts.daemonRuntime ?? DEFAULT_GATEWAY_DAEMON_RUNTIME;
-  if (!opts.skipHealth) {
+  // A local model has already completed a real agent turn. Without a
+  // service install there may be no gateway to probe on first boot.
+  const skipHealth = Boolean(opts.skipHealth || (localTest && !opts.installDaemon));
+  if (!skipHealth) {
     const links = resolveControlUiLinks({
       bind: gatewayResult.bind as "auto" | "lan" | "loopback" | "custom" | "tailnet",
       port: gatewayResult.port,
@@ -211,10 +222,17 @@ export async function runNonInteractiveOnboardingLocal(params: {
     installDaemon: Boolean(opts.installDaemon),
     daemonRuntime: opts.installDaemon ? daemonRuntimeRaw : undefined,
     skipSkills: Boolean(opts.skipSkills),
-    skipHealth: Boolean(opts.skipHealth),
+    skipHealth,
   });
 
-  if (!opts.json) {
+  if (!opts.json && localTest) {
+    runtime.log(
+      `Verified ${opts.localModel} with ${localTest.window.toLocaleString("en-US")} context tokens. ` +
+        (opts.installDaemon
+          ? "Open Chat in the Control UI."
+          : `If the gateway is stopped, start it with \`${formatCliCommand("bitterbot gateway")}\`, then open Chat.`),
+    );
+  } else if (!opts.json) {
     runtime.log(
       `Tip: run \`${formatCliCommand("bitterbot configure --section web")}\` to store your Brave API key for web_search. Docs: https://docs.bitterbot.ai/tools/web`,
     );

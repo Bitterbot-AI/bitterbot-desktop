@@ -94,7 +94,7 @@ async function runOnboardingWizardInner(
     return;
   }
 
-  const quickstartHint = `Configure details later via ${formatCliCommand("bitterbot configure")}.`;
+  const quickstartHint = "Use Ollama or LM Studio on this computer, or connect a hosted provider.";
   const manualHint = "Configure port, network, Tailscale, and auth options.";
   const explicitFlowRaw = opts.flow?.trim();
   const normalizedExplicitFlow = explicitFlowRaw === "manual" ? "advanced" : explicitFlowRaw;
@@ -116,7 +116,7 @@ async function runOnboardingWizardInner(
     (await prompter.select({
       message: "How do you want to set this up?",
       options: [
-        { value: "quickstart", label: "QuickStart", hint: `Sane defaults; ${quickstartHint}` },
+        { value: "quickstart", label: "QuickStart", hint: quickstartHint },
         { value: "advanced", label: "Manual", hint: `Walk every choice — ${manualHint}` },
       ],
       initialValue: "quickstart",

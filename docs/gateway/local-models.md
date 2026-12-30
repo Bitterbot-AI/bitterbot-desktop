@@ -38,10 +38,10 @@ on the computer that runs the gateway.
 4. Review the route and choose whether to allow a separate embedding download.
    If the tool test passed, you can also allow read-only memory and agent status
    tools. Existing guest, sandbox and tool policies still apply.
-5. Choose your voice and whether to keep the gateway running. Finish setup.
-   Reconnect after a restart, open Chat and send a message. Check the active
-   model in the chat picker. The latency in setup was measured before any
-   service handoff. If you run the gateway as a service, make sure its account
+5. Choose your voice and whether to keep the gateway running. Select **Finish**.
+   Keep the setup tab open while the gateway restarts. When **Open Chat** appears,
+   send a message and check the active model in the chat picker. The latency
+   in setup was measured before any service handoff. If you run the gateway as a service, make sure its account
    can reach the same server when you log out. In restricted mode, use **Test chat**
    in **Models & Keys** to check the saved model from the running gateway.
 
@@ -112,6 +112,13 @@ and defers embedding downloads. Add `--local-memory-download` to allow the
 separate download. Use `--local-model lmstudio/vendor/model` for an instance
 named `vendor/model`. A missing or ambiguous model fails setup. No cloud key
 is needed. The existing `--mode` option controls gateway placement.
+
+Without `--install-daemon`, this command verifies chat directly and saves your
+selection. It skips the gateway health check because a gateway may not be
+running yet. Start it with `bitterbot gateway` and check it with
+`bitterbot health`. Repeating the command to change models preserves your
+existing gateway authentication and network settings unless you explicitly
+change them.
 
 ## Connect another server
 

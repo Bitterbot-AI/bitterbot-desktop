@@ -7,10 +7,10 @@ import { WizardCancelledError, type WizardPrompter, type WizardSelectOption } fr
 
 const back = { value: "back", label: "Back to connection choices" };
 const help = [
-  "Run the server on the machine hosting Bitterbot. In Docker or WSL, localhost may be separate. Use terminal advanced setup for another address or a protected server.",
-  "Ollama • Install from https://ollama.com/download and download a chat model in Ollama. For example, run ollama pull qwen3:4b on the host. Start Ollama on port 11434.",
-  "LM Studio • Install from https://lmstudio.ai/download, download a chat model and start the local server on port 1234. Leave the model unloaded for automatic setup, or load it with at least 16,384 context tokens.",
-  "Check the model’s license, download size and memory needs in the serving app. Return here and retry when ready.",
+  "Choose one app on the computer that runs Bitterbot. Check the model’s license, size and memory needs before downloading.",
+  "Ollama • Open Ollama and download a chat model, or run ollama pull qwen3:4b in a terminal. Keep Ollama running on port 11434. Get it at https://ollama.com/download",
+  "LM Studio • Download a chat model such as Qwen3 4B Instruct 2507. In Developer, start the local server on port 1234. Leave the model unloaded for automatic setup. Get it at https://lmstudio.ai/download",
+  "Then choose Check again. Docker and WSL can have separate networks. For a different address or a server that needs a key, run bitterbot onboard --no-browser --flow manual.",
 ].join("\n\n");
 
 function localBase(base: BitterbotConfig, existing: boolean) {
@@ -60,11 +60,16 @@ export async function chooseLocalModel(
   prompter: WizardPrompter,
   existing: boolean,
 ) {
-  const ask = async (message: string, options: WizardSelectOption[], kind: string) => {
+  const ask = async (
+    message: string,
+    options: WizardSelectOption[],
+    kind: string,
+    initialValue = options[0].value,
+  ) => {
     const value = await prompter.select({
       message,
       options,
-      initialValue: options[0].value,
+      initialValue,
       data: { kind },
     });
     if (!options.some((o) => o.value === value))
@@ -76,10 +81,22 @@ export async function chooseLocalModel(
     const inventory = await discoverLocalModels(prompter.signal);
     progress.stop();
     const candidates = inventory.flatMap((r) => r.candidates);
+    const pin = base.models?.localOnly;
+    const current = candidates.findIndex(
+      (m) => m.id === pin?.model && LOCAL_RUNTIMES[m.runtime].baseUrl === pin.baseUrl,
+    );
+    const usable = candidates.findIndex((m) => (m.window ?? 0) >= 16000);
+    const preferred = current >= 0 ? current : usable;
     const status = inventory
       .map(
         (r) =>
-          LOCAL_RUNTIMES[r.runtime].name + " • " + (r.problem ?? r.candidates.length + " found"),
+          LOCAL_RUNTIMES[r.runtime].name +
+          " • " +
+          (r.problem?.startsWith("Server unavailable")
+            ? r.runtime === "ollama"
+              ? "Open Ollama to use it here"
+              : "Start the server in Developer to use it here"
+            : (r.problem ?? r.candidates.length + " found")),
       )
       .join("\n");
     const options = candidates.map((m, i) => ({
@@ -87,11 +104,17 @@ export async function chooseLocalModel(
       label: m.id,
       hint: [
         LOCAL_RUNTIMES[m.runtime].name,
+        current === i ? "Current selection" : null,
         m.loaded === undefined ? null : m.loaded ? "Loaded" : "Installed",
         m.window
           ? (m.loaded === false ? "Up to " : "") +
             m.window.toLocaleString("en-US") +
             " context tokens"
+          : null,
+        m.window && m.window < 16000
+          ? m.loaded
+            ? "Reload with 16,384 tokens"
+            : "Below the 16,000-token minimum"
           : null,
         m.bytes ? (m.bytes / 1e9).toFixed(1) + " GB" : null,
       ]
@@ -102,7 +125,7 @@ export async function chooseLocalModel(
       status +
         "\n\n" +
         (options.length
-          ? "Select a model to load and test on the gateway. The first load can take several minutes. Only synthetic text and an inert tool check will be sent. No personal messages or files." +
+          ? "Select a model to load and test. The first load can take several minutes. Bitterbot sends a sample message and a harmless tool check. Your files, chats and memories stay out of the test." +
             (candidates.some((m) => m.runtime === "lmstudio")
               ? "\n\nLM Studio can load the selected model on demand, including after it goes idle. Turn off LM Link to keep inference on this machine."
               : "")
@@ -114,6 +137,7 @@ export async function chooseLocalModel(
         back,
       ],
       options.length ? "local-models" : "local-install",
+      options[preferred]?.value,
     );
     if (value === "back") return;
     if (value === "retry") continue;
@@ -140,7 +164,9 @@ export async function chooseLocalModel(
       continue;
     }
     const mode = await ask(
-      choice.id +
+      LOCAL_RUNTIMES[choice.runtime].name +
+        " • " +
+        choice.id +
         " replied in " +
         (test.latencyMs / 1000).toFixed(1) +
         " s with " +
@@ -155,7 +181,7 @@ export async function chooseLocalModel(
         {
           value: "restrict",
           label: "Restrict AI to this model",
-          hint: "Chat, background generation and memory processing stay local. This is not a network firewall.",
+          hint: "Chat and background AI use only this model. Semantic recall uses a separate local model. Other network settings still apply.",
         },
         ...(existing && !base.models?.localOnly
           ? [

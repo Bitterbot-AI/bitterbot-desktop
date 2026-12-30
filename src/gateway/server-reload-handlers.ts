@@ -28,6 +28,7 @@ export function createGatewayReloadHandlers(params: {
   deps: CliDeps;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
   getState: () => GatewayHotReloadState;
+  getActiveWizardCount?: () => number;
   setState: (state: GatewayHotReloadState) => void;
   startChannel: (name: ChannelKind) => Promise<void>;
   stopChannel: (name: ChannelKind) => Promise<void>;
@@ -154,11 +155,13 @@ export function createGatewayReloadHandlers(params: {
       const queueSize = getTotalQueueSize();
       const pendingReplies = getTotalPendingReplies();
       const embeddedRuns = getActiveEmbeddedRunCount();
+      const activeWizards = params.getActiveWizardCount?.() ?? 0;
       return {
         queueSize,
         pendingReplies,
         embeddedRuns,
-        totalActive: queueSize + pendingReplies + embeddedRuns,
+        activeWizards,
+        totalActive: queueSize + pendingReplies + embeddedRuns + activeWizards,
       };
     };
     const formatActiveDetails = (counts: ReturnType<typeof getActiveCounts>) => {
@@ -172,6 +175,7 @@ export function createGatewayReloadHandlers(params: {
       if (counts.embeddedRuns > 0) {
         details.push(`${counts.embeddedRuns} embedded run(s)`);
       }
+      if (counts.activeWizards > 0) details.push(`${counts.activeWizards} setup step(s)`);
       return details;
     };
     const active = getActiveCounts();

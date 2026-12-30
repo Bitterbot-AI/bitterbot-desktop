@@ -84,9 +84,8 @@ export async function onboardCommand(opts: OnboardOptions, runtime: RuntimeEnv =
   if (process.platform === "win32" && !normalizedOpts.json) {
     runtime.log(
       [
-        "Windows detected. Bitterbot runs great on WSL2!",
-        "Native Windows might be trickier.",
-        "Quick setup: wsl --install (one command, one reboot)",
+        "Using Ollama or LM Studio on Windows? Run Bitterbot in Windows too so it can find the local server.",
+        "If you use WSL2, check that the model server is reachable from inside WSL.",
         "Guide: https://docs.bitterbot.ai/windows",
       ].join("\n"),
     );

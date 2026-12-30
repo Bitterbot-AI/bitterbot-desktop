@@ -108,7 +108,10 @@ export function resolveOnboardSurface(params: {
         "`bitterbot onboard` needs a terminal to choose a setup surface, and none is attached.",
         "Print a browser setup link instead (starts the gateway in the background if needed):",
         "  bitterbot onboard --browser",
-        "Or set up without prompts:",
+        "Or set up an installed model without prompts:",
+        "  bitterbot onboard --non-interactive --accept-risk --local-model ollama/<tag>",
+        "  bitterbot onboard --non-interactive --accept-risk --local-model lmstudio/<model-id>",
+        "For a hosted provider:",
         "  bitterbot onboard --non-interactive --accept-risk --anthropic-api-key <key>",
       ].join("\n"),
     };
@@ -162,6 +165,7 @@ export function spawnSetupGateway(port: number): { pid?: number; logPath: string
     // hands its port over at Finish (src/infra/setup-handover.ts).
     {
       detached: true,
+      windowsHide: true,
       stdio: ["ignore", fd, fd],
       env: { ...withoutInstallerEnv(process.env), BITTERBOT_SETUP_GATEWAY: "1" },
     },

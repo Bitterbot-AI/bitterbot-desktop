@@ -990,27 +990,34 @@ export async function runSetupSteps(params: {
   if (prompter && !useRecommended && !params.skipFork && !params.only) {
     for (;;) {
       const lines = applicable.map((step) => `- ${step.describe(ctx, draft)}`);
+      const question =
+        "Which model should Bitterbot use? You can change it later in Models & Keys.";
       const fork = await prompter.select({
+        data: { connectionQuestion: question },
         message: [
-          "Where should your agent run? Choose local to skip cloud accounts and keys.",
+          question,
           "",
-          "Recommended defaults: hosted setup only",
+          "Recommended defaults for a hosted provider",
           ...lines,
           "",
-          "Bitterbot can run tools and act for you once connected; read SECURITY.md before enabling channels or the wallet.",
+          "Read SECURITY.md before enabling channels or the wallet.",
         ].join("\n"),
         options: [
           {
             value: "local-model",
             label: "Run a local model",
-            hint: "Check Ollama or LM Studio on the gateway • no API key",
+            hint: "Find Ollama or LM Studio on the computer running Bitterbot. No API key needed.",
           },
           {
             value: "recommended",
             label: "Use recommended defaults (hosted provider)",
-            hint: "One click; change anything later in Settings",
+            hint: "Use a provider key or a saved sign-in. Review the defaults before continuing.",
           },
-          { value: "custom", label: "Choose each step", hint: `${applicable.length} short steps` },
+          {
+            value: "custom",
+            label: "Customize hosted setup",
+            hint: `Choose the provider, model and settings in ${applicable.length} steps.`,
+          },
         ],
         initialValue:
           draft.config.models?.localOnly ||

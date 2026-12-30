@@ -361,7 +361,9 @@ describe("runOnboardingWizard", () => {
         delete (process.stdin as { isTTY?: boolean }).isTTY;
       }
     }
-    expect(messages.some((m) => m.startsWith("Recommended defaults:"))).toBe(true);
+    const fork = messages.find((m) => m.includes("Recommended defaults for a hosted provider"));
+    expect(fork).toContain("Which model should Bitterbot use?");
+    expect(fork).toContain("P2P network");
   });
 
   async function runTuiHatchTest(params: {
@@ -468,7 +470,9 @@ describe("runOnboardingWizard", () => {
     expect(finalizeOnboardingWizard).toHaveBeenCalledWith(
       expect.objectContaining({ opts: expect.objectContaining({ installDaemon: true }) }),
     );
-    const forkIndex = prompts.findIndex((p) => p.message.startsWith("Recommended defaults:"));
+    const forkIndex = prompts.findIndex((p) =>
+      p.message.includes("Recommended defaults for a hosted provider"),
+    );
     expect(forkIndex).toBeGreaterThan(-1);
     // Before the model: the risk acknowledgement and the QuickStart/Manual
     // choice. After the fork: only prompts that belong to a model step.
@@ -485,7 +489,13 @@ describe("runOnboardingWizard", () => {
 
     // No skip flags and no pre-picked auth choice: this run exercises the
     // full quickstart path, so every prompt the wizard still owns is real.
-    const select: WizardPrompter["select"] = vi.fn(async () => "quickstart");
+    const select = vi.fn(async (params: Parameters<WizardPrompter["select"]>[0]) => {
+      const values = params.options.map((o) => o.value);
+      if (values.includes("quickstart")) return "quickstart";
+      if (values.includes("recommended")) return "recommended";
+      if (values.includes("skip")) return "skip";
+      return params.initialValue ?? values[0];
+    }) as WizardPrompter["select"];
     const confirm: WizardPrompter["confirm"] = vi.fn(async () => true);
     const multiselect: WizardPrompter["multiselect"] = vi.fn(async () => []);
     const text: WizardPrompter["text"] = vi.fn(async () => "");

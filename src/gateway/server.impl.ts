@@ -807,6 +807,8 @@ export async function startGatewayServer(
         const { applyHotReload, requestGatewayRestart } = createGatewayReloadHandlers({
           deps,
           broadcast,
+          getActiveWizardCount: () =>
+            Array.from(wizardSessions.values()).filter((s) => s.isAdvancing()).length,
           getState: () => ({
             hooksConfig,
             heartbeatRunner,
