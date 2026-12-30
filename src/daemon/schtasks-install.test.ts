@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,8 @@ import {
   installScheduledTask,
   readScheduledTaskCommand,
   restartScheduledTask,
+  startScheduledTask,
+  stopScheduledTask,
   uninstallScheduledTask,
 } from "./schtasks.js";
 import { followWindowsTask } from "./windows-task-lifetime.js";
@@ -75,7 +78,67 @@ describe("native Windows sign-in service", () => {
   it("registers without competing for the browser setup gateway's port", async () => {
     await installScheduledTask({ ...params(), deferStart: true });
     expect(exec.mock.calls.map(([args]) => args[0])).toEqual(["/Query", "/Create"]);
+    expect(xml).not.toContain("<Repetition>");
   });
+  it("offers a single logon retry to a native gateway without terminating a slow startup", async () => {
+    await installScheduledTask({
+      ...params(),
+      environment: { BITTERBOT_SERVICE_KIND: "gateway" },
+      deferStart: true,
+    });
+    expect(xml).toContain("<Interval>PT1M</Interval>");
+    expect(xml).toContain("<Duration>PT1M30S</Duration>");
+    expect(xml).toContain("<StopAtDurationEnd>false</StopAtDurationEnd>");
+    expect(xml).toContain("<Delay>PT15S</Delay>");
+    expect(xml).toContain("<Priority>6</Priority>");
+    expect(xml).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
+    expect(xml).toContain("Get-LogonId");
+    expect(xml).toContain(".stopped");
+  });
+  it.skipIf(process.platform !== "win32")(
+    "retries an interrupted action, honors a stop in this logon and forgets it on a fresh start",
+    async () => {
+      // Exercise the actual Windows action without registering a task. The
+      // temporary directory deliberately has an apostrophe and spaces.
+      const fixture = path.join(dir, "fixture.cjs");
+      const calls = path.join(dir, "launches.txt");
+      await fs.writeFile(
+        fixture,
+        "require('node:fs').appendFileSync(process.argv[2], 'x'); process.exit(1);",
+      );
+      const args = {
+        ...params(),
+        environment: { BITTERBOT_SERVICE_KIND: "gateway", BITTERBOT_STATE_DIR: dir },
+        programArguments: [process.execPath, fixture, calls],
+        deferStart: true,
+      };
+      const { scriptPath } = await installScheduledTask(args);
+      const marker = scriptPath + ".stopped";
+      const command = xml
+        .match(/<Arguments>.*?-Command &quot;(.*)&quot;<\/Arguments>/)?.[1]
+        ?.replaceAll("&apos;", "'")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&amp;", "&");
+      if (!command) throw new Error("Missing action");
+      const launch = () =>
+        execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+          windowsHide: true,
+          stdio: "pipe",
+          timeout: 10000,
+        });
+      expect(launch).toThrow();
+      expect(await fs.readFile(calls, "utf8")).toBe("x");
+      await stopScheduledTask(args);
+      launch();
+      expect(await fs.readFile(calls, "utf8")).toBe("x");
+      await fs.writeFile(marker, "different-logon");
+      expect(launch).toThrow();
+      expect(await fs.readFile(calls, "utf8")).toBe("xx");
+      await startScheduledTask(args.env);
+      await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+    40000,
+  );
   it("restores the previous script when Windows rejects an update", async () => {
     const script = path.join(dir, "gateway.cmd");
     await fs.writeFile(script, "previous");

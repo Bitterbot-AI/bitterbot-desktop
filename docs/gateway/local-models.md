@@ -51,6 +51,13 @@ Select **Keep Bitterbot running in the background** during setup, or run
 Scheduled Task for that account. It starts when you sign in, including after a
 reboot. You can close your terminal. Signing out ends the session.
 
+On native Windows, the task waits 15 seconds after sign-in. If the first launch
+is interrupted, Windows tries again a minute later. It leaves a running gateway
+alone and respects `bitterbot gateway stop`. Use `bitterbot gateway start` to
+resume before the next sign-in. To update an older native Windows task after
+upgrading Bitterbot, run `bitterbot gateway install --force` in the same account
+and profile.
+
 The model app has its own startup setting. On the gateway computer, check the
 app you selected.
 
@@ -168,7 +175,9 @@ The context value is an operator budget for compatible servers.
         api: "openai-completions",
         auth: "none",
         localTools: "off",
-        models: [{ id: "vendor/model", name: "My chat model", contextWindow: 16384, maxTokens: 2048 }],
+        models: [
+          { id: "vendor/model", name: "My chat model", contextWindow: 16384, maxTokens: 2048 },
+        ],
       },
     },
   },
@@ -184,16 +193,16 @@ networks.
 
 ## Troubleshooting
 
-| What you see | What to check |
-| --- | --- |
-| No server or no eligible models | Start the local server, check its port and install a chat model. Embedding-only models cannot answer chat. Update the app if it cannot report model details. |
-| Model needs a key | Use an authenticated connection in advanced setup. |
-| Context too short | Bitterbot needs at least 16,000 tokens. Guided setup tests up to 16,384 and respects a smaller user cap. Increase loaded context or choose another model. Check the compaction reserve on existing installs. |
-| LM Studio loaded a short context | When the model is idle, unload it in LM Studio, then choose **Check again** and select the installed model. For a named instance, reload it with at least 16,384 tokens. |
-| LM Studio cannot load the selection | Check free memory and confirm the server supports the native `/api/v1/models` and `/api/v1/models/load` endpoints. Try loading it manually, then repeat setup. |
-| Text works but tools are off | Continue with chat. Check the chat template and tool parser, then repeat setup. The test requires a real call and a correct reply using the tool result. |
-| Model changed or disappeared | Restart the runtime or reinstall the model. Repeat setup after changing weights. An unavailable pinned model will stop instead of quietly sending a message elsewhere. |
-| Settings changed while testing | Open setup again to review the latest settings. The stale draft cannot replace them. |
-| Slow or stalled reply | Check available RAM and GPU memory, unload other models, and try a smaller chat model with enough context. Run `bitterbot doctor` to check the live route. |
+| What you see                        | What to check                                                                                                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No server or no eligible models     | Start the local server, check its port and install a chat model. Embedding-only models cannot answer chat. Update the app if it cannot report model details.                                                 |
+| Model needs a key                   | Use an authenticated connection in advanced setup.                                                                                                                                                           |
+| Context too short                   | Bitterbot needs at least 16,000 tokens. Guided setup tests up to 16,384 and respects a smaller user cap. Increase loaded context or choose another model. Check the compaction reserve on existing installs. |
+| LM Studio loaded a short context    | When the model is idle, unload it in LM Studio, then choose **Check again** and select the installed model. For a named instance, reload it with at least 16,384 tokens.                                     |
+| LM Studio cannot load the selection | Check free memory and confirm the server supports the native `/api/v1/models` and `/api/v1/models/load` endpoints. Try loading it manually, then repeat setup.                                               |
+| Text works but tools are off        | Continue with chat. Check the chat template and tool parser, then repeat setup. The test requires a real call and a correct reply using the tool result.                                                     |
+| Model changed or disappeared        | Restart the runtime or reinstall the model. Repeat setup after changing weights. An unavailable pinned model will stop instead of quietly sending a message elsewhere.                                       |
+| Settings changed while testing      | Open setup again to review the latest settings. The stale draft cannot replace them.                                                                                                                         |
+| Slow or stalled reply               | Check available RAM and GPU memory, unload other models, and try a smaller chat model with enough context. Run `bitterbot doctor` to check the live route.                                                   |
 
 For advanced configuration, see [Ollama](/providers/ollama) and [model providers](/concepts/model-providers).

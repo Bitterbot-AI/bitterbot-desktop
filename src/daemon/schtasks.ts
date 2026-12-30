@@ -6,6 +6,7 @@ import { readGatewayLockOwner } from "../infra/gateway-lock.js";
 import { isPidAlive } from "../shared/pid-alive.js";
 import { splitArgsPreservingQuotes } from "./arg-split.js";
 import { resolveGatewayServiceDescription, resolveGatewayWindowsTaskName } from "./constants.js";
+import { execFileUtf8 } from "./exec-file.js";
 import { formatLine } from "./output.js";
 import { resolveGatewayStateDir } from "./paths.js";
 import { parseKeyValueOutput } from "./runtime-parse.js";
@@ -187,8 +188,42 @@ async function assertSchtasksAvailable() {
   throw new Error(`schtasks unavailable: ${detail || "unknown error"}`.trim());
 }
 
+// The logon trigger retries once even when Windows reports a console close
+// instead of a failed task. Honor an explicit stop during that window, but
+// never suppress the next sign-in (even immediately after a logout).
+async function rememberGatewayStop(scriptPath: string) {
+  const whoami = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "whoami.exe");
+  const result = await execFileUtf8(whoami, ["/logonid"], { windowsHide: true });
+  const session = result.stdout.match(/S-1-5-5-\d+-\d+/)?.[0];
+  if (session) await fs.writeFile(scriptPath + ".stopped", session, "utf8");
+}
+
+function taskAction(scriptPath: string, retryAtLogon: boolean) {
+  const script = scriptPath.replaceAll("'", "''");
+  const commands = [
+    `$script='${script}'`,
+    ...(retryAtLogon
+      ? [
+          "$stop=$script+'.stopped'",
+          "$marker=Get-Item -LiteralPath $stop -ErrorAction SilentlyContinue",
+          "function Get-LogonId { [regex]::Match((& (Join-Path $env:SystemRoot 'System32\\whoami.exe') /logonid | Out-String),'S-1-5-5-\\d+-\\d+').Value }",
+          "if($marker -and $marker.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddMinutes(-2)){" +
+            "$session=Get-LogonId; if($session -and $session -eq [IO.File]::ReadAllText($stop)){exit 0}}",
+        ]
+      : []),
+    "$env:BITTERBOT_TASK_OWNER_PID=$PID",
+    "& $script",
+    "$result=$LASTEXITCODE",
+    // A clean shutdown from the Control UI must also survive the retry.
+    ...(retryAtLogon ? ["if($result -eq 0){[IO.File]::WriteAllText($stop,(Get-LogonId))}"] : []),
+    "exit $result",
+  ];
+  return `-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "${commands.join("; ")}"`;
+}
+
 export async function startScheduledTask(env: Record<string, string | undefined>) {
   const taskName = resolveTaskName(env);
+  await fs.rm(resolveTaskScriptPath(env) + ".stopped", { force: true });
   const res = await execSchtasks(["/Run", "/TN", taskName]);
   if (res.code !== 0) throw new Error(`schtasks run failed: ${res.stderr || res.stdout}`.trim());
 }
@@ -217,12 +252,14 @@ export async function installScheduledTask({
   if (!taskUser) throw new Error("Cannot determine the Windows account for the sign-in task.");
   // Keep secrets in the per-user script, never in the task definition or
   // process arguments. Wait for the script so Task Scheduler owns its lifetime.
+  const nativeGateway = environment?.BITTERBOT_SERVICE_KIND === "gateway";
   const xml = buildWindowsTaskXml({
+    nativeGateway,
     taskName,
     description: taskDescription,
     windowsUser: taskUser,
     command: "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-    args: `-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "$env:BITTERBOT_TASK_OWNER_PID=$PID; & '${scriptPath.replaceAll("'", "''")}'; exit $LASTEXITCODE"`,
+    args: taskAction(scriptPath, nativeGateway),
   });
   const xmlPath = `${scriptPath}.${randomUUID()}.xml`;
   const previous = await fs.readFile(scriptPath).catch((err: NodeJS.ErrnoException) => {
@@ -264,6 +301,7 @@ export async function uninstallScheduledTask({
     throw new Error(`schtasks delete failed: ${removed.stderr || removed.stdout}`.trim());
 
   const scriptPath = resolveTaskScriptPath(env);
+  await fs.rm(scriptPath + ".stopped", { force: true });
   try {
     await fs.unlink(scriptPath);
     stdout.write(`${formatLine("Removed task script", scriptPath)}\n`);
@@ -277,7 +315,7 @@ function isTaskNotRunning(res: { stdout: string; stderr: string; code: number })
   return detail.includes("not running");
 }
 
-async function endTask(env: Record<string, string | undefined>) {
+async function endTask(env: Record<string, string | undefined>, stopping = false) {
   const taskName = resolveTaskName(env);
   // /End only acknowledges the launcher exit. Let its gateway finish draining
   // before reporting success or asking Windows to start a replacement.
@@ -286,8 +324,12 @@ async function endTask(env: Record<string, string | undefined>) {
     command?.environment?.BITTERBOT_SERVICE_KIND === "gateway"
       ? await readGatewayLockOwner({ env: { ...env, ...command.environment } })
       : null;
+  if (stopping && command?.environment?.BITTERBOT_SERVICE_KIND === "gateway") {
+    await rememberGatewayStop(resolveTaskScriptPath(env));
+  }
   const res = await execSchtasks(["/End", "/TN", taskName]);
   if (res.code !== 0 && !isTaskNotRunning(res)) {
+    if (stopping) await fs.rm(resolveTaskScriptPath(env) + ".stopped", { force: true });
     throw new Error(`schtasks end failed: ${res.stderr || res.stdout}`.trim());
   }
   if (owner?.status === "alive" && owner.pid) {
@@ -312,7 +354,7 @@ export async function stopScheduledTask({
 }): Promise<void> {
   await assertSchtasksAvailable();
   const taskName = resolveTaskName(env ?? process.env);
-  await endTask(env ?? process.env);
+  await endTask(env ?? process.env, true);
   stdout.write(`${formatLine("Stopped Scheduled Task", taskName)}\n`);
 }
 

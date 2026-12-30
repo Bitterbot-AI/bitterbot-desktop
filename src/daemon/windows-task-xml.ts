@@ -17,6 +17,8 @@ export function buildWindowsTaskXml(spec: {
   windowsUser: string;
   command: string;
   args: string;
+  /** Native gateway only. A console interruption can bypass RestartOnFailure. */
+  nativeGateway?: boolean;
 }): string {
   const user = escapeXml(spec.windowsUser);
   const lines = [
@@ -28,8 +30,20 @@ export function buildWindowsTaskXml(spec: {
     "  </RegistrationInfo>",
     "  <Triggers>",
     "    <LogonTrigger>",
+    // Exactly one further opportunity to launch. IgnoreNew skips it when
+    // the original gateway is alive, even when a cold boot takes minutes.
+    ...(spec.nativeGateway
+      ? [
+          "      <Repetition>",
+          "        <Interval>PT1M</Interval>",
+          "        <Duration>PT1M30S</Duration>",
+          "        <StopAtDurationEnd>false</StopAtDurationEnd>",
+          "      </Repetition>",
+        ]
+      : []),
     "      <Enabled>true</Enabled>",
     `      <UserId>${user}</UserId>`,
+    ...(spec.nativeGateway ? ["      <Delay>PT15S</Delay>"] : []),
     "    </LogonTrigger>",
     "  </Triggers>",
     "  <Principals>",
@@ -56,7 +70,9 @@ export function buildWindowsTaskXml(spec: {
     "    <RunOnlyIfIdle>false</RunOnlyIfIdle>",
     "    <WakeToRun>false</WakeToRun>",
     "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
-    "    <Priority>7</Priority>",
+    // The native process also serves interactive chat. Use normal Windows
+    // priority for it and preserve the WSL supervisor's background priority.
+    spec.nativeGateway ? "    <Priority>6</Priority>" : "    <Priority>7</Priority>",
     "    <RestartOnFailure>",
     "      <Interval>PT1M</Interval>",
     "      <Count>3</Count>",
