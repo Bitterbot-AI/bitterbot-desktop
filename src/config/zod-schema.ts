@@ -63,6 +63,7 @@ const MemorySchema = z
   .object({
     decisionEvidence: DecisionEvidenceSchema.optional(),
     decisionWorkflows: z.boolean().optional(),
+    decisionPrefetch: z.boolean().optional(),
     dream: z
       .object({ counterfactual: z.enum(["off", "shadow", "active"]).optional() })
       .passthrough()

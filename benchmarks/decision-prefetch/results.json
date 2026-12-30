@@ -1,0 +1,771 @@
+{
+  "baseline": [
+    {
+      "arm": "baseline",
+      "ref": [
+        false,
+        true
+      ],
+      "connected": true
+    },
+    {
+      "n": 0,
+      "i": 0,
+      "ms": 1461,
+      "slip": 3,
+      "age": -834,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 0,
+      "i": 1,
+      "ms": 1144,
+      "slip": 4,
+      "age": -547,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 0,
+      "ms": 1460,
+      "slip": 8,
+      "age": -674,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 1,
+      "ms": 1219,
+      "slip": 4,
+      "age": -654,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 0,
+      "ms": 1401,
+      "slip": 5,
+      "age": -718,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 1,
+      "ms": 1199,
+      "slip": 1,
+      "age": -602,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 0,
+      "ms": 1345,
+      "slip": 9,
+      "age": -641,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 1,
+      "ms": 1188,
+      "slip": 1,
+      "age": -579,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 0,
+      "ms": 1446,
+      "slip": 4,
+      "age": -696,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 1,
+      "ms": 1184,
+      "slip": 2,
+      "age": -623,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 5,
+      "i": 0,
+      "ms": 1397,
+      "slip": 8,
+      "age": -642,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 5,
+      "i": 1,
+      "ms": 1486,
+      "slip": 4,
+      "age": -832,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 6,
+      "i": 0,
+      "ms": 1492,
+      "slip": 2,
+      "age": -659,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 6,
+      "i": 1,
+      "ms": 1177,
+      "slip": 2,
+      "age": -569,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 7,
+      "i": 0,
+      "ms": 1351,
+      "slip": 8,
+      "age": -732,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 7,
+      "i": 1,
+      "ms": 1214,
+      "slip": 3,
+      "age": -635,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 8,
+      "i": 0,
+      "ms": 1679,
+      "slip": 5,
+      "age": -1041,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 8,
+      "i": 1,
+      "ms": 1161,
+      "slip": 4,
+      "age": -617,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 9,
+      "i": 0,
+      "ms": 1323,
+      "slip": 3,
+      "age": -637,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 9,
+      "i": 1,
+      "ms": 1328,
+      "slip": 1,
+      "age": -651,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 10,
+      "i": 0,
+      "ms": 1470,
+      "slip": 5,
+      "age": -659,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 10,
+      "i": 1,
+      "ms": 1547,
+      "slip": 3,
+      "age": -736,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 11,
+      "i": 0,
+      "ms": 1366,
+      "slip": 8,
+      "age": -648,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 11,
+      "i": 1,
+      "ms": 2910,
+      "slip": 4,
+      "age": -1504,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 12,
+      "i": 0,
+      "ms": 2839,
+      "slip": 9,
+      "age": -1419,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 12,
+      "i": 1,
+      "ms": 3783,
+      "slip": 1,
+      "age": -1881,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "stable": true
+    },
+    {
+      "removed": 2,
+      "empty": true
+    }
+  ],
+  "candidate": [
+    {
+      "arm": "candidate",
+      "ref": [
+        false,
+        true
+      ],
+      "connected": true
+    },
+    {
+      "n": 0,
+      "i": 0,
+      "ms": 1433,
+      "slip": 3,
+      "age": -692,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 0,
+      "i": 1,
+      "ms": 1156,
+      "slip": 4,
+      "age": -576,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 0,
+      "ms": 1442,
+      "slip": 8,
+      "age": -761,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 1,
+      "ms": 1240,
+      "slip": 4,
+      "age": -652,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 0,
+      "ms": 1437,
+      "slip": 1,
+      "age": -750,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 1,
+      "ms": 1142,
+      "slip": 4,
+      "age": -557,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 0,
+      "ms": 1604,
+      "slip": 9,
+      "age": -779,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 1,
+      "ms": 1204,
+      "slip": 3,
+      "age": -656,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 0,
+      "ms": 710,
+      "slip": 4,
+      "age": 1857,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 1,
+      "ms": 557,
+      "slip": 2,
+      "age": 1845,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 5,
+      "i": 0,
+      "ms": 786,
+      "slip": 9,
+      "age": 1820,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 5,
+      "i": 1,
+      "ms": 654,
+      "slip": 1,
+      "age": 1890,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 6,
+      "i": 0,
+      "ms": 1276,
+      "slip": 9,
+      "age": -583,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 6,
+      "i": 1,
+      "ms": 1277,
+      "slip": 1,
+      "age": -617,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 7,
+      "i": 0,
+      "ms": 782,
+      "slip": 8,
+      "age": 1927,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 7,
+      "i": 1,
+      "ms": 712,
+      "slip": 5,
+      "age": 1871,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 8,
+      "i": 0,
+      "ms": 554,
+      "slip": 1,
+      "age": 1660,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 8,
+      "i": 1,
+      "ms": 595,
+      "slip": 5,
+      "age": 1623,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 9,
+      "i": 0,
+      "ms": 553,
+      "slip": 5,
+      "age": 1992,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 9,
+      "i": 1,
+      "ms": 550,
+      "slip": 1,
+      "age": 1961,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 10,
+      "i": 0,
+      "ms": 617,
+      "slip": 5,
+      "age": 1882,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 10,
+      "i": 1,
+      "ms": 486,
+      "slip": 5,
+      "age": 1850,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 11,
+      "i": 0,
+      "ms": 1307,
+      "slip": 5,
+      "age": -656,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 11,
+      "i": 1,
+      "ms": 1162,
+      "slip": 4,
+      "age": -614,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 12,
+      "i": 0,
+      "ms": 1264,
+      "slip": 3,
+      "age": -604,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 12,
+      "i": 1,
+      "ms": 1177,
+      "slip": 4,
+      "age": -585,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "stats": [
+        {
+          "attempts": 9,
+          "published": 9,
+          "hits": 6,
+          "failures": 0
+        },
+        {
+          "attempts": 9,
+          "published": 9,
+          "hits": 6,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "stable": true
+    },
+    {
+      "removed": 2,
+      "empty": true
+    }
+  ],
+  "control": [
+    {
+      "arm": "control",
+      "ref": [
+        false,
+        true
+      ],
+      "connected": true
+    },
+    {
+      "n": 0,
+      "i": 0,
+      "ms": 1212,
+      "slip": 3,
+      "age": -638,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 0,
+      "i": 1,
+      "ms": 1100,
+      "slip": 0,
+      "age": -553,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 0,
+      "ms": 1381,
+      "slip": 7,
+      "age": -749,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 1,
+      "i": 1,
+      "ms": 1201,
+      "slip": 4,
+      "age": -583,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 0,
+      "ms": 1422,
+      "slip": 2,
+      "age": -664,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 2,
+      "i": 1,
+      "ms": 1172,
+      "slip": 4,
+      "age": -632,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 3,
+      "i": 0,
+      "ms": 18096,
+      "slip": 5,
+      "age": null,
+      "read": "other",
+      "correct": false
+    },
+    {
+      "n": 3,
+      "i": 1,
+      "ms": 1916,
+      "slip": 13103,
+      "age": -1193,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 0,
+      "ms": 4664,
+      "slip": 6349,
+      "age": -1208,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 4,
+      "i": 1,
+      "ms": 916,
+      "slip": 6014,
+      "age": 5718,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 5,
+      "i": 0,
+      "ms": 2120,
+      "slip": 2,
+      "age": 6445,
+      "read": "local",
+      "correct": true
+    },
+    {
+      "n": 5,
+      "i": 1,
+      "ms": 1239,
+      "slip": 2,
+      "age": -605,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 6,
+      "i": 0,
+      "ms": 1412,
+      "slip": 8,
+      "age": -674,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 6,
+      "i": 1,
+      "ms": 1350,
+      "slip": 4,
+      "age": -740,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 7,
+      "i": 0,
+      "ms": 1307,
+      "slip": 9,
+      "age": -613,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 7,
+      "i": 1,
+      "ms": 1331,
+      "slip": 4,
+      "age": -704,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 8,
+      "i": 0,
+      "ms": 1290,
+      "slip": 6,
+      "age": -612,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 8,
+      "i": 1,
+      "ms": 1461,
+      "slip": 4,
+      "age": -868,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 9,
+      "i": 0,
+      "ms": 1534,
+      "slip": 4,
+      "age": -741,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 9,
+      "i": 1,
+      "ms": 1402,
+      "slip": 1,
+      "age": -715,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 10,
+      "i": 0,
+      "ms": 1753,
+      "slip": 5,
+      "age": -860,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 10,
+      "i": 1,
+      "ms": 1322,
+      "slip": 3,
+      "age": -671,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 11,
+      "i": 0,
+      "ms": 1675,
+      "slip": 4,
+      "age": -724,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 11,
+      "i": 1,
+      "ms": 1727,
+      "slip": 3,
+      "age": -595,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 12,
+      "i": 0,
+      "ms": 1697,
+      "slip": 1,
+      "age": -999,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "n": 12,
+      "i": 1,
+      "ms": 1120,
+      "slip": 3,
+      "age": -562,
+      "read": "live",
+      "correct": true
+    },
+    {
+      "stable": true
+    },
+    {
+      "removed": 2,
+      "empty": true
+    }
+  ]
+}

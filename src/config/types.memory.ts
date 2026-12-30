@@ -42,6 +42,8 @@ export type MemoryConfig = {
   decisionEvidence?: import("../memory/decision-evidence-contract.js").EvidenceBinding[];
   /** Learn recurring checks and offer owner-approved read-only shortcuts. */
   decisionWorkflows?: boolean;
+  /** False suspends all owner-authorized predictive reads. */
+  decisionPrefetch?: boolean;
   /** Curiosity Engine: intrinsic motivation and gap detection. */
   curiosity?: CuriosityConfig;
   /** Emotional valence: affective memory modulation. */

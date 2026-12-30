@@ -874,8 +874,12 @@ export async function startGatewayServer(
     closeA2a,
   });
 
+  const stopDecisionPrefetch = minimalTestGateway
+    ? undefined
+    : (await import("./server-methods/decision-prefetch.js")).startDecisionPrefetch(cfgAtStart);
   return {
     close: async (opts) => {
+      stopDecisionPrefetch?.();
       // Run gateway_stop plugin hook before shutdown
       await runGlobalGatewayStopSafely({
         event: { reason: opts?.reason ?? "gateway stopping" },

@@ -88,6 +88,8 @@ type Request = {
   read: EvidenceReader;
   /** Set only by the host for trusted, built-in readers. */
   publishVerified?: boolean;
+  /** Host-only one-shot preparation. Never consumes trust or teaches from its own prediction. */
+  preparation?: { expected: number; authorized: () => boolean };
   signal?: AbortSignal;
 };
 
@@ -107,6 +109,12 @@ function expired(row: Report, source: EvidenceSource, now: number) {
 export async function acquireDecision(request: Request) {
   const { store, sessionKey, caseId, mode, signal } = request;
   const [binding] = DecisionEvidenceSchema.parse([request.binding]);
+  const preparation = request.preparation;
+  function verifyGrant() {
+    if (preparation && (Date.now() >= preparation.expected || !preparation.authorized()))
+      throw Error("Preparation cancelled");
+  }
+  verifyGrant();
   if (!isLocalOwnerSession(sessionKey) || sessionKey.split(":")[1] !== binding.agentId)
     throw new Error("Decision evidence requires the configured local agent");
   const usesReport = needsCallerCase(binding);
@@ -183,6 +191,7 @@ export async function acquireDecision(request: Request) {
 
   async function probe(source: EvidenceSource): Promise<Report | Failure> {
     signal?.throwIfAborted();
+    verifyGrant();
     const time = Math.min(isServiceSource(source) ? 4000 : 800, deadline - performance.now());
     if (time <= 0) return "timeout";
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -317,7 +326,28 @@ export async function acquireDecision(request: Request) {
     let source = state.source;
     let cached: Report | undefined;
     if (routing && isServiceSource(source) && source.mirror && !routing.previewed.has(source.id)) {
-      const hit = await preview(source, source.mirror, routing);
+      if (preparation) {
+        // Never consume a local use or postpone an audit in the background.
+        // Skip work if an operator report or publication covers the prediction.
+        const m = source.mirror;
+        const row = await probe({
+          kind: "snapshot",
+          id: m.id,
+          signals: [source.signal],
+          maxAgeSeconds: m.maxAgeSeconds,
+        });
+        if (typeof row === "string" && row !== "unavailable" && row !== "stale")
+          return abstain("operator-report");
+        const prior = store.publications.get(publicationKey(source));
+        if (
+          (typeof row !== "string" &&
+            preparation.expected - row.observedAt <= m.trustSeconds * 1000) ||
+          (prior && preparation.expected - prior.observedAt <= m.trustSeconds * 1000)
+        )
+          return abstain("already-prepared");
+        routing.previewed.add(source.id);
+      }
+      const hit = preparation ? undefined : await preview(source, source.mirror, routing);
       if (hit) {
         cached = hit.row;
         source = hit.local;
@@ -413,6 +443,8 @@ export async function acquireDecision(request: Request) {
   }
   signal?.throwIfAborted();
   const final = store.checkDecision(mode, key, facts, revision);
+  verifyGrant();
+  if (preparation && final.outcome === "unknown") return abstain("missing-evidence");
   if (used.some(({ source, row }) => expired(row, source, Date.now())))
     return abstain("source-expired");
   if (final.outcome !== "unknown" && state.outcome !== final.outcome)

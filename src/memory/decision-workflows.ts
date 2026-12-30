@@ -8,6 +8,7 @@ import {
   recognizeDecision,
   type Intent,
 } from "./decision-intent.js";
+import { DecisionPrefetch, eligiblePrefetch, type PrefetchJob } from "./decision-prefetch.js";
 import { isLocalOwnerSession } from "./session-trust.js";
 
 const day = 86_400_000;
@@ -27,13 +28,15 @@ export type DecisionTurn = {
   runId: string;
   text: string;
   bindings: EvidenceBinding[];
+  allowPrefetch?: boolean;
 };
 export type WorkflowAction = {
   reply?: string;
   note?: string;
+  cancelPrefetch?: string;
   check?: { intent: Intent; revision: string; id: string };
 };
-const control = /^(approve|dismiss|remove) check ([a-f0-9]{10})$/i;
+const control = /^(approve|dismiss|remove|prefetch|stop prefetch) check ([a-f0-9]{10})$/i;
 
 export function questionKey(text: string) {
   const raw = text.trim();
@@ -78,12 +81,16 @@ function identity(intent: Intent, question?: string) {
 // Owner approvals never pass through an LLM, agent-supplied arguments or
 // transcripts. Only the gateway's authenticated private turn handler calls here.
 export class DecisionWorkflows {
+  readonly prefetch: DecisionPrefetch;
   constructor(
     private db: DatabaseSync,
     private readonly ledger: CanonicalFactsStore,
-  ) {}
+  ) {
+    this.prefetch = new DecisionPrefetch(db);
+  }
   rebind(db: DatabaseSync) {
     this.db = db;
+    this.prefetch.rebind(db);
   }
   private ensure() {
     this.db.exec(`CREATE TABLE IF NOT EXISTS decision_workflows(
@@ -96,16 +103,28 @@ export class DecisionWorkflows {
         WHEN NEW.status<>'active' OR NEW.scope<>OLD.scope OR NEW.source<>OLD.source OR NEW.value<>OLD.value
           OR NEW.key<>OLD.key OR NEW.valid_until IS NOT NULL
         BEGIN DELETE FROM decision_workflows WHERE revision=OLD.id; END;`);
+    this.prefetch.ensure();
   }
   active(id: string, revision: string) {
     return !!this.db
       .prepare("SELECT 1 FROM decision_workflows WHERE id=? AND revision=? AND phase='active'")
       .get(id, revision);
   }
-  private lookup(row: Row, p: DecisionTurn) {
+  private lookup(row: Row, p: Pick<DecisionTurn, "agentId" | "bindings">) {
     const linked = /^linked ([a-f0-9]{64}) (check [a-z0-9_-]+)$/.exec(row.phrase);
     const i = recognizeDecision(linked?.[2] ?? row.phrase, p.agentId, p.bindings);
     return i && identity(i, linked?.[1]) === row.id ? i : undefined;
+  }
+  resolvePrefetch(job: PrefetchJob, bindings: EvidenceBinding[], claimed: boolean) {
+    if (!this.prefetch.valid(job, claimed)) return;
+    const row = this.db
+      .prepare("SELECT * FROM decision_workflows WHERE id=? AND revision=? AND phase='active'")
+      .get(job.id, job.revision) as unknown as Row | undefined;
+    if (!row) return;
+    const intent = this.lookup(row, { agentId: job.agent, bindings });
+    if (!intent || !eligiblePrefetch(intent.binding)) return;
+    this.ledger.checkDecision("shadow", intent.binding.key, {}, job.revision);
+    return intent.binding;
   }
   handle(p: DecisionTurn, used?: [string, string]): WorkflowAction {
     if (!p.runId || !isLocalOwnerSession(p.sessionKey) || p.sessionKey.split(":")[1] !== p.agentId)
@@ -135,7 +154,8 @@ export class DecisionWorkflows {
                 " · " +
                 r.phase +
                 " · " +
-                (i ? describe(i) : "binding changed, unavailable")
+                (i ? describe(i) : "binding changed, unavailable") +
+                this.prefetch.status(r.id, !!p.allowPrefetch)
               );
             })
             .join("\n") || "No active or pending checks.",
@@ -149,13 +169,47 @@ export class DecisionWorkflows {
         .get(code) as unknown as Row | undefined;
       if (!row) return { reply: "No matching check. Ask for saved checks." };
       const i = this.lookup(row, p);
+      if (verb === "stop prefetch") {
+        this.prefetch.disable(row.id);
+        return {
+          reply: "Prefetch stopped. The saved check still works when asked.",
+          cancelPrefetch: row.id,
+        };
+      }
+      if (verb === "prefetch") {
+        if (
+          !p.allowPrefetch ||
+          row.phase !== "active" ||
+          !row.revision ||
+          !i ||
+          !eligiblePrefetch(i.binding)
+        )
+          return {
+            reply:
+              "Prefetch requires an active saved check with one fixed service and a learned mirror of at least five seconds.",
+          };
+        this.ledger.checkDecision("shadow", i.binding.key, {}, row.revision);
+        if (!this.prefetch.enable(row.id, row.revision, p.agentId, p.sessionKey))
+          return { reply: "Could not enable prefetch." };
+        return {
+          reply:
+            "Prefetch enabled for " +
+            i.label +
+            ". After four regularly spaced checks I can read this source before your next request. Up to 24 background checks per agent per day. Say “stop prefetch check " +
+            code +
+            "” to turn it off.",
+        };
+      }
       if (verb === "remove" && row.phase === "active" && row.revision) {
         if (i && !i.configured) {
           if (!this.ledger.retire(i.binding.key, { reason: "owner", expectedId: row.revision }))
             return { reply: "The saved rule changed. Review it in Memory." };
         }
         this.db.prepare("DELETE FROM decision_workflows WHERE id=?").run(row.id);
-        return { reply: "Removed the automatic check. Existing operator bindings are unchanged." };
+        return {
+          reply: "Removed the automatic check. Existing operator bindings are unchanged.",
+          cancelPrefetch: row.id,
+        };
       }
       if (
         row.phase !== "offered" ||
@@ -208,7 +262,10 @@ export class DecisionWorkflows {
             i.label +
             ". Ask the same question to run it. To disable it, say “remove check " +
             code +
-            "”.",
+            "”." +
+            (p.allowPrefetch && eligiblePrefetch(i.binding)
+              ? " To allow predictive background reads, say “prefetch check " + code + "”."
+              : ""),
         };
       } catch {
         this.db.exec("ROLLBACK TO approve_decision_workflow; RELEASE approve_decision_workflow");

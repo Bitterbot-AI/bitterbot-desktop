@@ -1,4 +1,4 @@
-import { resolveAgentDir } from "../../agents/agent-scope.js";
+import { listAgentIds, resolveAgentDir } from "../../agents/agent-scope.js";
 import {
   isToolAllowedByPolicies,
   resolveEffectiveToolPolicy,
@@ -18,6 +18,7 @@ import { possibleWorkflow, questionKey } from "../../memory/decision-workflows.j
 import { getMemorySearchManager } from "../../memory/index.js";
 import { isLocalOwnerSession } from "../../memory/session-trust.js";
 import { getActiveTaskStore } from "../../tasks/store.js";
+import { cancelPrefetch, schedulePrefetch } from "./decision-prefetch.js";
 
 type Turn = {
   cfg: BitterbotConfig;
@@ -67,9 +68,10 @@ export function allowDecisionTurn({
 export async function decisionTurn(t: Turn): Promise<Response> {
   if (!possibleWorkflow(t.text, !!t.cfg.memory?.decisionEvidence?.length)) return {};
   const { cfg, agentId, sessionKey, signal } = t;
-  const command = /^(?:(?:approve|dismiss|remove|remember) check |saved checks$)/i.test(
-    t.text.trim(),
-  );
+  const command =
+    /^(?:(?:approve|dismiss|remove|remember|prefetch|stop prefetch) check |saved checks$)/i.test(
+      t.text.trim(),
+    );
   const unavailable = {
     reply: "This saved check is unavailable. Check the memory settings and the approved source.",
   };
@@ -81,7 +83,10 @@ export async function decisionTurn(t: Turn): Promise<Response> {
     if (!store) return command ? unavailable : {};
     const bindings = DecisionEvidenceSchema.parse(cfg.memory?.decisionEvidence ?? []);
     signal.throwIfAborted();
-    const action = store.workflows.handle({ ...t, bindings });
+    const allowPrefetch =
+      cfg.memory?.decisionPrefetch !== false && listAgentIds(cfg).includes(agentId);
+    const action = store.workflows.handle({ ...t, bindings, allowPrefetch });
+    if (action.cancelPrefetch) cancelPrefetch(agentId, action.cancelPrefetch);
     if (!action.check) {
       if (
         !action.reply &&
@@ -106,6 +111,9 @@ export async function decisionTurn(t: Turn): Promise<Response> {
     executing = true;
     const { intent, revision, id } = action.check;
     const { binding } = intent;
+    const start = Date.now();
+    const grant = allowPrefetch ? store.workflows.prefetch.beginDemand(id, start) : undefined;
+    if (grant) cancelPrefetch(agentId, id);
     const result = await acquireDecision({
       store,
       binding,
@@ -130,6 +138,21 @@ export async function decisionTurn(t: Turn): Promise<Response> {
           intent.label +
           "”. The result is unknown. Check the source or try again.",
       };
+    const receipt = result.evidence[0];
+    const prepared = grant && receipt.origin === "verified" && grant.receipt === receipt.observedAt;
+    if (grant) {
+      try {
+        const job = store.workflows.prefetch.observe(id, grant.grant_id, binding, {
+          start,
+          observedAt: receipt.observedAt,
+          verifiedLocal: receipt.origin === "verified",
+          live: !!receipt.kind,
+        });
+        if (job) schedulePrefetch(job);
+      } catch {
+        /* An optional forecast cannot invalidate a verified foreground answer. */
+      }
+    }
     const sources = result.evidence
       .map((e) => {
         const source = binding.sources.find(
@@ -141,7 +164,13 @@ export async function decisionTurn(t: Turn): Promise<Response> {
           : kind === "npm_latest"
             ? "npm"
             : (kind?.replaceAll("_", " ") ?? e.sourceId);
-        const via = e.origin === "verified" ? "verified local copy" : e.kind ? "live" : "local";
+        const via = prepared
+          ? "prefetched, verified local copy"
+          : e.origin === "verified"
+            ? "verified local copy"
+            : e.kind
+              ? "live"
+              : "local";
         return label + " (" + via + ") at " + new Date(e.observedAt).toISOString();
       })
       .join(", ");
