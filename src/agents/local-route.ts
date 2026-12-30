@@ -100,7 +100,14 @@ export function checkedModel(cfg: BitterbotConfig | undefined, model: Model<Api>
   if (entry?.auth !== "none") return model;
   checkKeylessProvider(entry);
   const definition = entry.models.find((m) => m.id === model.id);
-  if (!definition || entry.baseUrl !== model.baseUrl || entry.api !== model.api) {
+  if (
+    !definition ||
+    entry.baseUrl !== model.baseUrl ||
+    entry.api !== model.api ||
+    (definition.localStudio &&
+      (entry.api !== LOCAL_RUNTIMES.lmstudio.api ||
+        entry.baseUrl !== LOCAL_RUNTIMES.lmstudio.baseUrl))
+  ) {
     throw new Error("Local model configuration changed. Refresh and test the connection again.");
   }
   const contextWindow = Math.floor(

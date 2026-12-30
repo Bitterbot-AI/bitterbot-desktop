@@ -279,7 +279,11 @@ function resolveOllamaChatUrl(baseUrl: string): string {
 
 export function createOllamaStreamFn(
   baseUrl: string,
-  local?: { compatible: boolean; verify: (signal?: AbortSignal) => Promise<void> },
+  local?: {
+    compatible: boolean;
+    includeUsage?: boolean;
+    verify: (signal?: AbortSignal) => Promise<void>;
+  },
 ): StreamFn {
   const chatUrl = local?.compatible
     ? baseUrl.replace(/\/$/, "") + "/chat/completions"
@@ -344,6 +348,7 @@ export function createOllamaStreamFn(
                   model.id,
                   Number(ollamaOptions.num_predict),
                   options?.temperature,
+                  local.includeUsage,
                 )
               : body,
           ),
@@ -351,7 +356,10 @@ export function createOllamaStreamFn(
         });
 
         if (!response.ok) {
-          if (local) throw new Error("Local model request failed (HTTP " + response.status + ").");
+          if (local) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new Error("Local model request failed (HTTP " + response.status + ").");
+          }
           const errorText = await response.text().catch(() => "unknown error");
           throw new Error(`Ollama API error ${response.status}: ${errorText}`);
         }

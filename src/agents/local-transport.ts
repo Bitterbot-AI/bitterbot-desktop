@@ -8,7 +8,6 @@ import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "./ollama-stream.js
 export function localTransport(
   cfg: BitterbotConfig | undefined,
   model: Model<Api>,
-  options?: { syntheticProbe?: boolean },
 ): StreamFn | undefined {
   const provider = cfg?.models?.providers?.[model.provider];
   if (provider?.auth !== "none") {
@@ -19,22 +18,40 @@ export function localTransport(
   }
   const selected = checkedModel(cfg, model);
   const pin = cfg?.models?.localOnly;
-  const digest = provider.models.find((m) => m.id === selected.id)?.localDigest;
+  const definition = provider.models.find((m) => m.id === selected.id);
+  const digest = definition?.localDigest;
+  const studio = definition?.localStudio;
   const runtime: LocalRuntime = selected.api === "ollama" ? "ollama" : "lmstudio";
   const guided =
-    selected.baseUrl === LOCAL_RUNTIMES[runtime].baseUrl && (pin || digest || provider.localTools);
+    selected.baseUrl === LOCAL_RUNTIMES[runtime].baseUrl &&
+    Boolean(
+      pin ||
+      digest ||
+      studio ||
+      (provider.localTools &&
+        (runtime === "ollama" || /^local-lmstudio(?:-\d+)?$/.test(selected.provider))),
+    );
   const transport = createOllamaStreamFn(selected.baseUrl, {
     compatible: selected.api === "openai-completions",
+    includeUsage:
+      definition?.compat?.supportsUsageInStreaming ?? (guided && runtime === "lmstudio"),
     verify: async (signal) => {
       if (!guided) return;
-      const { listLocalModels, inspectLocalModel } = await import("./local-inventory.js");
+      const { listLocalModels, inspectLocalModel, verifyStudioModel } =
+        await import("./local-inventory.js");
+      if (runtime === "lmstudio")
+        return verifyStudioModel(
+          { id: selected.id, studio },
+          selected.contextWindow,
+          "dispatch",
+          signal,
+        );
       const { candidates, problem } = await listLocalModels(runtime, signal);
       const match = candidates.find((c) => c.id === selected.id);
       if (
         !match ||
-        (pin && runtime === "ollama" && (!pin.digest || match.digest !== pin.digest)) ||
+        (pin && (!pin.digest || match.digest !== pin.digest)) ||
         (digest && match.digest !== digest) ||
-        (runtime === "lmstudio" && !match.loaded && !options?.syntheticProbe) ||
         ((await inspectLocalModel(match, signal)).window ?? 0) < selected.contextWindow
       ) {
         throw new Error(

@@ -11,6 +11,7 @@ import {
   confirmLocalModel,
   inspectLocalModel,
   listLocalModels,
+  studioLoadError,
   type LocalCandidate,
 } from "./local-inventory.js";
 import { LOCAL_RUNTIMES } from "./local-route.js";
@@ -33,6 +34,10 @@ export function configureLocalModel(
   const runtime = LOCAL_RUNTIMES[candidate.runtime];
   const defaults = base.agents?.defaults;
   const window = Math.min(candidate.window ?? 0, defaults?.contextTokens ?? Infinity, 16384);
+  if (candidate.runtime === "lmstudio" && candidate.loaded && (candidate.window ?? 0) < 16000)
+    throw new Error(
+      "LM Studio has this instance loaded with too little context. Reload it with at least 16,384 tokens or unload it and choose Check again to let Bitterbot load the installed model.",
+    );
   if (window < 16000)
     throw new Error(
       "Bitterbot needs at least 16,000 context tokens. Increase the loaded context and the agent limit or choose a larger model.",
@@ -83,6 +88,7 @@ export function configureLocalModel(
               id: candidate.id,
               name: candidate.id,
               ...(candidate.digest ? { localDigest: candidate.digest } : {}),
+              ...(candidate.studio ? { localStudio: candidate.studio } : {}),
               reasoning: false,
               input: ["text"],
               contextWindow: window,
@@ -119,6 +125,8 @@ export async function recheckLocalTest(test: LocalTest) {
   if (Date.now() - test.testedAt > 15 * 60_000)
     throw new Error("The local model check expired. Run setup again.");
   const { candidate, window } = test;
+  if (candidate.runtime === "lmstudio")
+    return confirmLocalModel(candidate, window, undefined, { allowIdle: true });
   const inventory = await listLocalModels(candidate.runtime);
   const match = inventory.candidates.find(
     (c) => c.id === candidate.id && c.digest === candidate.digest,
@@ -128,7 +136,7 @@ export async function recheckLocalTest(test: LocalTest) {
   }
   // Ollama evicts idle models (often after five minutes). The completed
   // probe already confirmed the allocation. On the next request we re-pin
-  // the digest and send num_ctx again. LM Studio needs a loaded instance.
+  // the digest and send num_ctx again.
   await confirmLocalModel(candidate, window, undefined, { allowIdle: true });
 }
 
@@ -186,7 +194,7 @@ async function probeLocalModel(
     if (!model) throw new Error(error);
     const window = model.contextWindow;
     if ((candidate.window ?? 0) < window) throw new Error("The loaded context is too small.");
-    const stream = localTransport(config, model, { syntheticProbe: true });
+    const stream = localTransport(config, model);
     if (!stream) throw new Error("Missing local transport.");
     const run = async (prompt: string, tools: AgentTool[], timeout: number) => {
       const systemPrompt = buildEmbeddedSystemPrompt({
@@ -222,6 +230,8 @@ async function probeLocalModel(
             "The local model timed out. Let it finish loading in the server, then retry or choose a smaller model.",
           );
         const last = agent.state.messages.at(-1);
+        if (last?.role === "assistant" && last.errorMessage === studioLoadError)
+          throw new Error(studioLoadError);
         if (last?.role !== "assistant" || last.stopReason !== "stop") return "";
         return last.content
           .map((p) => (p.type === "text" ? p.text : ""))
@@ -273,6 +283,7 @@ async function probeLocalModel(
       ).catch(() => "");
       tools = calls === 1 && answer.includes(result);
     }
+    signal?.throwIfAborted();
     return { candidate, window, tools, latencyMs, testedAt: Date.now() };
   } finally {
     await rm(directory, { recursive: true, force: true });

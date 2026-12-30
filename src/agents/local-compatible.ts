@@ -2,7 +2,13 @@ import type { Context } from "@mariozechner/pi-ai";
 
 // The SDK's simple OpenAI transport requires a credential and can consult
 // environment keys. Use a credential-free HTTP request for explicit auth:none.
-export function compatibleBody(context: Context, id: string, limit: number, temperature?: number) {
+export function compatibleBody(
+  context: Context,
+  id: string,
+  limit: number,
+  temperature?: number,
+  includeUsage = false,
+) {
   const messages: object[] = context.systemPrompt
     ? [{ role: "system", content: context.systemPrompt }]
     : [];
@@ -37,18 +43,26 @@ export function compatibleBody(context: Context, id: string, limit: number, temp
     model: id,
     messages,
     stream: true,
+    ...(includeUsage ? { stream_options: { include_usage: true } } : {}),
     max_tokens: limit,
     temperature,
     ...(context.tools?.length
-      ? { tools: context.tools.map((t) => ({ type: "function", function: t })) }
+      ? {
+          tools: context.tools.map(({ name, description, parameters }) => ({
+            type: "function",
+            function: { name, description, parameters },
+          })),
+        }
       : {}),
   };
 }
 
 type Delta = {
+  role?: string;
   content?: string;
   tool_calls?: Array<{
     index: number;
+    type?: string;
     id?: string;
     function?: { name?: string; arguments?: string };
   }>;
@@ -56,12 +70,13 @@ type Delta = {
 type Frame = {
   model?: string;
   error?: unknown;
-  choices?: Array<{ delta?: Delta; finish_reason?: string | null }>;
+  choices?: Array<{ index?: number; delta?: Delta; finish_reason?: string | null }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 };
 
 export async function* compatibleChunks(reader: ReadableStreamDefaultReader<Uint8Array>) {
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let toolBytes = 0;
   let rest = "",
     model = "",
     finish = "";
@@ -75,21 +90,60 @@ export async function* compatibleChunks(reader: ReadableStreamDefaultReader<Uint
     if (rest.length > 2_000_000) throw new Error("Oversized local model response");
     for (const line of lines) {
       if (!line.startsWith("data:")) continue;
+      if (line.length > 2_000_000) throw new Error("Oversized local model response");
       const data = line.slice(5).trim();
       if (data === "[DONE]") break outer;
-      const frame = JSON.parse(data) as Frame;
+      let frame: Frame;
+      try {
+        frame = JSON.parse(data) as Frame;
+      } catch {
+        throw new Error("Invalid local stream frame.");
+      }
       if (frame.error) throw new Error("Local server reported an inference error.");
-      model = frame.model || model;
-      usage = frame.usage ?? usage;
-      const choice = frame.choices?.[0];
-      if (!choice) continue;
+      if (frame.model != null) {
+        if (typeof frame.model !== "string" || !frame.model || (model && frame.model !== model))
+          throw new Error("Local stream changed model.");
+        model = frame.model;
+      }
+      if (frame.usage) {
+        for (const count of [frame.usage.prompt_tokens, frame.usage.completion_tokens]) {
+          if (count != null && (!Number.isSafeInteger(count) || count < 0))
+            throw new Error("Invalid local token count.");
+        }
+        usage = frame.usage;
+      }
+      // A usage-only frame can arrive after the final choice.
+      if (!Array.isArray(frame.choices) || frame.choices.length > 1)
+        throw new Error("Invalid local stream choices.");
+      if (!frame.choices.length) continue;
+      const choice = frame.choices[0];
+      if (finish || (choice.index != null && choice.index !== 0))
+        throw new Error("Unexpected additional local completion.");
       const delta = choice.delta;
+      if (
+        (delta?.role != null && delta.role !== "assistant") ||
+        (delta?.content != null && typeof delta.content !== "string") ||
+        (delta?.tool_calls != null && !Array.isArray(delta.tool_calls))
+      )
+        throw new Error("Invalid local assistant response.");
       for (const part of delta?.tool_calls ?? []) {
+        if (
+          !Number.isInteger(part.index) ||
+          part.index < 0 ||
+          part.index >= 64 ||
+          (part.type != null && part.type !== "function") ||
+          [part.id, part.function?.name, part.function?.arguments].some(
+            (v) => v != null && typeof v !== "string",
+          )
+        )
+          throw new Error("Invalid tool call fragment.");
+        toolBytes += part.function?.arguments?.length ?? 0;
         const prev = calls.get(part.index) ?? { id: "", name: "", args: "" };
         prev.id += part.id ?? "";
         prev.name += part.function?.name ?? "";
         prev.args += part.function?.arguments ?? "";
-        if (prev.args.length > 1_000_000 || calls.size > 64) throw new Error("Oversized tool call");
+        if (toolBytes > 1_000_000 || prev.id.length > 512 || prev.name.length > 256)
+          throw new Error("Oversized tool call");
         calls.set(part.index, prev);
       }
       if (delta?.content)
@@ -104,8 +158,19 @@ export async function* compatibleChunks(reader: ReadableStreamDefaultReader<Uint
   }
   if (!["stop", "length", "tool_calls"].includes(finish))
     throw new Error("Local stream ended without a valid completion.");
-  const tool_calls = Array.from(calls.values(), (c) => {
-    const args: unknown = JSON.parse(c.args || "{}");
+  // Never execute partial arguments, even when a truncated fragment parses.
+  if (finish === "length") calls.clear();
+  const ids = new Set<string>();
+  const tool_calls = Array.from({ length: calls.size }, (_, index) => {
+    const c = calls.get(index);
+    if (!c || ids.has(c.id)) throw new Error("Ambiguous local tool call.");
+    ids.add(c.id);
+    let args: unknown;
+    try {
+      args = JSON.parse(c.args);
+    } catch {
+      throw new Error("Invalid local tool arguments.");
+    }
     if (!c.id || !c.name || !args || typeof args !== "object" || Array.isArray(args))
       throw new Error("Invalid tool response");
     return { id: c.id, function: { name: c.name, arguments: args as Record<string, unknown> } };

@@ -9,7 +9,7 @@ const back = { value: "back", label: "Back to connection choices" };
 const help = [
   "Run the server on the machine hosting Bitterbot. In Docker or WSL, localhost may be separate. Use terminal advanced setup for another address or a protected server.",
   "Ollama • Install from https://ollama.com/download and download a chat model in Ollama. For example, run ollama pull qwen3:4b on the host. Start Ollama on port 11434.",
-  "LM Studio • Install from https://lmstudio.ai/download, download a chat model, load it with at least 16,384 context tokens and start the local server on port 1234.",
+  "LM Studio • Install from https://lmstudio.ai/download, download a chat model and start the local server on port 1234. Leave the model unloaded for automatic setup, or load it with at least 16,384 context tokens.",
   "Check the model’s license, download size and memory needs in the serving app. Return here and retry when ready.",
 ].join("\n\n");
 
@@ -88,7 +88,11 @@ export async function chooseLocalModel(
       hint: [
         LOCAL_RUNTIMES[m.runtime].name,
         m.loaded === undefined ? null : m.loaded ? "Loaded" : "Installed",
-        m.window ? m.window.toLocaleString("en-US") + " context tokens" : null,
+        m.window
+          ? (m.loaded === false ? "Up to " : "") +
+            m.window.toLocaleString("en-US") +
+            " context tokens"
+          : null,
         m.bytes ? (m.bytes / 1e9).toFixed(1) + " GB" : null,
       ]
         .filter(Boolean)
@@ -98,7 +102,10 @@ export async function chooseLocalModel(
       status +
         "\n\n" +
         (options.length
-          ? "Select a model to load and test on the gateway. The first load can take several minutes. Only synthetic text and an inert tool check will be sent. No personal messages or files."
+          ? "Select a model to load and test on the gateway. The first load can take several minutes. Only synthetic text and an inert tool check will be sent. No personal messages or files." +
+            (candidates.some((m) => m.runtime === "lmstudio")
+              ? "\n\nLM Studio can load the selected model on demand, including after it goes idle. Turn off LM Link to keep inference on this machine."
+              : "")
           : help),
       [
         ...options,
@@ -124,7 +131,7 @@ export async function chooseLocalModel(
       check.stop();
       const reason =
         err instanceof Error &&
-        /^(Bitterbot needs|No complete|The server did not confirm|The local model timed out|Choose an installed|Ollama did not report)/.test(
+        /^(Bitterbot needs|No complete|The server did not confirm|The local model timed out|Choose an installed|Ollama did not report|LM Studio (?:has this instance|could not load))/.test(
           err.message,
         )
           ? err.message

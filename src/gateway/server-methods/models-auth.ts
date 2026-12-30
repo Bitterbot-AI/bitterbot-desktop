@@ -215,7 +215,9 @@ export const modelsAuthHandlers: GatewayRequestHandlers = {
               result: {
                 ok: false,
                 error:
-                  "Local chat unavailable. Check the server, loaded context and selected model, then repeat local setup.",
+                  cfg.models.localOnly.api === "openai-completions"
+                    ? "Local chat unavailable. Check the LM Studio server on port 1234, the selected instance and its context. Repeat local setup if the model changed."
+                    : "Local chat unavailable. Check the server, loaded context and selected model, then repeat local setup.",
               },
             },
             undefined,

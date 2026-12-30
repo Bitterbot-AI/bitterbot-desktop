@@ -21,10 +21,17 @@ on the computer that runs the gateway.
    or [LM Studio](https://lmstudio.ai/download) with its local server running.
    Check the model's license, disk space and memory needs before downloading.
    For example, run `ollama pull qwen3:4b` on the gateway machine. In LM Studio,
-   load your chosen model with at least 16,384 context tokens. Keep the app running.
+   download a chat model such as Qwen3 4B Instruct 2507 and start the server in
+   **Developer** or run `lms server start --port 1234 --bind 127.0.0.1`. Keep the
+   server running. Leave the model unloaded for automatic setup.
 2. Choose the installed model. Bitterbot checks Ollama on `127.0.0.1:11434`
    and LM Studio on `127.0.0.1:1234`. If the list is empty, follow the instructions
    in setup and choose **Check again**. There is no API key to paste.
+   For LM Studio models in the wizard, **Installed** shows the maximum known
+   context. Bitterbot will request
+   up to 16,384 tokens for the selected model and check the actual allocation.
+   **Loaded** shows the current usable context. Bitterbot leaves running
+   instances alone.
 3. Wait for the test result. A first GPU load can take several minutes. If it times out, let the model finish loading in the server and retry. The test sends
    generated text through the agent loop. It doesn't send your files, conversation
    history or memories. A separate tool check uses a disposable verification code.
@@ -43,12 +50,22 @@ on the computer that runs the gateway.
 **Restrict AI to this model** limits built-in chat and background generation
 to the selected gateway runtime. Hosted fallbacks are blocked. Speech and
 automatic media processing are disabled. Ollama tags marked as hosted are
-excluded and a changed digest requires another check. LM Studio reports a
-model or instance ID and loaded context. An ID alone cannot prove which
-weights a server uses. Use a runtime you trust. If Ollama unloads the model
-while idle, the next request reloads it with the tested context. For LM Studio,
-load the selected instance with the tested context before sending a message.
-Use **Test chat** to check it again.
+excluded and a changed digest requires another check. If Ollama unloads the
+model while idle, the next request reloads it with the tested context.
+
+LM Studio setup records the [library key](https://lmstudio.ai/docs/developer/rest/list),
+instance ID, and variant and file size when reported. These checks cannot prove
+the identity or location of the weights. Use a trusted runtime and disable
+[LM Link](https://lmstudio.ai/docs/developer/core/lmlink) to keep inference on this
+machine. A loopback server can still forward requests to other devices.
+
+For an installed LM Studio model with its standard ID, Bitterbot can
+[load the model](https://lmstudio.ai/docs/developer/rest/load) again on demand
+after eviction. It verifies the resulting instance and context before sending
+text. A load may keep the model in memory until you unload it. If you assigned a
+custom identifier, reload that exact instance yourself or select the installed
+model in setup. Repeat setup for connections saved before automatic loading was
+available. Use **Test chat** to check the saved route.
 
 On a new installation, web search, peer sharing, A2A, live model discovery,
 startup update checks and live pricing start off. This setting does not
@@ -58,7 +75,8 @@ Existing integrations stay configured. Review them separately.
 
 **Change the default chat model only** is available on existing unrestricted
 installations. Bitterbot still checks the selected Ollama tag against the
-tested digest. Other agents and background work can keep using hosted providers.
+tested digest and guided LM Studio models against the saved library details.
+Other agents and background work can keep using hosted providers.
 An existing conversation may have a model override. Use **Reset to default** in
 that conversation or choose another allowed model. To leave restricted mode,
 run setup as the owner, select a hosted path and explicitly confirm removal.
@@ -74,12 +92,19 @@ A configured alternate embedding source can have a different size.
 
 ## Scripted installation
 
-Use the exact Ollama tag or LM Studio instance ID. The part after the first
-slash is the full model name. Run on the gateway host after downloading the
+Use the exact Ollama tag, LM Studio model key or loaded instance ID. The part
+after the first slash is the full model name. Run on the gateway host after downloading the
 model and reviewing [security](/gateway/security).
 
 ```bash
 bitterbot onboard --non-interactive --accept-risk --local-model ollama/qwen3:4b
+```
+
+For LM Studio, check the installed key with `lms ls` and any running identifiers
+with `lms ps`. This example uses a downloaded Qwen3 4B Instruct model.
+
+```bash
+bitterbot onboard --non-interactive --accept-risk --local-model lmstudio/qwen3-4b-instruct-2507
 ```
 
 The command tests one installed model, restricts inference, leaves tools off
@@ -131,6 +156,8 @@ networks.
 | No server or no eligible models | Start the local server, check its port and install a chat model. Embedding-only models cannot answer chat. Update the app if it cannot report model details. |
 | Model needs a key | Use an authenticated connection in advanced setup. |
 | Context too short | Bitterbot needs at least 16,000 tokens. Guided setup tests up to 16,384 and respects a smaller user cap. Increase loaded context or choose another model. Check the compaction reserve on existing installs. |
+| LM Studio loaded a short context | When the model is idle, unload it in LM Studio, then choose **Check again** and select the installed model. For a named instance, reload it with at least 16,384 tokens. |
+| LM Studio cannot load the selection | Check free memory and confirm the server supports the native `/api/v1/models` and `/api/v1/models/load` endpoints. Try loading it manually, then repeat setup. |
 | Text works but tools are off | Continue with chat. Check the chat template and tool parser, then repeat setup. The test requires a real call and a correct reply using the tool result. |
 | Model changed or disappeared | Restart the runtime or reinstall the model. Repeat setup after changing weights. An unavailable pinned model will stop instead of quietly sending a message elsewhere. |
 | Settings changed while testing | Open setup again to review the latest settings. The stale draft cannot replace them. |

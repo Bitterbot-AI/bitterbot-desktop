@@ -60,6 +60,7 @@ async function smoke(runtime) {
   const native = runtime === "ollama";
   const id = native ? "sample:4b" : "vendor/model";
   const model = { name: id, digest: "fixture-digest", context_length: 16384 };
+  let studioLoaded = false;
   const calls = [],
     outside = [];
   const server = createServer(async (req, res) => {
@@ -82,10 +83,21 @@ async function smoke(runtime) {
             key: id,
             type: "llm",
             max_context_length: 32768,
-            loaded_instances: [{ id, config: { context_length: model.context_length } }],
+            selected_variant: "Q4_K_M",
+            size_bytes: 2497280448,
+            loaded_instances: studioLoaded
+              ? [{ id, config: { context_length: model.context_length } }]
+              : [],
           },
         ],
       });
+    if (!native && req.url === "/api/v1/models/load") {
+      assert.equal(studioLoaded, false);
+      assert.deepEqual(JSON.parse(body), { model: id, context_length: 16384 });
+      assert.equal(req.headers.authorization, undefined);
+      studioLoaded = true;
+      return json({ type: "llm", instance_id: id, status: "loaded" });
+    }
     if (req.url !== (native ? "/api/chat" : "/v1/chat/completions")) {
       res.writeHead(404).end();
       return;
@@ -120,6 +132,8 @@ async function smoke(runtime) {
         }) + "\n",
       );
     } else {
+      assert.equal(studioLoaded, true);
+      assert.equal(request.stream_options.include_usage, true);
       res.setHeader("Content-Type", "text/event-stream");
       const delta = call
         ? {
@@ -143,6 +157,12 @@ async function smoke(runtime) {
           JSON.stringify({
             model: id,
             choices: [{ delta: {}, finish_reason: call ? "tool_calls" : "stop" }],
+          }) +
+          "\n\ndata: " +
+          JSON.stringify({
+            model: id,
+            choices: [],
+            usage: { prompt_tokens: 400, completion_tokens: 4 },
           }) +
           "\n\ndata: [DONE]\n\n",
       );
@@ -210,6 +230,14 @@ async function smoke(runtime) {
     assert.equal(stored, id);
     assert.equal(config.models.providers[provider].localTools, native ? "off" : "read");
     assert.equal(config.agents.defaults.memorySearch.local.autoDownload, false);
+    if (!native) {
+      assert.deepEqual(config.models.providers[provider].models[0].localStudio, {
+        key: id,
+        variant: "Q4_K_M",
+        sizeBytes: 2497280448,
+      });
+      studioLoaded = false;
+    }
     const sessionId = "fixture-session";
     console.log("Testing embedded chat");
     const timer = setTimeout(() => {
@@ -233,6 +261,8 @@ async function smoke(runtime) {
     });
     clearTimeout(timer);
     console.log("Embedded result", calls.length);
+    assert.equal(result.meta.agentMeta?.usage?.input, 400);
+    assert.equal(result.meta.agentMeta?.usage?.output, 4);
     assert.ok(
       result.payloads?.some((p) => p.text?.includes("Hello from the fixture")),
       JSON.stringify(result.meta?.error ?? result.payloads),

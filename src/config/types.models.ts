@@ -26,6 +26,8 @@ export type ModelProviderAuthMode = "api-key" | "aws-sdk" | "oauth" | "token" | 
 export type ModelDefinitionConfig = {
   /** Digest captured during guided local setup, including default-only selections. */
   localDigest?: string;
+  /** LM Studio library identity. A loaded instance can have a different, reusable ID. */
+  localStudio?: { key: string; variant?: string; sizeBytes?: number };
   id: string;
   name: string;
   api?: ModelApi;

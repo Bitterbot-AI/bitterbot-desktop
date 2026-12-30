@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { isHostedTag, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
 
 const id = z
@@ -32,7 +33,8 @@ const studio = z.object({
         .object({
           type: z.literal("llm"),
           key: id,
-          max_context_length: size,
+          max_context_length: size.nullable(),
+          selected_variant: z.string().min(1).max(192).optional(),
           size_bytes: size.optional(),
           loaded_instances: z.array(z.object({ id, config: z.object({ context_length: size }) })),
           capabilities: z.object({ trained_for_tool_use: z.boolean().optional() }).optional(),
@@ -62,6 +64,7 @@ export type LocalCandidate = {
   runtime: LocalRuntime;
   id: string;
   digest?: string;
+  studio?: ModelDefinitionConfig["localStudio"];
   bytes?: number;
   window?: number;
   loaded?: boolean;
@@ -77,21 +80,23 @@ async function request(
   runtime: LocalRuntime,
   path: string,
   signal?: AbortSignal,
-  model?: string,
+  payload?: { model: string; context_length?: number },
 ): Promise<unknown> {
   const url = new URL(path, LOCAL_RUNTIMES[runtime].baseUrl);
   // Ollama may refresh GPU availability here after idle eviction. Keep
   // discovery fast, but give the post-test allocation check more time.
-  const timeout = AbortSignal.timeout(path === "/api/ps" ? 10000 : 4000);
+  const timeout = AbortSignal.timeout(
+    path === "/api/v1/models/load" ? 120_000 : path === "/api/ps" ? 10000 : 4000,
+  );
   const res = await fetch(url.href, {
     redirect: "error",
     credentials: "omit",
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-    ...(model
+    ...(payload
       ? {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model }),
+          body: JSON.stringify(payload),
         }
       : {}),
   });
@@ -141,9 +146,12 @@ export async function listLocalModels(
           candidates.push({
             runtime,
             id: instance?.id ?? m.key,
+            studio: { key: m.key, variant: m.selected_variant, sizeBytes: m.size_bytes },
             loaded: Boolean(instance),
             bytes: m.size_bytes,
-            window: Math.min(m.max_context_length, instance?.config.context_length ?? Infinity),
+            window: instance
+              ? Math.min(m.max_context_length ?? Infinity, instance.config.context_length)
+              : (m.max_context_length ?? undefined),
             tools: m.capabilities?.trained_for_tool_use,
           });
         }
@@ -184,7 +192,7 @@ export async function inspectLocalModel(
   signal?: AbortSignal,
 ): Promise<LocalCandidate> {
   if (candidate.runtime === "lmstudio") return candidate;
-  const data = details.parse(await request("ollama", "/api/show", signal, candidate.id));
+  const data = details.parse(await request("ollama", "/api/show", signal, { model: candidate.id }));
   if (data.remote_host || data.remote_model || !data.capabilities.includes("completion")) {
     throw new Error("Choose an installed local chat model.");
   }
@@ -193,6 +201,82 @@ export async function inspectLocalModel(
   if (!window.success)
     throw new Error("Ollama did not report a context limit. Update Ollama and retry.");
   return { ...candidate, window: window.data, tools: data.capabilities.includes("tools") };
+}
+
+export const studioLoadError =
+  "LM Studio could not load this model with the requested context. Check free memory, update LM Studio or load the model manually and retry.";
+
+const loadResponse = z.object({
+  type: z.literal("llm"),
+  status: z.literal("loaded"),
+  instance_id: id,
+});
+const loading = new Map<string, Promise<void>>();
+
+async function loadStudioModel(key: string, window: number, signal?: AbortSignal) {
+  try {
+    const data = loadResponse.parse(
+      await request("lmstudio", "/api/v1/models/load", signal, {
+        model: key,
+        context_length: window,
+      }),
+    );
+    if (data.instance_id !== key) throw new Error(studioLoadError);
+  } catch {
+    signal?.throwIfAborted();
+    throw new Error(studioLoadError);
+  }
+}
+
+// LM Studio's OpenAI endpoint can auto-load with a much smaller window than
+// advertised. Only wake the exact library entry chosen in setup. Never replace
+// a running instance or silently substitute a library key for a custom alias.
+export async function verifyStudioModel(
+  selected: Pick<LocalCandidate, "id" | "studio">,
+  window: number,
+  mode: "dispatch" | "confirm" | "finish",
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const { candidates, problem } = await listLocalModels("lmstudio", signal);
+  signal?.throwIfAborted();
+  const match = candidates.find((c) => c.id === selected.id);
+  const saved = selected.studio;
+  if (
+    !match ||
+    (saved &&
+      (match.studio?.key !== saved.key ||
+        match.studio.variant !== saved.variant ||
+        match.studio.sizeBytes !== saved.sizeBytes))
+  ) {
+    throw new Error(
+      problem ?? "The selected LM Studio model changed or was removed. Repeat local setup.",
+    );
+  }
+  if ((match.window ?? 0) < window) {
+    throw new Error(
+      "LM Studio needs at least " +
+        window +
+        " context tokens for this connection. Check the loaded context or choose another model.",
+    );
+  }
+  if (match.loaded) return;
+  if (saved?.key !== selected.id || mode === "confirm") {
+    throw new Error(
+      "LM Studio needs the selected instance loaded with the tested context. Load it or repeat local setup.",
+    );
+  }
+  // A previous successful probe can expire from GPU memory during the wizard.
+  // Only dispatch needs a live allocation. Saving the settings must not load it.
+  if (mode === "finish") return;
+  let pending = loading.get(saved.key);
+  if (!pending) {
+    pending = loadStudioModel(saved.key, window, signal).finally(() => loading.delete(saved.key));
+    loading.set(saved.key, pending);
+  }
+  await pending;
+  // Read back the effective allocation and identity before sending any text.
+  await verifyStudioModel(selected, window, "confirm", signal);
 }
 
 export async function confirmLocalModel(
@@ -209,10 +293,7 @@ export async function confirmLocalModel(
     );
     if (instance?.context_length && instance.context_length >= window) return;
   } else {
-    const match = (await listLocalModels("lmstudio", signal)).candidates.find(
-      (m) => m.id === candidate.id,
-    );
-    if (match?.loaded && (match.window ?? 0) >= window) return;
+    return verifyStudioModel(candidate, window, options?.allowIdle ? "finish" : "confirm", signal);
   }
   throw new Error(
     "The server did not confirm " +

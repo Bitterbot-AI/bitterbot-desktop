@@ -36,6 +36,14 @@ export const ModelCompatSchema = z
 export const ModelDefinitionSchema = z
   .object({
     localDigest: z.string().min(1).max(128).optional(),
+    localStudio: z
+      .object({
+        key: z.string().min(1).max(192),
+        variant: z.string().min(1).max(192).optional(),
+        sizeBytes: z.number().int().positive().optional(),
+      })
+      .strict()
+      .optional(),
     id: z.string().min(1),
     name: z.string().min(1),
     api: ModelApiSchema.optional(),
@@ -78,6 +86,17 @@ export const ModelProviderSchema = z
   })
   .strict()
   .superRefine((provider, ctx) => {
+    if (
+      provider.models.some((m) => m.localStudio) &&
+      (provider.auth !== "none" ||
+        provider.api !== LOCAL_RUNTIMES.lmstudio.api ||
+        provider.baseUrl !== LOCAL_RUNTIMES.lmstudio.baseUrl)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Guided LM Studio models require the local LM Studio server.",
+      });
+    }
     if (provider.auth !== "none") return;
     try {
       checkKeylessProvider(provider);
