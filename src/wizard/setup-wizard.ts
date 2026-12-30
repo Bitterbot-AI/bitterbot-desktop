@@ -24,7 +24,7 @@
  * load-time defaults (src/config/io.ts `stripLoadTimeDefaults`).
  */
 
-import { LOCAL_RUNTIMES } from "../agents/local-route.js";
+import { LOCAL_RUNTIMES, localLoginHint } from "../agents/local-route.js";
 import type { BitterbotConfig } from "../config/config.js";
 import type { InstallKind } from "../infra/install-kind.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -63,7 +63,7 @@ export type SetupWizardDeps = {
   /** Install the gateway service for the final config. */
   installService?: (config: BitterbotConfig) => Promise<SetupServiceInstallResult>;
   /** After Finish, when a service was installed: hand this gateway over to it. */
-  onHandover?: () => void;
+  onHandover?: () => void | Promise<void>;
   keyEnv?: SetupKeyEnv;
   env?: NodeJS.ProcessEnv;
   installKind?: InstallKind;
@@ -366,6 +366,26 @@ export async function runSetupWizard(
     service = { state: "unavailable" };
   }
 
+  const doneData = {
+    kind: "done",
+    channelsNext: draft.channelsNext,
+    restart: deferInstall || deferredKeys.length > 0 || service.state === "installed",
+    service: deferInstall ? undefined : service,
+    ...(deferInstall && ctx.service && ctx.service.kind !== "unavailable"
+      ? { installingService: ctx.service.label }
+      : {}),
+    ...(draft.local
+      ? {
+          localModel: {
+            id: draft.local.candidate.id,
+            runtime: LOCAL_RUNTIMES[draft.local.candidate.runtime].name,
+            ...(deferInstall || service.state === "existing"
+              ? { loginHint: localLoginHint(draft.local.candidate.runtime) }
+              : {}),
+          },
+        }
+      : {}),
+  };
   await prompter.note(
     [
       draft.local
@@ -386,22 +406,7 @@ export async function runSetupWizard(
       .filter(Boolean)
       .join("\n"),
     "Done",
-    {
-      data: {
-        kind: "done",
-        channelsNext: draft.channelsNext,
-        restart: deferInstall || deferredKeys.length > 0 || service.state === "installed",
-        service: deferInstall ? undefined : service,
-        ...(draft.local
-          ? {
-              localModel: {
-                id: draft.local.candidate.id,
-                runtime: LOCAL_RUNTIMES[draft.local.candidate.runtime].name,
-              },
-            }
-          : {}),
-      },
-    },
+    { data: doneData },
   );
   if (draft.local || draft.leavingLocal) {
     if (draft.local) await (await import("../agents/local-setup.js")).recheckLocalTest(draft.local);
@@ -415,7 +420,9 @@ export async function runSetupWizard(
         ? { state: "installed", label: installed.label }
         : { state: "failed", label: installed.label, error: installed.error };
       if (service.state === "failed")
-        await prompter.note(describeService(service), "Background service");
+        await prompter.note(describeService(service), "Background service", {
+          data: { ...doneData, installingService: undefined, service },
+        });
     }
     prompter.signal?.throwIfAborted();
     // Prepare the first workspace before the restart-sensitive write. Once
@@ -434,7 +441,7 @@ export async function runSetupWizard(
   }
   deps.onComplete?.();
   if (service.state === "installed") {
-    deps.onHandover?.();
+    await deps.onHandover?.();
   }
   return { draft, firstTurn, service };
 }

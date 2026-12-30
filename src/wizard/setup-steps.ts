@@ -23,6 +23,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { localLoginHint } from "../agents/local-route.js";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import type { BitterbotConfig } from "../config/config.js";
 import type { InstallKind } from "../infra/install-kind.js";
@@ -862,10 +863,11 @@ const serviceStep: SetupStepDef = {
     ctx.service?.kind === "elsewhere"
       ? `Background service: it runs ${ctx.service.runsFrom}; use this version for it`
       : `Background service: install it (${ctx.service?.kind === "available" ? ctx.service.label : "service"}), so Bitterbot keeps running and starts on login`,
-  ask: async (ctx, _draft, prompter) => {
+  ask: async (ctx, draft, prompter) => {
+    const loginHint = draft.local ? " " + localLoginHint(draft.local.candidate.runtime) : "";
     if (ctx.service?.kind === "elsewhere") {
       const choice = await prompter.select({
-        message: `Your background service (${ctx.service.label}) still runs ${ctx.service.runsFrom}. Use this version for it instead? Your settings and memory stay as they are.`,
+        message: `Your background service (${ctx.service.label}) still runs ${ctx.service.runsFrom}. Use this version for it instead? Your settings and memory stay as they are.${loginHint}`,
         options: [
           {
             value: "install",
@@ -885,7 +887,8 @@ const serviceStep: SetupStepDef = {
     const label = ctx.service?.kind === "available" ? ctx.service.label : "service";
     const choice = await prompter.select({
       message:
-        "Keep Bitterbot running in the background? Dreams, curiosity and channels work only while the gateway runs.",
+        "Keep Bitterbot running in the background? Dreams, curiosity and channels work only while the gateway runs." +
+        loginHint,
       options: [
         {
           value: "install",

@@ -46,7 +46,7 @@ export function localTransport(
           "dispatch",
           signal,
         );
-      const { candidates, problem } = await listLocalModels(runtime, signal);
+      const { candidates, problem } = await listLocalModels(runtime, signal, "dispatch");
       const match = candidates.find((c) => c.id === selected.id);
       if (
         !match ||

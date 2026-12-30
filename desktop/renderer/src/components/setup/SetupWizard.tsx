@@ -49,7 +49,8 @@ type DoneInfo = {
   channelsNext?: boolean;
   restart?: boolean;
   service?: ServiceInfo;
-  localModel?: { id: string; runtime: string };
+  installingService?: string;
+  localModel?: { id: string; runtime: string; loginHint?: string };
 };
 
 /** Steps can wait on a real model turn and the doctor summary. */
@@ -427,7 +428,11 @@ export function SetupWizard({
                 gateway computer to chat.
               </p>
             )}
-            {doneInfo.service?.state === "installed" ? (
+            {doneInfo.installingService ? (
+              <p className="text-sm" data-testid="setup-service">
+                Bitterbot will start when you sign in ({doneInfo.installingService}).
+              </p>
+            ) : doneInfo.service?.state === "installed" ? (
               <p className="text-sm" data-testid="setup-service">
                 Bitterbot now runs in the background as a {doneInfo.service.label} and starts on
                 login.
@@ -452,6 +457,9 @@ export function SetupWizard({
                 Not running as a background service; start it with <code>bitterbot gateway</code>.
               </p>
             ) : null}
+            {doneInfo.localModel?.loginHint && doneInfo.service?.state !== "failed" && (
+              <p className="text-sm">{doneInfo.localModel.loginHint}</p>
+            )}
             {doneInfo.restart && !waitingForLocalGateway ? (
               <p className="text-sm text-muted-foreground">
                 The gateway restarts once to apply the last settings; give it a few seconds.

@@ -1,7 +1,9 @@
+import { localLoginHint } from "../../agents/local-route.js";
 import { formatCliCommand } from "../../cli/command-format.js";
 import type { BitterbotConfig } from "../../config/config.js";
 import { resolveGatewayPort, writeConfigFile } from "../../config/config.js";
 import { logConfigUpdated } from "../../config/logging.js";
+import { readLastBootDurationMs } from "../../infra/boot-duration.js";
 import type { TemperamentLevel } from "../../memory/genome-parser.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { DEFAULT_GATEWAY_DAEMON_RUNTIME } from "../daemon-runtime.js";
@@ -172,7 +174,7 @@ export async function runNonInteractiveOnboardingLocal(params: {
   }
   // A browser setup abandoned halfway is finished now.
   (await import("../../gateway/setup-token.js")).clearSetupInProgress();
-  const progress = localTest && opts.json ? { ...runtime, log: runtime.error } : runtime;
+  const progress = opts.json ? { ...runtime, log: runtime.error } : runtime;
   logConfigUpdated(progress);
 
   await ensureWorkspaceAndSessions(workspaceDir, progress, {
@@ -199,11 +201,24 @@ export async function runNonInteractiveOnboardingLocal(params: {
       customBindHost: nextConfig.gateway?.customBindHost,
       basePath: undefined,
     });
-    await waitForGatewayReachable({
+    const probe = await waitForGatewayReachable({
       url: links.wsUrl,
       token: gatewayResult.gatewayToken,
-      deadlineMs: 15_000,
+      password:
+        gatewayResult.authMode === "password" ? nextConfig.gateway?.auth?.password : undefined,
+      // A new service has to load bundled extensions before it can answer.
+      deadlineMs: opts.installDaemon
+        ? Math.min(360_000, Math.max(120_000, readLastBootDurationMs() * 2))
+        : 15_000,
+      pollMs: opts.installDaemon ? 1000 : undefined,
     });
+    if (opts.installDaemon && !probe.ok) {
+      runtime.error(
+        `Gateway service did not become ready. Check \`${formatCliCommand("bitterbot gateway status")}\`. ${probe.detail ?? ""}`.trim(),
+      );
+      runtime.exit(1);
+      return;
+    }
     await healthCommand({ json: false, timeoutMs: 10_000 }, progress);
   }
 
@@ -229,7 +244,7 @@ export async function runNonInteractiveOnboardingLocal(params: {
     runtime.log(
       `Verified ${opts.localModel} with ${localTest.window.toLocaleString("en-US")} context tokens. ` +
         (opts.installDaemon
-          ? "Open Chat in the Control UI."
+          ? "Open Chat in the Control UI. " + localLoginHint(localTest.candidate.runtime)
           : `If the gateway is stopped, start it with \`${formatCliCommand("bitterbot gateway")}\`, then open Chat.`),
     );
   } else if (!opts.json) {

@@ -4,6 +4,7 @@ import process from "node:process";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./cli/profile.js";
 import { shouldSkipRespawnForArgv } from "./cli/respawn-policy.js";
 import { normalizeWindowsArgv } from "./cli/windows-argv.js";
+import { followWindowsTask } from "./daemon/windows-task-lifetime.js";
 import { isTruthyEnvValue, normalizeEnv } from "./infra/env.js";
 import { installProcessWarningFilter } from "./infra/warning-filter.js";
 import { attachChildProcessBridge } from "./process/child-process-bridge.js";
@@ -81,6 +82,18 @@ function ensureExperimentalWarningSuppressed(): boolean {
 }
 
 process.argv = normalizeWindowsArgv(process.argv);
+if (process.platform === "win32" && process.env.BITTERBOT_TASK_OWNER_PID) {
+  const owner = Number(process.env.BITTERBOT_TASK_OWNER_PID);
+  delete process.env.BITTERBOT_TASK_OWNER_PID;
+  // Keep config reloads in this process. A detached replacement would no
+  // longer be supervised by the Windows task.
+  if (
+    followWindowsTask(owner, () => {
+      if (!process.emit("SIGTERM")) process.exit(0);
+    })
+  )
+    process.env.BITTERBOT_NO_RESPAWN = "1";
+}
 
 if (!ensureExperimentalWarningSuppressed()) {
   const typedArgv = [...process.argv];

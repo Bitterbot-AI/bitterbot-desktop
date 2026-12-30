@@ -213,6 +213,7 @@ export async function finalizeOnboardingWizard(
       if (installError) {
         await prompter.note(`Gateway service install failed: ${installError}`, "Gateway");
         await prompter.note(gatewayInstallErrorHint(), "Gateway");
+        installDaemon = false;
       }
     }
   }
@@ -220,8 +221,13 @@ export async function finalizeOnboardingWizard(
   if (!opts.skipHealth && installDaemon) {
     const probeWsUrl = `ws://127.0.0.1:${settings.port}`;
     try {
-      // Daemon install/restart can briefly flap the WS; give it a moment.
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await waitForGatewayReachable({
+        url: probeWsUrl,
+        token: settings.authMode === "token" ? settings.gatewayToken : undefined,
+        password: settings.authMode === "password" ? nextConfig.gateway?.auth?.password : undefined,
+        deadlineMs: 120_000,
+        pollMs: 1000,
+      });
       await healthCommand({ json: false, timeoutMs: 10_000 }, runtime);
     } catch (err) {
       runtime.error(formatHealthCheckFailure(err));

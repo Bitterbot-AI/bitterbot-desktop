@@ -23,7 +23,8 @@ export async function installGatewayDaemonNonInteractive(params: {
   const systemdAvailable =
     process.platform === "linux" ? await isSystemdUserServiceAvailable() : true;
   if (process.platform === "linux" && !systemdAvailable) {
-    runtime.log("Systemd user services are unavailable; skipping service install.");
+    runtime.error("Systemd user services are unavailable. Rerun without --install-daemon.");
+    runtime.exit(1);
     return;
   }
 
@@ -45,14 +46,15 @@ export async function installGatewayDaemonNonInteractive(params: {
   try {
     await service.install({
       env: process.env,
-      stdout: process.stdout,
+      stdout: opts.json ? process.stderr : process.stdout,
       programArguments,
       workingDirectory,
       environment,
     });
   } catch (err) {
     runtime.error(`Gateway service install failed: ${String(err)}`);
-    runtime.log(gatewayInstallErrorHint());
+    runtime.error(gatewayInstallErrorHint());
+    runtime.exit(1);
     return;
   }
   await ensureSystemdUserLingerNonInteractive({ runtime });

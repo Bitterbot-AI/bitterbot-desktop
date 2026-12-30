@@ -159,6 +159,7 @@ export function buildServiceEnvironment(params: {
     HOME: env.HOME,
     PATH: buildMinimalServicePath({ env }),
     BITTERBOT_PROFILE: profile,
+    BITTERBOT_HOME: env.BITTERBOT_HOME,
     BITTERBOT_STATE_DIR: stateDir,
     BITTERBOT_CONFIG_PATH: configPath,
     BITTERBOT_GATEWAY_PORT: String(port),

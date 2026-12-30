@@ -7,6 +7,12 @@ export const LOCAL_RUNTIMES = {
 } as const;
 export type LocalRuntime = keyof typeof LOCAL_RUNTIMES;
 
+export function localLoginHint(runtime: LocalRuntime) {
+  return runtime === "lmstudio"
+    ? "In LM Studio, open App Settings → Developer. Turn on Developer mode to see Enable Local LLM Service, then enable it. Leave Model Server running on port 1234."
+    : "Keep Ollama enabled in your startup apps so it serves the model when you sign in.";
+}
+
 // No DNS, redirects or generic proxy URLs for setup. An administrator can explicitly
 // configure a keyless private server without classifying it as on-device.
 export function privateModelEndpoint(raw: string): boolean {

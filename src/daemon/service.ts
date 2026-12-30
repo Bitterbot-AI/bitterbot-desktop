@@ -39,6 +39,8 @@ export type GatewayServiceInstallArgs = {
   description?: string;
   /** Print what would be done (XML, commands) without writing, registering or starting anything. */
   dryRun?: boolean;
+  /** Windows browser setup registers the task, then starts it after saving settings. */
+  deferStart?: boolean;
 };
 
 export type GatewayService = {

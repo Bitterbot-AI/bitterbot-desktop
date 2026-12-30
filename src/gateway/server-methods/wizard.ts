@@ -75,13 +75,29 @@ function createSetupRunner(context: GatewayRequestContext) {
       service: await detectSetupServiceSupport({ installKind }),
       installService: (cfg) =>
         installSetupGatewayService({ config: cfg, port: resolveGatewayPort(cfg) }),
-      // Only an unsupervised gateway (the one `bitterbot onboard` started)
-      // hands its port over; on Windows the scheduled task starts at the next
-      // sign-in, so this gateway keeps running until then.
-      onHandover: () => {
-        if (!isLikelySupervisedProcess() && process.platform !== "win32") {
-          scheduleSetupHandoverExit();
+      // A Windows setup gateway owns the port until Finish has saved the
+      // settings. Start its registered task now, then release the port.
+      onHandover: async () => {
+        if (isLikelySupervisedProcess()) return;
+        if (process.platform === "win32") {
+          if (process.env.BITTERBOT_SETUP_GATEWAY !== "1") return;
+          const { startScheduledTask } = await import("../../daemon/schtasks.js");
+          try {
+            await startScheduledTask(process.env);
+          } catch (error) {
+            // Leave the working gateway up. The sign-in trigger remains registered.
+            defaultRuntime.error(`Could not start the Windows gateway task: ${String(error)}`);
+            return;
+          }
+          // process.kill(SIGTERM) on Windows would force termination.
+          scheduleSetupHandoverExit({
+            kill: () => {
+              process.emit("SIGTERM");
+            },
+          });
+          return;
         }
+        scheduleSetupHandoverExit();
       },
       runFirstTurn: (cfg) => runSetupFirstTurn({ cfg, context, agentHandler }),
       collectDoctorSummary: (cfg) => collectSetupDoctorSummary({ cfg }),

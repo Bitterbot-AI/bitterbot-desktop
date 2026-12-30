@@ -41,9 +41,35 @@ on the computer that runs the gateway.
 5. Choose your voice and whether to keep the gateway running. Select **Finish**.
    Keep the setup tab open while the gateway restarts. When **Open Chat** appears,
    send a message and check the active model in the chat picker. The latency
-   in setup was measured before any service handoff. If you run the gateway as a service, make sure its account
-   can reach the same server when you log out. In restricted mode, use **Test chat**
-   in **Models & Keys** to check the saved model from the running gateway.
+   in setup was measured before any service handoff. In restricted mode, use
+   **Test chat** in **Models & Keys** to check the saved model from the running gateway.
+
+## Start again after a Windows reboot
+
+Select **Keep Bitterbot running in the background** during setup, or run
+`bitterbot gateway install` in your usual Windows account. Bitterbot registers a
+Scheduled Task for that account. It starts when you sign in, including after a
+reboot. You can close your terminal. Signing out ends the session.
+
+The model app has its own startup setting. On the gateway computer, check the
+app you selected.
+
+- **Ollama** – Open Windows **Settings → Apps → Startup** and enable Ollama.
+  Keep the local server on port 11434.
+- **LM Studio** – In [LM Studio settings](https://lmstudio.ai/docs/developer/core/headless),
+  open **Developer** and switch on **Developer mode** to reveal **Enable Local
+  LLM Service**. Turn the service on. You can then turn Developer mode off.
+  Some versions call this **Run the LLM service on login**. Under **Model Server**,
+  start the local server on port 1234 and leave it running. LM Studio restores
+  the last server state.
+  You can leave the model unloaded.
+
+After signing in, run `bitterbot gateway status` and send a message. The gateway
+can come up before the model app. If the first request reports that the server
+is unavailable, open the app, check its local server and try the message again.
+Your saved model and memory settings stay in place. Use
+`bitterbot gateway restart` to restart just the gateway or `bitterbot gateway uninstall` to remove
+its sign-in task. Neither command changes the model app’s startup settings.
 
 ## Decide where data goes
 

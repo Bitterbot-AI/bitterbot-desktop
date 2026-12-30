@@ -1,0 +1,58 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listLocalModels } from "./local-inventory.js";
+
+const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+
+describe("sign-in model server readiness", () => {
+  beforeEach(() => {
+    vi.stubEnv("BITTERBOT_SERVICE_KIND", "gateway");
+    vi.spyOn(process, "uptime").mockReturnValue(15);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["ollama", "lmstudio"] as const)(
+    "waits for a late %s server only on dispatch",
+    async (runtime) => {
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(refused)
+        .mockResolvedValueOnce(Response.json({ models: [] }));
+      expect(await listLocalModels(runtime, undefined, "dispatch")).toMatchObject({
+        problem: "No eligible local models found.",
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls[0][0]).toBe(fetch.mock.calls[1][0]);
+      expect(fetch.mock.calls[1][1]?.body).toBeUndefined();
+    },
+  );
+
+  it("does not hold up discovery, normal operation, or key errors", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockRejectedValueOnce(refused);
+    expect((await listLocalModels("ollama")).problem).toContain("Open Ollama");
+    expect((await listLocalModels("ollama", undefined, "dispatch")).problem).toContain(
+      "needs a key",
+    );
+    vi.spyOn(process, "uptime").mockReturnValue(181);
+    expect((await listLocalModels("lmstudio", undefined, "dispatch")).problem).toContain(
+      "Developer",
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("cancels a pending retry without sending a second request", async () => {
+    const abort = new AbortController();
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(refused);
+    const pending = listLocalModels("lmstudio", abort.signal, "dispatch");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    abort.abort();
+    await pending;
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

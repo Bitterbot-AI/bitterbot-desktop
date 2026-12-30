@@ -8,8 +8,12 @@
  */
 
 import { normalizeGatewayProfile } from "./constants.js";
-
-export const WSL_TASK_SCHEMA = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+import { buildWindowsTaskXml } from "./windows-task-xml.js";
+export {
+  WINDOWS_TASK_SCHEMA as WSL_TASK_SCHEMA,
+  encodeTaskXmlUtf16,
+  escapeXml,
+} from "./windows-task-xml.js";
 export const WINDOWS_WSL_EXE = "C:\\Windows\\System32\\wsl.exe";
 
 export type WslTaskSpec = {
@@ -35,15 +39,6 @@ export function resolveWslTaskName(distro: string, profile?: string): string {
   return normalized ? `${base} (${normalized})` : base;
 }
 
-export function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
 /** `wsl.exe -d <distro> -u <user> -- <launcher...> gateway supervise` */
 export function buildWslTaskArguments(
   spec: Pick<WslTaskSpec, "distro" | "linuxUser" | "launcher">,
@@ -62,62 +57,9 @@ export function buildWslTaskArguments(
 }
 
 export function buildWslTaskXml(spec: WslTaskSpec): string {
-  const user = escapeXml(spec.windowsUser);
-  const lines = [
-    '<?xml version="1.0" encoding="UTF-16"?>',
-    `<Task version="1.4" xmlns="${WSL_TASK_SCHEMA}">`,
-    "  <RegistrationInfo>",
-    `    <Description>${escapeXml(spec.description)}</Description>`,
-    `    <URI>\\${escapeXml(spec.taskName)}</URI>`,
-    "  </RegistrationInfo>",
-    "  <Triggers>",
-    "    <LogonTrigger>",
-    "      <Enabled>true</Enabled>",
-    `      <UserId>${user}</UserId>`,
-    "    </LogonTrigger>",
-    "  </Triggers>",
-    "  <Principals>",
-    '    <Principal id="Author">',
-    `      <UserId>${user}</UserId>`,
-    "      <LogonType>InteractiveToken</LogonType>",
-    "      <RunLevel>LeastPrivilege</RunLevel>",
-    "    </Principal>",
-    "  </Principals>",
-    "  <Settings>",
-    "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>",
-    "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
-    "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
-    "    <AllowHardTerminate>true</AllowHardTerminate>",
-    "    <StartWhenAvailable>true</StartWhenAvailable>",
-    "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>",
-    "    <IdleSettings>",
-    "      <StopOnIdleEnd>false</StopOnIdleEnd>",
-    "      <RestartOnIdle>false</RestartOnIdle>",
-    "    </IdleSettings>",
-    "    <AllowStartOnDemand>true</AllowStartOnDemand>",
-    "    <Enabled>true</Enabled>",
-    "    <Hidden>false</Hidden>",
-    "    <RunOnlyIfIdle>false</RunOnlyIfIdle>",
-    "    <WakeToRun>false</WakeToRun>",
-    "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
-    "    <Priority>7</Priority>",
-    "    <RestartOnFailure>",
-    "      <Interval>PT1M</Interval>",
-    "      <Count>3</Count>",
-    "    </RestartOnFailure>",
-    "  </Settings>",
-    '  <Actions Context="Author">',
-    "    <Exec>",
-    `      <Command>${escapeXml(spec.wslExe ?? WINDOWS_WSL_EXE)}</Command>`,
-    `      <Arguments>${escapeXml(buildWslTaskArguments(spec))}</Arguments>`,
-    "    </Exec>",
-    "  </Actions>",
-    "</Task>",
-  ];
-  return `${lines.join("\r\n")}\r\n`;
-}
-
-/** UTF-16 LE with BOM, as schtasks.exe /XML expects. */
-export function encodeTaskXmlUtf16(xml: string): Buffer {
-  return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, "utf16le")]);
+  return buildWindowsTaskXml({
+    ...spec,
+    command: spec.wslExe ?? WINDOWS_WSL_EXE,
+    args: buildWslTaskArguments(spec),
+  });
 }

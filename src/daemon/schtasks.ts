@@ -1,5 +1,9 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { readGatewayLockOwner } from "../infra/gateway-lock.js";
+import { isPidAlive } from "../shared/pid-alive.js";
 import { splitArgsPreservingQuotes } from "./arg-split.js";
 import { resolveGatewayServiceDescription, resolveGatewayWindowsTaskName } from "./constants.js";
 import { formatLine } from "./output.js";
@@ -7,6 +11,8 @@ import { resolveGatewayStateDir } from "./paths.js";
 import { parseKeyValueOutput } from "./runtime-parse.js";
 import { execSchtasks } from "./schtasks-exec.js";
 import type { GatewayServiceRuntime } from "./service-runtime.js";
+import type { GatewayServiceInstallArgs } from "./service.js";
+import { buildWindowsTaskXml, encodeTaskXmlUtf16 } from "./windows-task-xml.js";
 
 function resolveTaskName(env: Record<string, string | undefined>): string {
   const override = env.BITTERBOT_WINDOWS_TASK_NAME?.trim();
@@ -27,10 +33,9 @@ export function resolveTaskScriptPath(env: Record<string, string | undefined>): 
 }
 
 function quoteCmdArg(value: string): string {
-  if (!/[ \t"]/g.test(value)) {
-    return value;
-  }
-  return `"${value.replace(/"/g, '\\"')}"`;
+  if (/[\r\n\0"]/.test(value)) throw new Error("Invalid Windows service argument");
+  const escaped = value.replaceAll("%", "%%");
+  return /[\s&|<>()^]/.test(value) ? `"${escaped}"` : escaped;
 }
 
 function resolveTaskUser(env: Record<string, string | undefined>): string | null {
@@ -49,7 +54,7 @@ function resolveTaskUser(env: Record<string, string | undefined>): string | null
 }
 
 function parseCommandLine(value: string): string[] {
-  // `buildTaskScript` only escapes quotes (`\"`).
+  // Also support escaped quotes from older scripts.
   // Keep all other backslashes literal so drive and UNC paths are preserved.
   return splitArgsPreservingQuotes(value, { escapeMode: "backslash-quote-only" });
 }
@@ -62,6 +67,8 @@ export async function readScheduledTaskCommand(env: Record<string, string | unde
   const scriptPath = resolveTaskScriptPath(env);
   try {
     const content = await fs.readFile(scriptPath, "utf8");
+    const escaped = content.includes("@setlocal DisableDelayedExpansion");
+    const decode = (value: string) => (escaped ? value.replaceAll("%%", "%") : value);
     let workingDirectory = "";
     let commandLine = "";
     const environment: Record<string, string> = {};
@@ -70,18 +77,22 @@ export async function readScheduledTaskCommand(env: Record<string, string | unde
       if (!line) {
         continue;
       }
-      if (line.startsWith("@echo")) {
+      if (line.startsWith("@echo") || line.startsWith("@setlocal ") || line.startsWith("@chcp ")) {
         continue;
       }
       if (line.toLowerCase().startsWith("rem ")) {
         continue;
       }
       if (line.toLowerCase().startsWith("set ")) {
-        const assignment = line.slice(4).trim();
+        const assignment = line
+          .slice(4)
+          .trim()
+          .replace(/^"(.+)"$/, "$1");
         const index = assignment.indexOf("=");
         if (index > 0) {
           const key = assignment.slice(0, index).trim();
-          const value = assignment.slice(index + 1).trim();
+          const raw = assignment.slice(index + 1);
+          const value = escaped ? decode(raw.replaceAll('"^""', '"')) : raw.trim();
           if (key) {
             environment[key] = value;
           }
@@ -89,7 +100,7 @@ export async function readScheduledTaskCommand(env: Record<string, string | unde
         continue;
       }
       if (line.toLowerCase().startsWith("cd /d ")) {
-        workingDirectory = line.slice("cd /d ".length).trim().replace(/^"|"$/g, "");
+        workingDirectory = decode(line.slice("cd /d ".length).trim().replace(/^"|"$/g, ""));
         continue;
       }
       commandLine = line;
@@ -99,7 +110,7 @@ export async function readScheduledTaskCommand(env: Record<string, string | unde
       return null;
     }
     return {
-      programArguments: parseCommandLine(commandLine),
+      programArguments: parseCommandLine(decode(commandLine)),
       ...(workingDirectory ? { workingDirectory } : {}),
       ...(Object.keys(environment).length > 0 ? { environment } : {}),
     };
@@ -125,7 +136,7 @@ export function parseSchtasksQuery(output: string): ScheduledTaskInfo {
   if (lastRunTime) {
     info.lastRunTime = lastRunTime;
   }
-  const lastRunResult = entries["last run result"];
+  const lastRunResult = entries["last result"] ?? entries["last run result"];
   if (lastRunResult) {
     info.lastRunResult = lastRunResult;
   }
@@ -143,9 +154,9 @@ function buildTaskScript({
   workingDirectory?: string;
   environment?: Record<string, string | undefined>;
 }): string {
-  const lines: string[] = ["@echo off"];
+  const lines: string[] = ["@echo off", "@setlocal DisableDelayedExpansion", "@chcp 65001 >nul"];
   if (description?.trim()) {
-    lines.push(`rem ${description.trim()}`);
+    lines.push(`rem ${description.trim().replace(/[\r\n%&<>|^]/g, " ")}`);
   }
   if (workingDirectory) {
     lines.push(`cd /d ${quoteCmdArg(workingDirectory)}`);
@@ -155,7 +166,11 @@ function buildTaskScript({
       if (!value) {
         continue;
       }
-      lines.push(`set ${key}=${value}`);
+      if (!/^[\w.-]+$/.test(key) || /[\r\n\0]/.test(value)) {
+        throw new Error("Invalid Windows service environment variable");
+      }
+      const literal = value.replaceAll("%", "%%").replaceAll('"', '"^""');
+      lines.push(`set "${key}=${literal}"`);
     }
   }
   const command = programArguments.map(quoteCmdArg).join(" ");
@@ -172,6 +187,12 @@ async function assertSchtasksAvailable() {
   throw new Error(`schtasks unavailable: ${detail || "unknown error"}`.trim());
 }
 
+export async function startScheduledTask(env: Record<string, string | undefined>) {
+  const taskName = resolveTaskName(env);
+  const res = await execSchtasks(["/Run", "/TN", taskName]);
+  if (res.code !== 0) throw new Error(`schtasks run failed: ${res.stderr || res.stdout}`.trim());
+}
+
 export async function installScheduledTask({
   env,
   stdout,
@@ -179,14 +200,8 @@ export async function installScheduledTask({
   workingDirectory,
   environment,
   description,
-}: {
-  env: Record<string, string | undefined>;
-  stdout: NodeJS.WritableStream;
-  programArguments: string[];
-  workingDirectory?: string;
-  environment?: Record<string, string | undefined>;
-  description?: string;
-}): Promise<{ scriptPath: string }> {
+  deferStart,
+}: GatewayServiceInstallArgs): Promise<{ scriptPath: string }> {
   await assertSchtasksAvailable();
   const scriptPath = resolveTaskScriptPath(env);
   await fs.mkdir(path.dirname(scriptPath), { recursive: true });
@@ -197,38 +212,37 @@ export async function installScheduledTask({
     workingDirectory,
     environment,
   });
-  await fs.writeFile(scriptPath, script, "utf8");
-
   const taskName = resolveTaskName(env);
-  const quotedScript = quoteCmdArg(scriptPath);
-  const baseArgs = [
-    "/Create",
-    "/F",
-    "/SC",
-    "ONLOGON",
-    "/RL",
-    "LIMITED",
-    "/TN",
-    taskName,
-    "/TR",
-    quotedScript,
-  ];
   const taskUser = resolveTaskUser(env);
-  let create = await execSchtasks(
-    taskUser ? [...baseArgs, "/RU", taskUser, "/NP", "/IT"] : baseArgs,
-  );
-  if (create.code !== 0 && taskUser) {
-    create = await execSchtasks(baseArgs);
-  }
-  if (create.code !== 0) {
-    const detail = create.stderr || create.stdout;
-    const hint = /access is denied/i.test(detail)
-      ? " Run PowerShell as Administrator or rerun without installing the daemon."
-      : "";
-    throw new Error(`schtasks create failed: ${detail}${hint}`.trim());
+  if (!taskUser) throw new Error("Cannot determine the Windows account for the sign-in task.");
+  // Keep secrets in the per-user script, never in the task definition or
+  // process arguments. Wait for the script so Task Scheduler owns its lifetime.
+  const xml = buildWindowsTaskXml({
+    taskName,
+    description: taskDescription,
+    windowsUser: taskUser,
+    command: "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    args: `-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "$env:BITTERBOT_TASK_OWNER_PID=$PID; & '${scriptPath.replaceAll("'", "''")}'; exit $LASTEXITCODE"`,
+  });
+  const xmlPath = `${scriptPath}.${randomUUID()}.xml`;
+  const previous = await fs.readFile(scriptPath).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "ENOENT") throw err;
+    return undefined;
+  });
+  try {
+    await fs.writeFile(xmlPath, encodeTaskXmlUtf16(xml), { flag: "wx" });
+    await fs.writeFile(scriptPath, script, "utf8");
+    const create = await execSchtasks(["/Create", "/F", "/TN", taskName, "/XML", xmlPath]);
+    if (create.code !== 0) {
+      if (previous) await fs.writeFile(scriptPath, previous);
+      else await fs.unlink(scriptPath);
+      throw new Error(`schtasks create failed: ${create.stderr || create.stdout}`.trim());
+    }
+  } finally {
+    await fs.rm(xmlPath, { force: true });
   }
 
-  await execSchtasks(["/Run", "/TN", taskName]);
+  if (!deferStart) await startScheduledTask(env);
   // Ensure we don't end up writing to a clack spinner line (wizards show progress without a newline).
   stdout.write("\n");
   stdout.write(`${formatLine("Installed Scheduled Task", taskName)}\n`);
@@ -245,7 +259,9 @@ export async function uninstallScheduledTask({
 }): Promise<void> {
   await assertSchtasksAvailable();
   const taskName = resolveTaskName(env);
-  await execSchtasks(["/Delete", "/F", "/TN", taskName]);
+  const removed = await execSchtasks(["/Delete", "/F", "/TN", taskName]);
+  if (removed.code !== 0)
+    throw new Error(`schtasks delete failed: ${removed.stderr || removed.stdout}`.trim());
 
   const scriptPath = resolveTaskScriptPath(env);
   try {
@@ -261,6 +277,32 @@ function isTaskNotRunning(res: { stdout: string; stderr: string; code: number })
   return detail.includes("not running");
 }
 
+async function endTask(env: Record<string, string | undefined>) {
+  const taskName = resolveTaskName(env);
+  // /End only acknowledges the launcher exit. Let its gateway finish draining
+  // before reporting success or asking Windows to start a replacement.
+  const command = await readScheduledTaskCommand(env);
+  const owner =
+    command?.environment?.BITTERBOT_SERVICE_KIND === "gateway"
+      ? await readGatewayLockOwner({ env: { ...env, ...command.environment } })
+      : null;
+  const res = await execSchtasks(["/End", "/TN", taskName]);
+  if (res.code !== 0 && !isTaskNotRunning(res)) {
+    throw new Error(`schtasks end failed: ${res.stderr || res.stdout}`.trim());
+  }
+  if (owner?.status === "alive" && owner.pid) {
+    const deadline = Date.now() + 30_000;
+    while (isPidAlive(owner.pid)) {
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Gateway process ${owner.pid} is still running. Check bitterbot gateway status.`,
+        );
+      }
+      await delay(200);
+    }
+  }
+}
+
 export async function stopScheduledTask({
   stdout,
   env,
@@ -269,11 +311,8 @@ export async function stopScheduledTask({
   env?: Record<string, string | undefined>;
 }): Promise<void> {
   await assertSchtasksAvailable();
-  const taskName = resolveTaskName(env ?? (process.env as Record<string, string | undefined>));
-  const res = await execSchtasks(["/End", "/TN", taskName]);
-  if (res.code !== 0 && !isTaskNotRunning(res)) {
-    throw new Error(`schtasks end failed: ${res.stderr || res.stdout}`.trim());
-  }
+  const taskName = resolveTaskName(env ?? process.env);
+  await endTask(env ?? process.env);
   stdout.write(`${formatLine("Stopped Scheduled Task", taskName)}\n`);
 }
 
@@ -285,12 +324,9 @@ export async function restartScheduledTask({
   env?: Record<string, string | undefined>;
 }): Promise<void> {
   await assertSchtasksAvailable();
-  const taskName = resolveTaskName(env ?? (process.env as Record<string, string | undefined>));
-  await execSchtasks(["/End", "/TN", taskName]);
-  const res = await execSchtasks(["/Run", "/TN", taskName]);
-  if (res.code !== 0) {
-    throw new Error(`schtasks run failed: ${res.stderr || res.stdout}`.trim());
-  }
+  const taskName = resolveTaskName(env ?? process.env);
+  await endTask(env ?? process.env);
+  await startScheduledTask(env ?? process.env);
   stdout.write(`${formatLine("Restarted Scheduled Task", taskName)}\n`);
 }
 

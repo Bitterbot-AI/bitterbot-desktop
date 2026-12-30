@@ -111,7 +111,7 @@ export type SetupServiceInstallResult =
   | { ok: true; label: string }
   | { ok: false; label: string; error: string };
 
-/** Install (and start) the gateway service for `config`. Never throws. */
+/** Install the gateway service. Windows starts it from the Finish callback. Never throws. */
 export async function installSetupGatewayService(params: {
   config: BitterbotConfig;
   port: number;
@@ -152,6 +152,7 @@ export async function installSetupGatewayService(params: {
     await service.install({
       env,
       stdout: sink,
+      ...(process.platform === "win32" ? { deferStart: true } : {}),
       programArguments,
       workingDirectory,
       environment: { ...carriedServiceEnv(previous?.environment), ...environment },

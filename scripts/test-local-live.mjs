@@ -5,6 +5,7 @@
 // --unload evicts this model before setup and before Finish. Use only on
 // an idle server. --extensions exercises bundled plugins with a built SDK.
 // --handoff runs only the packaged browser flow, including its automatic restart.
+// Add --windows-service to --handoff to register, run and remove a real test task.
 // --bundle uses dist/entry.js for the CLI phase and checks JSON and process exit.
 // Add --switch=lmstudio/<key> or --switch=ollama/<tag> with --bundle to test
 // switching to a second installed model and back in the same temporary profile.
@@ -28,7 +29,66 @@ const other = studio ? "http://127.0.0.1:11434" : "http://127.0.0.1:1234";
 const marker = "SYNTHETIC_WORKSPACE_MARKER";
 const ui = fileURLToPath(new URL("../dist/control-ui", import.meta.url));
 
+function testTask(name, op) {
+  assert.match(name, /^Bitterbot Live Test [a-f0-9-]{36}$/);
+  return spawnSync("schtasks.exe", [op, ...(op === "/Delete" ? ["/F"] : []), "/TN", name], {
+    windowsHide: true,
+    encoding: "utf8",
+    timeout: 15000,
+  });
+}
+
+// A fresh process with no test preloads must restore the saved route. Require
+// the gateway response envelope, since the CLI can fall back to embedded mode.
+async function verifySignIn(name, port, origin) {
+  const entry = fileURLToPath(new URL("../dist/entry.js", import.meta.url));
+  assert.equal(testTask(name, "/Run").status, 0);
+  for (let n = 0; ; n++) {
+    const res = await fetch(origin + "/", { signal: AbortSignal.timeout(2000) }).catch(() => null);
+    await res?.body?.cancel();
+    if (res?.ok) break;
+    if (n >= 180) throw new Error("Scheduled gateway never became ready");
+    await delay(1000);
+  }
+  const reply = spawnSync(
+    process.execPath,
+    [
+      entry,
+      "agent",
+      "--agent",
+      "main",
+      "--message",
+      "What is 321 plus 506? Reply with only the sum in digits. No tools.",
+      "--json",
+    ],
+    {
+      env: { ...process.env, BITTERBOT_GATEWAY_PORT: String(port), BITTERBOT_NO_RESPAWN: "1" },
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 180000,
+    },
+  );
+  assert.equal(reply.status, 0, "Agent CLI failed");
+  const { result, runId, status } = JSON.parse(reply.stdout);
+  assert.ok(runId && status === "ok");
+  assert.equal(result.meta.agentMeta.provider, "local-" + runtime);
+  assert.equal(result.meta.agentMeta.model, id);
+  assert.ok(result.payloads.some((p) => p.text?.includes("827")));
+  console.log("Windows sign-in task restored the selected model and answered", id);
+  assert.equal(testTask(name, "/End").status, 0);
+  for (let n = 0; n < 30; n++) {
+    await delay(500);
+    const res = await fetch(origin + "/", { signal: AbortSignal.timeout(1000) }).catch(() => null);
+    if (!res) return;
+    await res.body?.cancel();
+  }
+  throw new Error("Gateway still listening after task stop");
+}
+
 if (!process.env.BITTERBOT_LIVE_TEMP) {
+  const serviceTest = process.argv.includes("--windows-service");
+  if (serviceTest) assert.ok(process.platform === "win32" && process.argv.includes("--handoff"));
+  const task = serviceTest ? "Bitterbot Live Test " + randomUUID() : undefined;
   const alternate = process.argv.find((arg) => arg.startsWith("--switch="))?.slice(9);
   if (alternate) {
     assert.ok(process.argv.includes("--bundle"), "Switching requires --bundle");
@@ -56,7 +116,7 @@ if (!process.env.BITTERBOT_LIVE_TEMP) {
         ["--import", import.meta.resolve("tsx"), process.argv[1], ref, phase],
         {
           cwd: home,
-          timeout: alternate && phase === "cli" ? 900000 : 420000,
+          timeout: serviceTest || (alternate && phase === "cli") ? 900000 : 420000,
           stdio: "inherit",
           env: {
             ...env,
@@ -67,6 +127,14 @@ if (!process.env.BITTERBOT_LIVE_TEMP) {
                   join(homedir(), process.platform === "darwin" ? "Library/Caches" : ".cache"),
                 "ms-playwright",
               ),
+            ...(task
+              ? {
+                  USERNAME: process.env.USERNAME,
+                  USERDOMAIN: process.env.USERDOMAIN,
+                  BITTERBOT_WINDOWS_TASK_NAME: task,
+                  BITTERBOT_TEST_SERVICE: task,
+                }
+              : {}),
             BITTERBOT_TEST_EVICT: process.argv.includes("--unload") ? "1" : "0",
             BITTERBOT_TEST_HANDOFF: handoff ? "1" : "0",
             BITTERBOT_TEST_ALTERNATE: alternate ?? "",
@@ -98,6 +166,10 @@ if (!process.env.BITTERBOT_LIVE_TEMP) {
       assert.equal(child.status, 0, phase);
     }
   } finally {
+    if (task && testTask(task, "/Query").status === 0) {
+      testTask(task, "/End");
+      assert.equal(testTask(task, "/Delete").status, 0, "Could not remove " + task);
+    }
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
 } else {
@@ -174,8 +246,8 @@ function packagedSetup(port, origin) {
       }
       throw new Error("Gateway did not restart after Finish");
     },
-    async close() {
-      rmSync(lease, { force: true });
+    async close(expectService = false) {
+      if (!expectService) rmSync(lease, { force: true });
       for (let i = 0; i < 40; i++) {
         await delay(500);
         try {
@@ -226,6 +298,11 @@ async function live(phase) {
   };
   const port = await freePort();
   const origin = "http://127.0.0.1:" + port;
+  const task = process.env.BITTERBOT_TEST_SERVICE;
+  if (task) {
+    assert.equal(task, process.env.BITTERBOT_WINDOWS_TASK_NAME);
+    assert.notEqual(testTask(task, "/Query").status, 0);
+  }
 
   const realFetch = globalThis.fetch;
   const calls = [],
@@ -435,7 +512,10 @@ async function live(phase) {
             message.includes("background service") ||
             message.includes("running in the background")
           ) {
-            if (await option(/No, I will start|Leave it as it is/).count())
+            if (task && (await option(/Keep Bitterbot running/).count())) {
+              assert.match(message, studio ? /Enable Local LLM Service/ : /Ollama enabled/);
+              await option(/Keep Bitterbot running/).check();
+            } else if (await option(/No, I will start|Leave it as it is/).count())
               await option(/No, I will start|Leave it as it is/).check();
           }
           if (await button("Finish").isVisible()) {
@@ -444,14 +524,15 @@ async function live(phase) {
             await button("Finish").click();
             break;
           }
-          assert.ok(
-            !(await page
-              .getByRole("radio", {
-                name: /Keep Bitterbot running|Use this version for the background/,
-                checked: true,
-              })
-              .count()),
-          );
+          if (!task)
+            assert.ok(
+              !(await page
+                .getByRole("radio", {
+                  name: /Keep Bitterbot running|Use this version for the background/,
+                  checked: true,
+                })
+                .count()),
+            );
           await button("Continue").click();
           await page.waitForFunction(
             (old) => {
@@ -476,15 +557,29 @@ async function live(phase) {
         assert.equal(config.models.providers[config.models.localOnly.provider].localTools, "read");
         assert.equal(config.agents.defaults.memorySearch.local.autoDownload, false);
         if (packaged) {
+          if (task) {
+            const done = await page.getByTestId("setup-done").innerText();
+            assert.match(done, /start when you sign in/);
+            assert.match(done, studio ? /Enable Local LLM Service/ : /Ollama enabled/);
+          }
           console.log("Waiting for the packaged gateway to restart");
           await page.getByRole("link", { name: "Open Chat" }).click({ timeout: 150000 });
-          await packaged.ready();
+          if (!task) await packaged.ready();
           const input = page.getByPlaceholder("Message Bitterbot");
           await input.waitFor({ timeout: 60000 });
           await input.fill("Give the sum of 413 and 209 as digits only. No tools.");
           await input.press("Enter");
           await page.getByText(/622/).first().waitFor({ timeout: 90000 });
           console.log("Packaged setup link, automatic restart and first chat passed", id);
+          if (task) {
+            assert.equal(testTask(task, "/Query").status, 0);
+            // The first chat must already be owned by the task, not the
+            // bootstrap gateway. End it and prove the port closes.
+            assert.equal(testTask(task, "/End").status, 0);
+            await packaged.close(true);
+            if (process.env.BITTERBOT_TEST_EVICT === "1") await unload();
+            await verifySignIn(task, port, origin);
+          }
           return;
         }
         assert.ok(calls.length >= 3 && calls.every((c) => !c.workspace));

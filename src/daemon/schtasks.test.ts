@@ -19,6 +19,13 @@ describe("schtasks runtime parsing", () => {
     });
   });
 
+  it("reads the Last Result field returned on Windows 11", () => {
+    expect(parseSchtasksQuery("Status: Running\r\nLast Result: 267009")).toEqual({
+      status: "Running",
+      lastRunResult: "267009",
+    });
+  });
+
   it("parses running status", () => {
     const output = [
       "TaskName: \\Bitterbot Gateway",

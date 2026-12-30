@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { isHostedTag, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
@@ -81,25 +82,49 @@ async function request(
   path: string,
   signal?: AbortSignal,
   payload?: { model: string; context_length?: number },
+  starting = false,
 ): Promise<unknown> {
   const url = new URL(path, LOCAL_RUNTIMES[runtime].baseUrl);
   // Ollama may refresh GPU availability here after idle eviction. Keep
   // discovery fast, but give the post-test allocation check more time.
-  const timeout = AbortSignal.timeout(
-    path === "/api/v1/models/load" ? 120_000 : path === "/api/ps" ? 10000 : 4000,
-  );
-  const res = await fetch(url.href, {
-    redirect: "error",
-    credentials: "omit",
-    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-    ...(payload
-      ? {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        }
-      : {}),
-  });
+  // At sign-in the gateway may win the race with the local model app.
+  // Retry only a refused inventory GET, never a load, chat, or a response
+  // from a different server. Keep discovery and normal use fast.
+  const attempts =
+    starting &&
+    !payload &&
+    process.env.BITTERBOT_SERVICE_KIND === "gateway" &&
+    process.uptime() < 180
+      ? 21
+      : 1;
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      const timeout = AbortSignal.timeout(
+        path === "/api/v1/models/load" ? 120_000 : path === "/api/ps" ? 10000 : 4000,
+      );
+      const res = await fetch(url.href, {
+        redirect: "error",
+        credentials: "omit",
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+        ...(payload
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(payload),
+            }
+          : {}),
+      });
+      return await readResponse(res);
+    } catch (err) {
+      const code = (err as { cause?: { code?: string } })?.cause?.code;
+      if (code !== "ECONNREFUSED" || attempt >= attempts) throw err;
+      await delay(1000, undefined, { signal });
+    }
+  }
+}
+
+async function readResponse(res: Response): Promise<unknown> {
   if (!res.ok || !res.body) {
     await res.body?.cancel();
     if ([401, 403].includes(res.status))
@@ -127,17 +152,22 @@ async function request(
 export async function listLocalModels(
   runtime: LocalRuntime,
   signal?: AbortSignal,
+  mode?: "dispatch",
 ): Promise<LocalInventory> {
   try {
     const candidates: LocalCandidate[] = [];
     if (runtime === "ollama") {
-      const data = tags.parse(await request(runtime, "/api/tags", signal));
+      const data = tags.parse(
+        await request(runtime, "/api/tags", signal, undefined, mode === "dispatch"),
+      );
       for (const m of data.models) {
         if (!m || isHostedTag(m.name) || m.remote_host || m.remote_model) continue;
         candidates.push({ runtime, id: m.name, digest: m.digest, bytes: m.size });
       }
     } else {
-      const data = studio.parse(await request(runtime, "/api/v1/models", signal));
+      const data = studio.parse(
+        await request(runtime, "/api/v1/models", signal, undefined, mode === "dispatch"),
+      );
       for (const m of data.models) {
         if (!m || isHostedTag(m.key)) continue;
         const instances = m.loaded_instances.length ? m.loaded_instances : [undefined];
@@ -182,7 +212,9 @@ export async function listLocalModels(
       problem:
         err instanceof Error && err.message.startsWith("This server")
           ? err.message
-          : "Server unavailable. Start its local server on the Bitterbot host and retry.",
+          : runtime === "ollama"
+            ? "Server unavailable. Open Ollama on the gateway computer (port 11434) and retry."
+            : "Server unavailable. Start LM Studio’s local server in Developer on the gateway computer (port 1234) and retry.",
     };
   }
 }
@@ -238,7 +270,11 @@ export async function verifyStudioModel(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  const { candidates, problem } = await listLocalModels("lmstudio", signal);
+  const { candidates, problem } = await listLocalModels(
+    "lmstudio",
+    signal,
+    mode === "dispatch" ? mode : undefined,
+  );
   signal?.throwIfAborted();
   const match = candidates.find((c) => c.id === selected.id);
   const saved = selected.studio;
