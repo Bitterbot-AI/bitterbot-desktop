@@ -471,17 +471,24 @@ export function createOllamaStreamFn(
           throw new Error("Ollama API stream ended without a final response");
         }
 
+        // A local parser can spend the whole budget inside a tool call.
+        // Never show a blank success or run arguments from a truncated turn.
+        if (local && finalResponse.done_reason === "length" && !accumulatedContent.trim()) {
+          throw new Error(
+            "The local model reached its output limit without a reply. No tool from this response ran. Try a shorter request or another model.",
+          );
+        }
         if (
           local &&
           (finalResponse.message.role !== "assistant" ||
             (finalResponse.done_reason === "tool_calls" && !accumulatedToolCalls.length) ||
             (finalResponse.done_reason &&
               !["stop", "length", "tool_calls"].includes(finalResponse.done_reason)) ||
-            (!accumulatedContent.trim() &&
-              !accumulatedToolCalls.length &&
-              finalResponse.done_reason !== "length"))
+            (!accumulatedContent.trim() && !accumulatedToolCalls.length))
         ) {
-          throw new Error("The local server did not return a complete assistant response.");
+          throw new Error(
+            "The local server did not return a complete assistant response. Rephrase the request or try another model.",
+          );
         }
         finalResponse.message.content = accumulatedContent;
         if (finalResponse.done_reason === "length") {

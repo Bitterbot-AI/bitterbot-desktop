@@ -232,14 +232,14 @@ describe("parseNdjsonStream", () => {
 
 describe("createOllamaStreamFn", () => {
   const call = { function: { name: "read", arguments: { path: "sample" } } };
-  async function localResult(calls: unknown, reason = "stop", role = "assistant") {
+  async function localResult(calls: unknown, reason = "stop", role = "assistant", content = "") {
     const stream = createOllamaStreamFn("http://localhost:11434", {
       compatible: false,
       verify: async () => undefined,
     });
     const model = { id: "m", api: "ollama", provider: "local-ollama", contextWindow: 16384 };
     const frames = [
-      { model: "m", message: { role, content: "", tool_calls: calls }, done: false },
+      { model: "m", message: { role, content, tool_calls: calls }, done: false },
       { model: "m", message: { role: "assistant", content: "" }, done: true, done_reason: reason },
     ];
     vi.stubGlobal(
@@ -264,9 +264,43 @@ describe("createOllamaStreamFn", () => {
     expect(valid.stopReason).toBe("toolUse");
     expect(new Set(valid.content.map((c) => (c.type === "toolCall" ? c.id : ""))).size).toBe(2);
     expect(await localResult([call], "length")).toMatchObject({
-      stopReason: "length",
+      stopReason: "error",
+      errorMessage: expect.stringContaining("output limit"),
       content: [],
     });
+    expect(await localResult([call], "length", "assistant", "partial")).toMatchObject({
+      stopReason: "length",
+      content: [{ type: "text", text: "partial" }],
+    });
+  });
+  it("explains a blank LM Studio completion that exhausted the output budget", async () => {
+    const stream = createOllamaStreamFn("http://localhost:1234/v1", {
+      compatible: true,
+      verify: async () => undefined,
+    });
+    const frame = { model: "m", choices: [{ delta: {}, finish_reason: "length" }] };
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response("data: " + JSON.stringify(frame) + "\n\ndata: [DONE]\n"),
+    );
+    try {
+      const model = {
+        id: "m",
+        api: "openai-completions",
+        provider: "local-lmstudio",
+        contextWindow: 16384,
+      };
+      const result = await (
+        await stream(model as Parameters<typeof stream>[0], { messages: [] })
+      ).result();
+      expect(result).toMatchObject({
+        stopReason: "error",
+        content: [],
+        errorMessage: expect.stringContaining("output limit"),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it("rejects whole malformed or unoffered local batches before execution", async () => {
     for (const calls of [
