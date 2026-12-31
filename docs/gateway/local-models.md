@@ -63,7 +63,11 @@ argument accuracy vary by model. The setup test checks one harmless round trip.
 
 With full access, describe the task in ordinary language. For example, ask
 “In notes.txt, replace pending with approved and leave the rest unchanged.”
-Bitterbot gives the model short instructions for the tools it can use. If the
+Bitterbot gives the model short instructions for the tools it can use. For
+simple English requests it can narrow the available tools to one operation.
+For a recognized answer-only file lookup, the model has no tools while
+answering from the file. This is a reliability aid. Keep workspace and tool
+restrictions in place for untrusted content. If the
 first generation comes back empty, Bitterbot can try once more on the same
 local model. It discards incomplete arguments and never turns a text reply
 into an action. This retry stops after visible output or a tool result.

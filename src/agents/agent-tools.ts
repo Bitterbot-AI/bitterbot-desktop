@@ -206,6 +206,8 @@ export function createBitterbotCodingTools(options?: {
    * Example: "anthropic", "openai", "google", "openai-codex".
    */
   modelProvider?: string;
+  /** Post-policy registry available to use_tool for this run only. */
+  onLocalToolCatalog?: (tools: readonly AnyAgentTool[]) => void;
   /** Model id for the current provider (used for model-specific tool gating). */
   modelId?: string;
   /**
@@ -746,6 +748,7 @@ export function createBitterbotCodingTools(options?: {
   // A fixed local tool ceiling must not be replaced with the generic
   // list_tools/use_tool dispatcher. Keep all authorization wrappers above.
   if (isPackageTrialActive() || ceiling) return trialTools;
+  if (fullLocal) options?.onLocalToolCatalog?.(trialTools);
   return applyHotSetExposure({
     tools: trialTools,
     lane: resolveToolLane({

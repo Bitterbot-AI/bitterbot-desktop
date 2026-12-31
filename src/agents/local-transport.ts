@@ -1,7 +1,8 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
-import type { Api, Context, Model } from "@mariozechner/pi-ai";
+import type { Api, Context, Model, Tool } from "@mariozechner/pi-ai";
 import type { BitterbotConfig } from "../config/types.js";
 import { checkedModel, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
+import { focusLocalTools } from "./local-tool-context.js";
 import type { ModelConnection } from "./local-wsl.js";
 import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "./ollama-stream.js";
 
@@ -33,6 +34,7 @@ export function localTransport(
   cfg: BitterbotConfig | undefined,
   model: Model<Api>,
   connection?: ModelConnection,
+  catalog?: readonly Tool[],
 ): StreamFn | undefined {
   const provider = cfg?.models?.providers?.[model.provider];
   if (provider?.auth !== "none") {
@@ -56,12 +58,12 @@ export function localTransport(
       (provider.localTools &&
         (runtime === "ollama" || /^local-lmstudio(?:-\d+)?$/.test(selected.provider))),
     );
-  const transport = createOllamaStreamFn(selected.baseUrl, {
+  const settings = {
     compatible: selected.api === "openai-completions",
     recoverEmptyToolTurn: provider.localTools === "full",
     includeUsage:
       definition?.compat?.supportsUsageInStreaming ?? (guided && runtime === "lmstudio"),
-    verify: async (signal) => {
+    verify: async (signal?: AbortSignal) => {
       if (!guided) return;
       const { listLocalModels, inspectLocalModel, verifyStudioModel } =
         await import("./local-inventory.js");
@@ -94,12 +96,23 @@ export function localTransport(
       }
       return match.connection;
     },
-  });
+  };
   return (target, context, options) => {
     if (target.id !== model.id || target.provider !== model.provider)
       throw new Error("Local route changed during generation.");
     const toolTurn = provider.localTools === "full" && Boolean(context.tools?.length);
-    const request = toolTurn ? { ...context, systemPrompt: localToolPrompt(context) } : context;
+    const focused = toolTurn ? focusLocalTools(context, catalog) : { context };
+    const request =
+      toolTurn && focused.context.tools?.length
+        ? { ...focused.context, systemPrompt: localToolPrompt(focused.context) }
+        : focused.context;
+    const transport = createOllamaStreamFn(selected.baseUrl, {
+      ...settings,
+      dispatchTarget: focused.dispatchTarget,
+      singleCall: toolTurn && focused.context.tools?.length === 1 && focused.context !== context,
+      studioToolTurn:
+        toolTurn && guided && runtime === "lmstudio" && Boolean(request.tools?.length),
+    });
     return transport(checkedModel(cfg, target), request, {
       ...options,
       ...(toolTurn && options?.temperature === undefined ? { temperature: 0.2 } : {}),

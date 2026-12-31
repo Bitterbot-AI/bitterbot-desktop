@@ -476,6 +476,50 @@ describe("createOllamaStreamFn", () => {
     });
   });
 
+  it("dispatches equivalent focused calls once, preserving only native input and rejecting conflicting batches", async () => {
+    const fn = createOllamaStreamFn("http://localhost:11434", {
+      compatible: false,
+      verify: async () => undefined,
+      singleCall: true,
+      dispatchTarget: "status",
+    });
+    const args = { area: "tools", detail: true };
+    const invoke = async (other: object) => {
+      const tool_calls = [args, other].map((params, i) => ({
+        id: String(i),
+        function: { name: "status", arguments: params },
+      }));
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(
+            JSON.stringify({
+              model: "m",
+              done: true,
+              done_reason: "stop",
+              message: { role: "assistant", content: "", tool_calls },
+            }),
+          ),
+      );
+      return (
+        await fn({ id: "m", api: "ollama", provider: "local" } as Parameters<typeof fn>[0], {
+          messages: [{ role: "user", content: "Call a tool", timestamp: 1 }],
+          tools: [
+            { name: "status", description: "", parameters: { type: "object" } },
+          ] as Parameters<typeof fn>[1]["tools"],
+        })
+      ).result();
+    };
+    try {
+      expect((await invoke({ detail: true, area: "tools" })).content).toEqual([
+        { type: "toolCall", id: "0", name: "use_tool", arguments: { name: "status", input: args } },
+      ]);
+      expect(await invoke({ area: "files" })).toMatchObject({ stopReason: "error", content: [] });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("normalizes /v1 baseUrl and maps maxTokens + signal", async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {

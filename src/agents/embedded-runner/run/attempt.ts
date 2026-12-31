@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import type { ImageContent } from "@mariozechner/pi-ai";
+import type { ImageContent, Tool } from "@mariozechner/pi-ai";
 import { streamSimple } from "@mariozechner/pi-ai";
 import { resolveHeartbeatPrompt } from "../../../auto-reply/heartbeat.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
@@ -384,10 +384,14 @@ export async function runEmbeddedAttempt(
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
     const ceiling = localToolCeiling(params.config, params.provider);
+    let localCatalog: readonly Tool[] | undefined;
     const toolsRaw =
       params.disableTools || params.draftOnly || ceiling === "off"
         ? []
         : createBitterbotCodingTools({
+            onLocalToolCatalog: (registry) => {
+              localCatalog = registry;
+            },
             project,
             exec: {
               ...params.execOverrides,
@@ -985,7 +989,8 @@ export async function runEmbeddedAttempt(
         workspaceDir: params.workspaceDir,
       });
 
-      activeSession.agent.streamFn = localTransport(params.config, params.model) ?? streamSimple;
+      activeSession.agent.streamFn =
+        localTransport(params.config, params.model, undefined, localCatalog) ?? streamSimple;
 
       applyExtraParamsToAgent(
         activeSession.agent,

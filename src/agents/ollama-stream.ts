@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type {
   AssistantMessage,
@@ -284,6 +285,9 @@ export function createOllamaStreamFn(
     compatible: boolean;
     includeUsage?: boolean;
     recoverEmptyToolTurn?: boolean;
+    studioToolTurn?: boolean;
+    singleCall?: boolean;
+    dispatchTarget?: string;
     verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
@@ -356,13 +360,16 @@ export function createOllamaStreamFn(
         redirect: "error",
         body: JSON.stringify(
           local?.compatible
-            ? compatibleBody(
-                { ...context, systemPrompt },
-                model.id,
-                Number(ollamaOptions.num_predict),
-                options?.temperature,
-                local.includeUsage,
-              )
+            ? {
+                ...compatibleBody(
+                  { ...context, systemPrompt },
+                  model.id,
+                  Number(ollamaOptions.num_predict),
+                  options?.temperature,
+                  local.includeUsage,
+                ),
+                ...(local.studioToolTurn ? { repeat_penalty: 1.2 } : {}),
+              }
             : body,
         ),
         signal: options?.signal,
@@ -520,6 +527,29 @@ export function createOllamaStreamFn(
         }
         if (finalResponse.done_reason === "length") {
           finalResponse.message.tool_calls = [];
+        } else if (local?.singleCall && calls?.length) {
+          // Some local parsers emit the same function repeatedly with fresh
+          // IDs. Never run more than one action on a focused single-call turn.
+          const firstCall = calls[0];
+          if (!calls.every((call) => isDeepStrictEqual(call.function, firstCall.function))) {
+            throw new Error(
+              "The local model returned conflicting tool calls. No tool from this response ran.",
+            );
+          }
+          const target = local.dispatchTarget;
+          if (target && firstCall.function.name !== target)
+            throw new Error("Unexpected local dispatcher target.");
+          finalResponse.message.tool_calls = [
+            target
+              ? {
+                  ...firstCall,
+                  function: {
+                    name: "use_tool",
+                    arguments: { name: target, input: firstCall.function.arguments },
+                  },
+                }
+              : firstCall,
+          ];
         }
 
         const assistantMessage = buildAssistantMessage(finalResponse, {
