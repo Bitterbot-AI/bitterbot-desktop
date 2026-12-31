@@ -74,10 +74,20 @@ Bitterbot can guide a local model through separate read-only checks for this
 session, delegation targets, feature settings and past discussions. Each check
 requires a native tool call. A model check cannot set an override. Independent
 checks receive the original question without earlier results from the same
-turn. The model then gets the evidence together, with tools closed while it
-answers. Check important conclusions against the results, especially calculations
-and decisions drawn from old notes. A configured feature may still be unavailable
-to the current agent.
+turn. Bitterbot closes the tools before answering. For straightforward
+capability checks it reports the verified results directly. It checks both
+the current setting and the tools available to this agent. For example, web
+search can be on while a particular agent has no permission to use it.
+For delegation it checks which agents are listed and whether this agent can
+start a delegated session.
+
+For simple room quotes from a named discussion, Bitterbot can check the
+headcount and budget directly. It pairs each capacity with its quoted price,
+uses whole cents or pence and counts an exact match as a fit. An immediate
+follow-up about more or fewer guests can reuse the same quotes. This works
+with explicit totals in a single currency ($, £ or €) and straightforward
+English notes. Complex requests and unrecognized formats still rely on the
+model. Check important conclusions against the original evidence.
 
 For a clearly named subject, the local model can receive just the matching
 search snippets, with citations and corrections preserved. This can miss

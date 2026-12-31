@@ -1,6 +1,8 @@
 import type { Context, Tool, ToolCall, ToolResultMessage } from "@mariozechner/pi-ai";
 import { Type, type TString } from "@sinclair/typebox";
 import { detectSuspiciousPatterns } from "../security/external-content.js";
+import { capabilityAnswer, type CapabilityEvidence, webTools } from "./local-capability-check.js";
+import { checkQuotes, type QuoteHit } from "./local-quote-check.js";
 
 // Only observational forms belong here. In particular session_status can
 // also change the model, and a status question must never do that.
@@ -18,18 +20,27 @@ const areas = {
 };
 
 function requestedChecks(task: string): LocalCheck[] {
+  const webStatus =
+    /^(?:is|are) (?:the )?(?:web (?:search|fetch)|browser)(?: and (?:the )?(?:web (?:search|fetch)|browser))? (?:enabled|disabled|available|turned (?:on|off)|blocked)(?: here)?\??$/i.test(
+      task,
+    );
   // Avoid taking over actions, explicit tool calls, general questions,
   // and requests for other sources. Ambiguous turns keep normal discovery.
   if (
+    /\b(?:use|using)\s+(?:(?:the|your)\s+)?(?:web(?: search| fetch)?|browser)\s+(?:for|to|on)\b/i.test(
+      task,
+    ) ||
     /\b(?:without|do not|don[’']t|never|skip|avoid) (?:use |using |check |checking |access |accessing |search |searching )?(?:my |your |the )?(?:tools?|memory|history|notes|search|lookups?|check|look up)\b/i.test(
       task,
     ) ||
-    !/\b(?:you|your|we|our|my|this (?:session|chat)|current(?:ly)?)\b/i.test(task) ||
-    !/\?|\b(?:check|look back|tell|remind|compare|verify|assess|review|explain|show)\b/i.test(
-      task,
-    ) ||
+    (!webStatus &&
+      !/\b(?:you|your|we|our|my|this (?:session|chat)|current(?:ly)?)\b/i.test(task)) ||
+    (!webStatus &&
+      !/\?|\b(?:check|look back|tell|remind|compare|verify|assess|review|explain|show)\b/i.test(
+        task,
+      )) ||
     /[\x60{}/\\]|\b\w+_\w+\b|\b[\w-]+\.\w+\b|\b(?:file|files|folder|read|write|save|create|update|delete|replace|edit|copy|move|send|schedule|post|email|message|call|use_tool|invoke|run|execute|enable|disable|switch|change|set up a|turn (?:on|off)|install|spawn|fetch|browse|google|calendar|weather|remind me (?:in|at|on|to)|search (?:the )?(?:web|internet|online))\b/i.test(
-      task,
+      task.replace(/\bweb fetch\b/gi, "web"),
     )
   )
     return [];
@@ -53,8 +64,8 @@ function requestedChecks(task: string): LocalCheck[] {
     checks.push({ name: "agents_list" });
   if (
     !recall &&
-    /\b(?:your|you|here|this (?:session|chat))\b/i.test(task) &&
-    /\b(?:enabled|disabled|blocked|available|turned|settings|configured|set up|status|state|check|working|what (?:can|could) you do|whether you[’']ll)\b/i.test(
+    (webStatus || /\b(?:your|you|here|this (?:session|chat))\b/i.test(task)) &&
+    /\b(?:enabled|disabled|blocked|available|turned|settings|configured|set up|status|state|check|working|permissions?|(?:have|has) access to|can you (?:actually )?use|what (?:can|could) you do|whether you[’']ll)\b/i.test(
       task,
     )
   ) {
@@ -155,8 +166,9 @@ function recalledText(snippet: unknown) {
 }
 
 // A vector search always returns nearest neighbours, even for a subject
-// never discussed. Narrow only on a single name shared by the question and
-// native query. Keep ambiguous questions and canonical facts intact.
+// never discussed. A small model may omit the project from its query.
+// Preserve a single explicitly named subject even then. Never narrow a
+// request that mentions multiple names, or remove canonical facts.
 function topicName(task: string, call: ToolCall) {
   const args = call.name === "use_tool" ? call.arguments.input : call.arguments;
   const query = (args as { query?: unknown })?.query;
@@ -165,10 +177,17 @@ function topicName(task: string, call: ToolCall) {
   const names = new Set<string>();
   for (const match of task.matchAll(/\b[A-Z][a-z][\w-]+\b/g)) {
     if (!match.index || /[.!?]\s*$/.test(task.slice(0, match.index))) continue;
-    const name = match[0].toLowerCase();
-    if (terms.has(name)) names.add(name);
+    names.add(match[0].toLowerCase());
   }
-  return names.size === 1 ? [...names][0] : undefined;
+  if (names.size !== 1) return;
+  const [name] = names;
+  if (
+    terms.has(name) ||
+    /\b(?:our|my|the) [A-Z][a-z][\w-]+ (?:notes|plans|event|project|workshop|conference|meeting|retreat)\b/.test(
+      task,
+    )
+  )
+    return name;
 }
 
 // Small quantized models sometimes invert comparisons. Provide a bounded
@@ -204,7 +223,12 @@ function concise(
   check: LocalCheck,
   hasTool: (name: string) => boolean,
   topic?: string,
-): { message: ToolResultMessage; emptyRecall?: boolean } {
+): {
+  message: ToolResultMessage;
+  emptyRecall?: boolean;
+  quotes?: QuoteHit[];
+  capability?: CapabilityEvidence;
+} {
   const original = { message: result };
   if (result.content.length !== 1 || result.content[0].type !== "text") return original;
   const text = result.content[0].text;
@@ -214,7 +238,13 @@ function concise(
   });
   if (check.name === "session_status") {
     const lines = text.split("\n").filter((l) => /(?:Model|Context|Runtime|Time|Tokens):/i.test(l));
-    return lines.length ? replace(lines.join("\n")) : original;
+    const model = /^(?:🧠 )?Model: ([\w./:+-]+)(?: · |$)/mu.exec(text)?.[1];
+    return {
+      ...(lines.length
+        ? replace(lines.map((line) => line.split(" · 🔑")[0]).join("\n"))
+        : original),
+      capability: model && model !== "unknown" ? { kind: "session", model } : undefined,
+    };
   }
   try {
     // A privacy mask can replace digits inside a numeric rank, leaving
@@ -229,26 +259,39 @@ function concise(
       typeof value?.requester === "string" &&
       Array.isArray(value.agents)
     ) {
+      if (value.agents.some((a: { id?: unknown }) => typeof a?.id !== "string")) return original;
       const otherAgents = value.agents.filter((a: { id: string }) => a.id !== value.requester);
-      return replace(
-        JSON.stringify({
-          requester: value.requester,
-          otherAgentCount: otherAgents.length,
-          allowAny: value.allowAny,
-          otherAgents,
-        }),
-      );
+      const configured: string[] = otherAgents
+        .filter(
+          (a: { id: string; configured?: boolean }) =>
+            a.configured === true && typeof a.id === "string" && /^[\w-]{1,128}$/.test(a.id),
+        )
+        .map((a: { id: string }) => a.id);
+      return {
+        capability: { kind: "delegation", configured },
+        ...replace(
+          JSON.stringify({
+            requester: value.requester,
+            otherAgentCount: otherAgents.length,
+            allowAny: value.allowAny,
+            otherAgents,
+          }),
+        ),
+      };
     }
-    if (check.name === "self_state" && value?.ok && Array.isArray(value.parts)) {
-      const webTools = new Map([
-        ["web search", "web_search"],
-        ["web fetch", "web_fetch"],
-        ["browser", "browser"],
-      ]);
+    if (check.name === "self_state" && value?.ok === true && Array.isArray(value.parts)) {
       const groups = new Map<string, string[]>();
       const unavailable: string[] = [];
-      for (const { part, state, mode, because, missing, nextTurn } of value.parts) {
-        if (typeof part !== "string" || typeof state !== "string") return original;
+      const seen = new Set<string>();
+      for (const { part, state, mode, because, missing, nextTurn, area } of value.parts) {
+        if (
+          typeof part !== "string" ||
+          typeof state !== "string" ||
+          seen.has(part) ||
+          (area && area !== check.area)
+        )
+          return original;
+        seen.add(part);
         const name = webTools.get(part);
         if (name && !hasTool(name)) unavailable.push(part);
         const group = groups.get(state) ?? [];
@@ -258,13 +301,16 @@ function concise(
         group.push(detail ? part + " (" + detail + ")" : part);
         groups.set(state, group);
       }
-      return replace(
-        JSON.stringify({
-          area: check.area,
-          featuresByState: Object.fromEntries(groups),
-          agentAccess: unavailable.length ? { UNAVAILABLE: unavailable } : undefined,
-        }),
-      );
+      return {
+        capability: { kind: "features", area: check.area, parts: value.parts },
+        ...replace(
+          JSON.stringify({
+            area: check.area,
+            featuresByState: Object.fromEntries(groups),
+            agentAccess: unavailable.length ? { UNAVAILABLE: unavailable } : undefined,
+          }),
+        ),
+      };
     }
     if (check.name === "memory_search" && Array.isArray(value?.results)) {
       const hits = value.results.filter(
@@ -305,14 +351,17 @@ function concise(
         };
       }
       const order = comparisons(results.map((r: { snippet?: string }) => r.snippet ?? ""));
-      return replace(
-        JSON.stringify({
-          canonical: value.canonical,
-          matchingName: topic,
-          results,
-          numericOrder: order.length ? order : undefined,
-        }),
-      );
+      return {
+        quotes: topic && !value.canonical?.length ? results : undefined,
+        ...replace(
+          JSON.stringify({
+            canonical: value.canonical,
+            matchingName: topic,
+            results,
+            numericOrder: order.length ? order : undefined,
+          }),
+        ),
+      };
     }
   } catch {
     // A wrapped or non-JSON result is still untrusted tool output.
@@ -324,6 +373,13 @@ function concise(
 // establish that an event never happened or supply missing details.
 const missingEvidence =
   "I couldn't verify that from the notes I found. Please share the original record or another name I can search for.";
+
+export function localTaskText(text: string) {
+  return text
+    .trim()
+    .replace(/^\[[^\]\n]{1,80}\]\s*/, "")
+    .replace(/^please\s+/i, "");
+}
 
 export function focusLocalChecks(
   context: Context,
@@ -374,10 +430,14 @@ export function focusLocalChecks(
           : "";
     if (!text || text.length > 1024) return;
     const messages = context.messages.slice();
-    const evidence = concise(result, check, () => false, topicName(text, calls[0]));
+    const priorTask = localTaskText(text);
+    const evidence = concise(result, check, () => false, topicName(priorTask, calls[0]));
     messages[index - 2] = evidence.message;
     if (evidence.emptyRecall)
       return { context: { ...context, messages, tools: [] }, terminalNotice: missingEvidence };
+    const answerFromQuotes = evidence.quotes && checkQuotes(priorTask, evidence.quotes, task);
+    if (answerFromQuotes)
+      return { context: { ...context, messages, tools: [] }, terminalNotice: answerFromQuotes };
     // A prior recommendation can itself contain a bad comparison. Reason
     // again from the original constraints and completed lookup.
     messages.splice(index - 1, 2, {
@@ -412,6 +472,7 @@ export function focusLocalChecks(
   const messages = context.messages.slice();
   let step = 0;
   let emptyRecall = false;
+  const capabilities: CapabilityEvidence[] = [];
   const ids = new Set<string>();
   for (let i = index + 1; i < messages.length; i += 2) {
     const a = messages[i],
@@ -444,10 +505,19 @@ export function focusLocalChecks(
     );
     messages[i + 1] = evidence.message;
     if (evidence.emptyRecall) emptyRecall = true;
+    if (evidence.capability) capabilities.push(evidence.capability);
+    if (checks.length === 1 && i + 2 === messages.length && evidence.quotes) {
+      const answer = checkQuotes(task, evidence.quotes);
+      if (answer) return { context: { ...context, messages, tools: [] }, terminalNotice: answer };
+    }
   }
   if (emptyRecall && checks.length === 1)
     return { context: { ...context, messages, tools: [] }, terminalNotice: missingEvidence };
   const next = available[step];
+  if (!next && capabilities.length === checks.length) {
+    const answer = capabilityAnswer(task, capabilities, hasTool);
+    if (answer) return { context: { ...context, messages, tools: [] }, terminalNotice: answer };
+  }
   // Independent lookups don't need previous results or arguments. Keeping
   // those out of the next generation avoids repeated calls and prevents one
   // result from influencing another lookup. Synthesis sees all the evidence.

@@ -189,6 +189,34 @@ describe("observational checks for local models", () => {
       JSON.stringify(focusLocalTools(c, [...registry, tool("web_search")]).context.messages),
     ).not.toContain("UNAVAILABLE");
   });
+  it("separates the web fetch setting from requests to actually fetch content", () => {
+    const c = make("Is web fetch enabled?");
+    expect(focusLocalTools(c, registry).check).toEqual({ name: "self_state", area: "tools" });
+    complete(
+      c,
+      "self_state",
+      { area: "tools" },
+      JSON.stringify({ ok: true, parts: [{ part: "web fetch", state: "on" }] }),
+    );
+    expect(focusLocalTools(c, registry).terminalNotice).toContain(
+      "Web fetch is on. The tool is unavailable",
+    );
+    const action = make("Can you use web fetch to get the latest headlines?");
+    expect(focusLocalTools(action, registry).context).toBe(action);
+  });
+  it("does not give a verified status for a different area or conflicting states", () => {
+    for (const parts of [
+      [{ area: "skills", part: "browser", state: "on" }],
+      [
+        { part: "browser", state: "on" },
+        { part: "browser", state: "off" },
+      ],
+    ]) {
+      const c = make("Is the browser enabled?");
+      complete(c, "self_state", { area: "tools" }, JSON.stringify({ ok: true, parts }));
+      expect(focusLocalTools(c, registry).terminalNotice).toBeUndefined();
+    }
+  });
   it("does not let a model invent a record from unrelated neighbours or an empty search", () => {
     for (const results of [[], [{ snippet: "Rain falls on Friday." }]]) {
       const c = make("Look back at our Eclipse notes. Which day did we pick?");
@@ -329,9 +357,142 @@ describe("observational checks for local models", () => {
       focusLocalTools(make("Without using tools, what model are you?"), registry).context.tools,
     ).toEqual([]);
   });
+  it("reports the real session model and separates settings from each tool's availability", () => {
+    const c = make("Which model is answering and are your web search and browser enabled?");
+    complete(c, "session_status", {}, "🧠 Model: local/small:2 · 🔑 private\nOther info");
+    expect(focusLocalTools(c, registry).terminalNotice).toBeUndefined();
+    complete(
+      c,
+      "self_state",
+      { area: "tools" },
+      JSON.stringify({
+        ok: true,
+        parts: [
+          { part: "browser", state: "on" },
+          { part: "web search", state: "on" },
+        ],
+      }),
+    );
+    const before = structuredClone(c.messages);
+    const f = focusLocalTools(c, [...registry, tool("browser")]);
+    expect(f.terminalNotice).toContain("local/small:2");
+    expect(f.terminalNotice).not.toContain("private");
+    expect(f.terminalNotice).toContain("Web search is on. The tool is unavailable");
+    expect(f.terminalNotice).toContain("Browser is on. This agent has access");
+    expect(f.context.tools).toEqual([]);
+    expect(c.messages).toEqual(before);
+  });
+  it.each(["off", "blocked", "paused"])(
+    "doesn't claim operational access to a %s feature",
+    (state) => {
+      const c = make("Can you use your browser here?");
+      complete(
+        c,
+        "self_state",
+        { area: "tools" },
+        JSON.stringify({ ok: true, parts: [{ part: "browser", state }] }),
+      );
+      const f = focusLocalTools(c, [...registry, tool("browser")]);
+      expect(f.terminalNotice).toContain("Browser is " + state);
+      expect(f.terminalNotice).not.toContain("has access");
+    },
+  );
+  it("won't infer permissions from the mere presence of a configured agent", () => {
+    const c = make("Which other agents are available to you?");
+    complete(
+      c,
+      "agents_list",
+      {},
+      JSON.stringify({
+        requester: "a",
+        agents: [
+          { id: "a", configured: true },
+          { id: "ghost", configured: false },
+          { id: "partner", configured: true },
+        ],
+      }),
+    );
+    const f = focusLocalTools(c, registry);
+    expect(f.terminalNotice).toContain("partner");
+    expect(f.terminalNotice).not.toContain("ghost");
+    expect(f.terminalNotice).toContain("cannot start");
+  });
+  it("respects independent memory, conversation and web permissions", () => {
+    const c = make("Check your web access and memory for research.");
+    complete(
+      c,
+      "self_state",
+      { area: "memory" },
+      JSON.stringify({
+        ok: true,
+        parts: [
+          { part: "conversation memory", state: "off" },
+          { part: "memory search", state: "on" },
+        ],
+      }),
+    );
+    complete(
+      c,
+      "self_state",
+      { area: "tools" },
+      JSON.stringify({
+        ok: true,
+        parts: [
+          { part: "browser", state: "on" },
+          { part: "web search", state: "on" },
+          { part: "web fetch", state: "on" },
+        ],
+      }),
+    );
+    const f = focusLocalTools(c, registry);
+    expect(f.terminalNotice).toContain("Conversation memory is off");
+    expect(f.terminalNotice).toContain("Memory search is on. This agent has access");
+    expect(f.terminalNotice).toContain("share the source material");
+  });
+  it("compares only paired, visible quotes and reuses them for a hypothetical", () => {
+    const c = make(
+      "[Fri 2027-01-01 09:30 EST] From our Clover notes, which rooms meet our headcount and budget?",
+    );
+    const results = [
+      {
+        snippet: "Clover plans. We expect 12 guests. Budget: $400.\n\nSource: memory/plan.md#L1-L2",
+        citation: "memory/plan.md#L1-L2",
+      },
+      {
+        snippet:
+          "Clover quotes. Sun Room costs $400 and seats 12. Sky Room costs $300 and seats 10.",
+      },
+      { snippet: "Other event. Spare Room costs $200 and seats 30." },
+    ];
+    complete(
+      c,
+      "memory_search",
+      { query: "which rooms meet our headcount and budget" },
+      JSON.stringify({ results }),
+      { results: [{ snippet: "Private Room costs $5 and seats 200." }] },
+      true,
+    );
+    const f = focusLocalTools(c, registry);
+    expect(f.terminalNotice).toMatch(/^Sun Room meets both limits/);
+    expect(f.terminalNotice).not.toMatch(/Private|Spare/);
+    c.messages.push(
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "An earlier answer." }],
+        stopReason: "stop",
+      } as Context["messages"][number],
+      { role: "user", content: "Would it fit if one more person came?", timestamp: 3 },
+    );
+    const next = focusLocalTools(c, registry);
+    expect(next.terminalNotice).toMatch(/^None of these/);
+    expect(next.terminalNotice).toContain("12 + 1 = 13");
+    expect(next.context.tools).toEqual([]);
+  });
   it.each([
     "Check your current model and schedule a reminder.",
     "Can you search the web for other agents?",
+    "Can you use your browser to find the local train station?",
+    "Can you use web search for dinner recipes?",
     "Check your dream settings and email a report.",
     "Explain what a model is.",
     "How do you train a model?",

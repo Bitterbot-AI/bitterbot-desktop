@@ -1,5 +1,5 @@
 import type { Context, Tool } from "@mariozechner/pi-ai";
-import { focusLocalChecks, type LocalCheck } from "./local-checks.js";
+import { focusLocalChecks, localTaskText, type LocalCheck } from "./local-checks.js";
 import { type LiteralEdit, focusFileSequence, withPathHint } from "./local-file-sequence.js";
 
 // Wire hints are never persisted in history. Only narrow the existing
@@ -86,10 +86,7 @@ export function focusLocalTools(context: Context, catalog?: readonly Tool[]): Se
         ? user.content[0].text
         : "";
   if (!text || text.length > 1024) return { context };
-  const task = text
-    .trim()
-    .replace(/^\[[^\]\n]{1,80}\]\s*/, "")
-    .replace(/^please\s+/i, "");
+  const task = localTaskText(text);
   const files = filenames(task);
   const last = messages.at(-1);
   const initial = index === messages.length - 1;
