@@ -237,8 +237,8 @@ importers:
         specifier: 7.5.24
         version: 7.5.24
       tslog:
-        specifier: ^4.10.2
-        version: 4.10.2
+        specifier: ^5.5.1
+        version: 5.5.1
       undici:
         specifier: ^7.24.0
         version: 7.30.2
@@ -9635,9 +9635,10 @@ packages:
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
-  tslog@4.10.2:
-    resolution: {integrity: sha512-XuELoRpMR+sq8fuWwX7P0bcj+PRNiicOKDEb3fGNURhxWVyykCi9BNq7c4uVz7h7P0sj8qgBsr5SWS6yBClq3g==}
-    engines: {node: '>=16'}
+  tslog@5.5.1:
+    resolution: {integrity: sha512-KXXe8BAxE/DGGmWjjyMlv6h4xcm8phKlD42aCOn4u5GdCc23SzSP6Z5nEa+43R2j9fNQhqlG/EbfYeA621VoUw==}
+    engines: {node: '>=22'}
+    hasBin: true
 
   tsscmp@1.0.6:
     resolution: {integrity: sha512-LxhtAkPDTkVCMQjt2h6eBVY28KCjikZqZfMcC15YBeNjkgUpdCfBu5HoiOTDu86v6smE8yOjyEktJ8hlbANHQA==}
@@ -10798,7 +10799,7 @@ snapshots:
       '@solana-program/token': 0.16.1(@solana/kit@8.7.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)(utf-8-validate@5.0.10))
       '@solana/kit': 8.7.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)(utf-8-validate@5.0.10)
       abitype: 1.3.0(typescript@5.9.3)(zod@4.6.7)
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       axios-retry: 4.5.0(axios@1.23.0)
       bs58: 6.0.0
       jose: 6.3.1
@@ -10823,7 +10824,7 @@ snapshots:
     dependencies:
       '@scure/bip32': 1.7.0
       abitype: 1.3.0(typescript@5.9.3)(zod@3.25.76)
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       axios-mock-adapter: 1.22.0(axios@1.23.0)
       axios-retry: 4.5.0(axios@1.23.0)
       bip32: 4.0.0
@@ -11029,7 +11030,7 @@ snapshots:
 
   '@ensofinance/sdk@2.3.1':
     dependencies:
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -11645,7 +11646,7 @@ snapshots:
 
   '@larksuiteoapi/node-sdk@1.78.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)':
     dependencies:
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       lodash.identity: 3.0.0
       lodash.merge: 4.6.2
       lodash.pickby: 4.6.0
@@ -11771,7 +11772,7 @@ snapshots:
   '@metamask/json-rpc-engine@8.0.2':
     dependencies:
       '@metamask/rpc-errors': 6.4.0
-      '@metamask/safe-event-emitter': 3.1.2
+      '@metamask/safe-event-emitter': 3.1.3
       '@metamask/utils': 8.5.0
     transitivePeerDependencies:
       - supports-color
@@ -11779,7 +11780,7 @@ snapshots:
   '@metamask/json-rpc-middleware-stream@7.0.2':
     dependencies:
       '@metamask/json-rpc-engine': 8.0.2
-      '@metamask/safe-event-emitter': 3.1.2
+      '@metamask/safe-event-emitter': 3.1.3
       '@metamask/utils': 8.5.0
       readable-stream: 3.6.2
     transitivePeerDependencies:
@@ -14049,7 +14050,7 @@ snapshots:
       '@slack/types': 2.20.0
       '@slack/web-api': 7.14.1
       '@types/express': 5.0.6
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       express: 5.3.0
       path-to-regexp: 8.4.2
       raw-body: 3.0.2
@@ -14097,7 +14098,7 @@ snapshots:
       '@slack/types': 2.20.0
       '@types/node': 26.6.12
       '@types/retry': 0.12.0
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       eventemitter3: 5.0.4
       form-data: 2.5.6
       is-electron: 2.2.2
@@ -17269,23 +17270,14 @@ snapshots:
 
   axios-mock-adapter@1.22.0(axios@1.23.0):
     dependencies:
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       fast-deep-equal: 3.1.3
       is-buffer: 2.0.5
 
   axios-retry@4.5.0(axios@1.23.0):
     dependencies:
-      axios: 1.23.0
+      axios: 1.23.0(debug@4.4.3)
       is-retry-allowed: 2.2.0
-
-  axios@1.23.0:
-    dependencies:
-      follow-redirects: 1.16.3
-      form-data: 2.5.6
-      https-proxy-agent: 5.0.1
-    transitivePeerDependencies:
-      - debug
-      - supports-color
 
   axios@1.23.0(debug@4.4.3):
     dependencies:
@@ -18475,8 +18467,6 @@ snapshots:
     dependencies:
       locate-path: 5.0.0
       path-exists: 4.0.0
-
-  follow-redirects@1.16.3: {}
 
   follow-redirects@1.16.3(debug@4.4.3):
     optionalDependencies:
@@ -21495,7 +21485,7 @@ snapshots:
 
   tslib@2.9.1: {}
 
-  tslog@4.10.2: {}
+  tslog@5.5.1: {}
 
   tsscmp@1.0.6: {}
 
