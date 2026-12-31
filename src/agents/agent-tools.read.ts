@@ -209,6 +209,41 @@ export function normalizeToolParams(params: unknown): Record<string, unknown> | 
   return normalized;
 }
 
+/** Local tool parsers need one required filename, not two optional aliases.
+ * Keep the alias in the argument adapter for older conversation history. */
+export function localFileTool(tool: AnyAgentTool): AnyAgentTool {
+  if (!["read", "write", "edit"].includes(tool.name)) return tool;
+  const schema = tool.parameters as Record<string, unknown>;
+  const properties = { ...(schema.properties as Record<string, unknown>) };
+  if (!properties.path || !properties.file_path) return tool;
+  delete properties.file_path;
+  properties.path = {
+    type: "string",
+    description:
+      "Exact file path including the filename. Relative paths start in the workspace. Do not add a workspace/ prefix.",
+  };
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  const prepare = (args: unknown) => {
+    if (
+      args &&
+      typeof args === "object" &&
+      "path" in args &&
+      "file_path" in args &&
+      args.path !== args.file_path
+    ) {
+      throw new Error("Conflicting file paths. Supply only path with the exact filename.");
+    }
+    const normalized = normalizeToolParams(args) ?? args;
+    return tool.prepareArguments ? tool.prepareArguments(normalized) : normalized;
+  };
+  return {
+    ...tool,
+    parameters: { ...schema, properties, required: [...new Set([...required, "path"])] },
+    prepareArguments: prepare,
+    execute: (id, args, signal, onUpdate) => tool.execute(id, prepare(args), signal, onUpdate),
+  };
+}
+
 export function patchToolSchemaForClaudeCompatibility(tool: AnyAgentTool): AnyAgentTool {
   const schema =
     tool.parameters && typeof tool.parameters === "object"

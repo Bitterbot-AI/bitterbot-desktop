@@ -30,6 +30,7 @@ import {
   createSandboxedEditTool,
   createSandboxedReadTool,
   createSandboxedWriteTool,
+  localFileTool,
   normalizeToolParams,
   patchToolSchemaForClaudeCompatibility,
   wrapToolWorkspaceRootGuard,
@@ -329,7 +330,9 @@ export function createBitterbotCodingTools(options?: {
     ? resolveSkillValidationToolPolicy(options?.config)
     : undefined;
   // Restrict capabilities before creating any host tools, plugins or shared caches.
+  const ceiling = localToolCeiling(options?.config, options?.modelProvider);
   if (options?.project) {
+    if (ceiling === "off") return [];
     const policy = resolveSandboxRuntimeStatus({
       cfg: options.config,
       sessionKey: options.sessionKey,
@@ -544,7 +547,6 @@ export function createBitterbotCodingTools(options?: {
       options?.spawnedBy ||
       (guestProvider !== "" && guestProvider !== INTERNAL_MESSAGE_CHANNEL),
     );
-  const ceiling = localToolCeiling(options?.config, options?.modelProvider);
   const tools: AnyAgentTool[] =
     ceiling === "off"
       ? []
@@ -664,7 +666,9 @@ export function createBitterbotCodingTools(options?: {
   });
   // Always normalize tool JSON Schemas before handing them to pi-agent/pi-ai.
   // Without this, some providers (notably OpenAI) will reject root-level union schemas.
-  const normalized = subagentFiltered.map(normalizeToolParameters);
+  const normalized = subagentFiltered.map((tool) =>
+    normalizeToolParameters(fullLocal ? localFileTool(tool) : tool),
+  );
   // GENOME.md is the user's file: no tool call may leave it changed. Inside
   // the hook wrapper, so it sees the params after interceptors rewrote them.
   // The result cache wraps the bare tool, so a hit replaces only the work:

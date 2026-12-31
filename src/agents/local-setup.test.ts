@@ -272,6 +272,24 @@ describe("explicit local inference", () => {
     vi.stubGlobal("fetch", request);
     return request;
   }
+  it("uses conservative sampling only for full local tool turns and honors explicit temperature", async () => {
+    const full = configureLocalModel({}, choice, { ...options, tools: "full" });
+    const request = serveLocalFixture();
+    const stream = localTransport(full.config, model)!;
+    const context = {
+      messages: [],
+      tools: [{ name: "read", description: "Read", parameters: { type: "object" } }],
+    } as unknown as Parameters<typeof stream>[1];
+    for (const temperature of [undefined, 0, 0.75]) {
+      await (await stream(model, context, { temperature })).result();
+    }
+    await (await stream(model, { messages: [] })).result();
+    const temperatures = request.mock.calls
+      .filter(([url]) => url.endsWith("/api/chat"))
+      .map(([, init]) => JSON.parse(String(init.body)).options.temperature);
+    expect(temperatures).toEqual([0.2, 0, 0.75, undefined]);
+  });
+
   it("permits idle eviction after a successful test, but still verifies the allocation during setup", async () => {
     const request = serveLocalFixture({ idle: true });
     await expect(

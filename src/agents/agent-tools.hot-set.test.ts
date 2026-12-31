@@ -183,6 +183,30 @@ describe.each(["local-ollama", "local-lmstudio"])("%s tool permissions", (provid
     expect(flat).toEqual(expect.arrayContaining(["read", "write", "edit", "exec", "task_create"]));
   });
 
+  it("presents one required file path and refuses ambiguous direct and deferred writes", async () => {
+    const tools = local("full");
+    for (const name of ["read", "write", "edit"]) {
+      const tool = tools.find((t) => t.name === name)!;
+      expect(tool.parameters.required).toContain("path");
+      expect(tool.parameters.properties).not.toHaveProperty("file_path");
+      expect(tool.prepareArguments?.({ file_path: "test.txt" })).toMatchObject({
+        path: "test.txt",
+      });
+    }
+    const input = { path: "wrong.txt", file_path: "correct.txt", content: "example" };
+    const write = tools.find((t) => t.name === "write")!;
+    await expect(async () => write.execute("conflict", input)).rejects.toThrow(
+      /Conflicting file paths/,
+    );
+    const use = tools.find((t) => t.name === USE_TOOL_NAME)!;
+    const result = await use.execute("deferred", { name: "write", input });
+    expect(result.details).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Conflicting file paths/),
+    });
+    await expect(fs.stat(path.join(ws, "wrong.txt"))).rejects.toThrow();
+  });
+
   it("gates apply_patch by explicit enablement and the qualified local model ID", async () => {
     const patch = (allowModels: string[]) =>
       build({

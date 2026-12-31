@@ -74,8 +74,21 @@ export function localTransport(
   return (target, context, options) => {
     if (target.id !== model.id || target.provider !== model.provider)
       throw new Error("Local route changed during generation.");
-    return transport(checkedModel(cfg, target), context, {
+    const toolTurn = provider.localTools === "full" && Boolean(context.tools?.length);
+    const request = toolTurn
+      ? {
+          ...context,
+          systemPrompt: [
+            context.systemPrompt,
+            "Use the provided tool schemas. For files, use the exact path given. In edits, oldText must match the current file and newText is the replacement. Report what the tool actually returned, including failures. Never invent file contents.",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        }
+      : context;
+    return transport(checkedModel(cfg, target), request, {
       ...options,
+      ...(toolTurn && options?.temperature === undefined ? { temperature: 0.2 } : {}),
       apiKey: undefined,
       headers: undefined,
     });
