@@ -393,7 +393,9 @@ describe("observational checks for local models", () => {
         JSON.stringify({ ok: true, parts: [{ part: "browser", state }] }),
       );
       const f = focusLocalTools(c, [...registry, tool("browser")]);
-      expect(f.terminalNotice).toContain("Browser is " + state);
+      expect(f.terminalNotice).toContain(
+        state === "blocked" ? "Browser is switched on but blocked" : "Browser is " + state,
+      );
       expect(f.terminalNotice).not.toContain("has access");
     },
   );
@@ -448,6 +450,42 @@ describe("observational checks for local models", () => {
     expect(f.terminalNotice).toContain("Conversation memory is off");
     expect(f.terminalNotice).toContain("Memory search is on. This agent has access");
     expect(f.terminalNotice).toContain("share the source material");
+  });
+  it("retains each compared area, causes and live pauses without inventing tool restrictions", () => {
+    const c = make("Compare your dream and curiosity settings. What might prevent overnight work?");
+    complete(
+      c,
+      "self_state",
+      { area: "dreams" },
+      JSON.stringify({
+        ok: true,
+        parts: [
+          { part: "dream engine", state: "on" },
+          { part: "exploration dreams", state: "off" },
+        ],
+      }),
+    );
+    expect(focusLocalTools(c, registry).terminalNotice).toBeUndefined();
+    complete(
+      c,
+      "self_state",
+      { area: "curiosity" },
+      JSON.stringify({
+        ok: true,
+        parts: [
+          { part: "curiosity research", state: "paused" },
+          { part: "dream research step", state: "off", because: "exploration dreams is off" },
+          { part: "surfacing trial", state: "recording" },
+        ],
+      }),
+    );
+    const f = focusLocalTools(c, registry);
+    expect(f.terminalNotice).toContain("Dreams");
+    expect(f.terminalNotice).toContain("Curiosity");
+    expect(f.terminalNotice).toContain("Paused by the owner — curiosity research");
+    expect(f.terminalNotice).toContain("dream research step (exploration dreams is off)");
+    expect(f.terminalNotice).toContain("Recording only — surfacing trial");
+    expect(f.terminalNotice).not.toMatch(/permission|agentAccess|restriction/i);
   });
   it("compares only paired, visible quotes and reuses them for a hypothetical", () => {
     const c = make(

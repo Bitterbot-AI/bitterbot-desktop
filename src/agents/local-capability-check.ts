@@ -6,13 +6,61 @@ export type CapabilityEvidence =
   | { kind: "delegation"; configured: string[] }
   | { kind: "features"; area: string; parts: Feature[] };
 
-type Feature = { part: string; state: string; nextTurn?: string };
+type Feature = {
+  part: string;
+  state: string;
+  nextTurn?: string;
+  because?: string;
+  missing?: string;
+};
 
 export const webTools: ReadonlyMap<string, string> = new Map([
   ["web search", "web_search"],
   ["web fetch", "web_fetch"],
   ["browser", "browser"],
 ]);
+
+// Comparing settings is different from checking an individual tool.
+// Keep the results of every requested area, including dependencies that
+// explain why a feature cannot run even with its parent switched on.
+function compareSettings(evidence: CapabilityEvidence[]) {
+  const labels = new Map([
+    ["on", "Switched on"],
+    ["recording", "Recording only"],
+    ["paused", "Paused by the owner"],
+    ["blocked", "Blocked"],
+    ["off", "Switched off"],
+  ]);
+  const sections: string[] = [];
+  for (const fact of evidence) {
+    if (
+      fact.kind !== "features" ||
+      !["dreams", "curiosity", "skills", "network"].includes(fact.area) ||
+      !fact.parts.length
+    )
+      return;
+    const groups = new Map<string, string[]>();
+    for (const { part, state, because, missing, nextTurn } of fact.parts) {
+      if (!labels.has(state) || nextTurn) return;
+      const cause = because || (missing ? "needs " + missing : "");
+      if (
+        !/^[\p{L}\d '’()-]{1,72}$/u.test(part) ||
+        (cause && (typeof cause !== "string" || !/^[\p{L}\d '’.,()-]{1,160}$/u.test(cause)))
+      )
+        return;
+      const values = groups.get(state) ?? [];
+      values.push(cause ? part + " (" + cause + ")" : part);
+      groups.set(state, values);
+    }
+    const lines = ["**" + fact.area[0].toUpperCase() + fact.area.slice(1) + "**"];
+    for (const [state, label] of labels) {
+      const values = groups.get(state);
+      if (values) lines.push("- " + label + " — " + values.join(", ") + ".");
+    }
+    sections.push(lines.join("\n"));
+  }
+  return sections.join("\n\n");
+}
 
 export function capabilityAnswer(
   task: string,
@@ -26,6 +74,10 @@ export function capabilityAnswer(
     )
   )
     return;
+  if (evidence.length > 1 && /\b(?:compare|settings|configured|set up|status)\b/i.test(task)) {
+    const summary = compareSettings(evidence);
+    if (summary) return summary;
+  }
   const lines: string[] = [];
   let hasWeb = false;
   let hasMemory = false;
@@ -58,7 +110,8 @@ export function capabilityAnswer(
       const present = tool && hasTool(tool);
       const label = name[0].toUpperCase() + name.slice(1);
       const enabled = item.state === "on";
-      const state = item.state === "blocked" ? "blocked by a missing prerequisite" : item.state;
+      const state =
+        item.state === "blocked" ? "switched on but blocked by a missing prerequisite" : item.state;
       let line = label + " is " + state + ".";
       if (tool && !present) line += " The tool is unavailable to this agent.";
       else if (present && enabled) line += " This agent has access to the tool.";

@@ -530,9 +530,11 @@ export function focusLocalChecks(
         : checks.some((c) => c.name === "memory_search")
           ? " Use only matching facts. Mark missing details as unknown. For calculations show the arithmetic. Check each stated constraint before recommending an option."
           : "") +
-      (checks.some((c) => c.name === "self_state")
+      (checks.some((c) => c.name === "self_state" && c.area === "tools")
         ? " Report the exact setting from featuresByState first. Then separately list any access restrictions from agentAccess. A feature can be turned on and unavailable to this agent."
-        : "") +
+        : checks.some((c) => c.name === "self_state")
+          ? " Cover each area separately. Report enabled, disabled, recording, paused and blocked settings as shown."
+          : "") +
       "\n\n" +
       task;
   messages.push({
