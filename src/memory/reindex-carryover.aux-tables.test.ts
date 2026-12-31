@@ -154,6 +154,27 @@ describe("carryOverAuxiliaryTables", () => {
     expect(index).toEqual([{ name: "idx_user_preferences_kind" }]);
   });
 
+  it("restores lazy cross-table triggers without replaying them during the copy", () => {
+    prev.exec(`
+      CREATE TABLE decision_workflows(id TEXT PRIMARY KEY);
+      CREATE TABLE decision_prefetch(id TEXT PRIMARY KEY);
+      CREATE TRIGGER forget_prefetch AFTER DELETE ON decision_workflows
+        BEGIN DELETE FROM decision_prefetch WHERE id=OLD.id; END;
+      CREATE TRIGGER workflow_created AFTER INSERT ON decision_workflows
+        BEGIN INSERT INTO audit_log VALUES ('created', 4); END;
+      INSERT INTO decision_workflows VALUES ('a');
+      INSERT INTO decision_prefetch VALUES ('a');
+    `);
+    run();
+    expect(count(next, "audit_log")).toBe(count(prev, "audit_log"));
+    expect(count(next, "decision_prefetch")).toBe(1);
+    next.exec("DELETE FROM decision_workflows WHERE id='a'");
+    expect(count(next, "decision_prefetch")).toBe(0);
+    expect(count(prev, "decision_prefetch")).toBe(1);
+    next.exec("INSERT INTO decision_workflows VALUES ('b')");
+    expect(count(next, "audit_log")).toBe(count(prev, "audit_log") + 1);
+  });
+
   it("replaces rows the fresh schema seeded: the previous database is the truth", () => {
     next.exec(`INSERT INTO canonical_facts VALUES ('seed', 'user.name', 'placeholder')`);
 

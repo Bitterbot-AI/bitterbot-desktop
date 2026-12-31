@@ -330,8 +330,11 @@ export function carryOverAuxiliaryTables(params: {
     // Parents and children are copied in catalogue order, not dependency order.
     to.exec("PRAGMA defer_foreign_keys = ON");
 
+    // Lazy tables can reference tables later in sqlite_master. Create the whole
+    // schema before preparing any DML. In particular, forget_prefetch on
+    // decision_workflows refers to decision_prefetch, which is created later.
+    const triggers: string[] = [];
     for (const table of tables) {
-      const name = quoteIdent(table.name);
       if (!existing.has(table.name)) {
         if (!table.sql) {
           throw new Error(`no DDL recorded for table ${table.name}`);
@@ -339,13 +342,15 @@ export function carryOverAuxiliaryTables(params: {
         to.exec(table.sql);
         for (const dependent of master) {
           if (dependent.tbl_name !== table.name || !dependent.sql) continue;
-          if (dependent.type === "index" || dependent.type === "trigger") {
-            to.exec(dependent.sql);
-          }
+          if (dependent.type === "index") to.exec(dependent.sql);
+          if (dependent.type === "trigger") triggers.push(dependent.sql);
         }
         result.created++;
       }
+    }
 
+    for (const table of tables) {
+      const name = quoteIdent(table.name);
       const prevCols = visibleColumns(prev, table.name);
       const available = new Set(visibleColumns("main", table.name).map((c) => c.name));
       const cols = prevCols.filter((c) => available.has(c.name)).map((c) => quoteIdent(c.name));
@@ -404,6 +409,9 @@ export function carryOverAuxiliaryTables(params: {
       }
     }
 
+    // A snapshot already contains the effects of these triggers. Replaying
+    // them during the copy could delete restored rows or duplicate audit events.
+    for (const sql of triggers) to.exec(sql);
     to.exec("COMMIT");
     inTransaction = false;
   } catch (err) {
