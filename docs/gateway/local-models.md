@@ -69,10 +69,21 @@ For a recognized answer-only file lookup, the model has no tools while
 answering from the file. This is a reliability aid. Keep workspace and tool
 restrictions in place for untrusted content.
 
-If the first generation comes back empty or the model changes a recognized
-filename, Bitterbot can try once more on the same local model. It rejects a
+For requests like “Read east.txt and west.txt and put the two codes in
+pairs.txt, one per line,” Bitterbot can guide smaller models one step at a
+time. Each step still requires a native model call and the usual permissions.
+For recognized sequences, a missing or incomplete input stops the next
+write. A request to read back the result gets its own read after a successful
+change. A requested text backup must match the complete read before the
+original can be edited. Earlier changes are not rolled back if a later step
+fails.
+
+This guidance covers short English requests with simple filenames. More
+complex paths and ambiguous instructions use normal model tool selection.
+If a pending generation comes back empty or the model changes a recognized
+filename, Bitterbot can try that step once more before dispatch. It rejects a
 remaining mismatch, discards incomplete arguments and never turns a text
-reply into an action. This retry stops after visible output or a tool result.
+reply into an action. This retry never repeats a dispatched tool.
 Review the tool result before repeating an action that might have succeeded.
 
 Upgrades keep saved choices. Check the badge beside each local provider in

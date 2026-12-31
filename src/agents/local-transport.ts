@@ -107,7 +107,10 @@ export function localTransport(
         : focused.context;
     const transport = createOllamaStreamFn(selected.baseUrl, {
       ...settings,
-      recoverEmptyToolTurn: toolTurn && context.messages.at(-1)?.role === "user",
+      // A paired result may open a new, constrained step. Only retry the
+      // pending generation, never a dispatched action or a final answer.
+      recoverEmptyToolTurn:
+        toolTurn && (focused.pendingStep || context.messages.at(-1)?.role === "user"),
       dispatchTarget: focused.dispatchTarget,
       expectedPath: focused.expectedPath,
       expectedContent: focused.expectedContent,
@@ -117,7 +120,9 @@ export function localTransport(
     });
     return transport(checkedModel(cfg, target), request, {
       ...options,
-      ...(toolTurn && options?.temperature === undefined ? { temperature: 0.2 } : {}),
+      ...(toolTurn && options?.temperature === undefined
+        ? { temperature: focused.pendingStep ? 0 : 0.2 }
+        : {}),
       apiKey: undefined,
       headers: undefined,
     });
