@@ -137,9 +137,9 @@ async function createLocalEmbeddingProvider(
 
   let llama: Llama | null = null;
   let embeddingModel: LlamaModel | null = null;
-  let embeddingContext: LlamaEmbeddingContext | null = null;
+  let context: Promise<LlamaEmbeddingContext> | undefined;
 
-  const ensureContext = async () => {
+  const initialize = async () => {
     if (!llama) {
       llama = await getLlama({ logLevel: LlamaLogLevel.error });
     }
@@ -171,11 +171,15 @@ async function createLocalEmbeddingProvider(
       });
       embeddingModel = await llama.loadModel({ modelPath: resolved });
     }
-    if (!embeddingContext) {
-      embeddingContext = await embeddingModel.createEmbeddingContext();
-    }
-    return embeddingContext;
+    return embeddingModel.createEmbeddingContext();
   };
+  // Index batches and interactive queries can hit a cold provider together.
+  // Share the entire load, retaining successful stages if a later step fails.
+  const ensureContext = () =>
+    (context ??= initialize().catch((error: unknown) => {
+      context = undefined;
+      throw error;
+    }));
 
   return {
     id: "local",

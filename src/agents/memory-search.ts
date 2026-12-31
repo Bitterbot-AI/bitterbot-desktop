@@ -185,7 +185,6 @@ export function isExcludedMemoryPath(relPath: string, patterns: readonly string[
 function normalizeSources(
   sources: Array<"memory" | "sessions" | "skills"> | undefined,
   sessionMemoryEnabled: boolean,
-  skillsEnabled: boolean,
 ): Array<"memory" | "sessions" | "skills"> {
   const normalized = new Set<"memory" | "sessions" | "skills">();
   const input = sources?.length ? sources : DEFAULT_SOURCES;
@@ -199,9 +198,6 @@ function normalizeSources(
     if (source === "skills") {
       normalized.add("skills");
     }
-  }
-  if (skillsEnabled && !normalized.has("skills")) {
-    normalized.add("skills");
   }
   if (normalized.size === 0) {
     normalized.add("memory");
@@ -279,7 +275,7 @@ function mergeConfig(
     modelCacheDir: overrides?.local?.modelCacheDir ?? defaults?.local?.modelCacheDir,
     autoDownload: overrides?.local?.autoDownload ?? defaults?.local?.autoDownload,
   };
-  const sources = normalizeSources(overrides?.sources ?? defaults?.sources, sessionMemory, false);
+  const sources = normalizeSources(overrides?.sources ?? defaults?.sources, sessionMemory);
   const rawPaths = [...(defaults?.extraPaths ?? []), ...(overrides?.extraPaths ?? [])]
     .map((value) => value.trim())
     .filter(Boolean);
@@ -536,8 +532,10 @@ export function resolveMemorySearchConfig(
   if (!resolved.enabled) {
     return null;
   }
-  // Auto-include "skills" source when skills config exists
-  if (cfg.skills && !resolved.sources.includes("skills")) {
+  // Skill discovery can extend the defaults, never an explicit selection.
+  // Otherwise even a memory-only agent embeds every shared skill on startup.
+  const sources = overrides?.sources ?? defaults?.sources;
+  if (cfg.skills && !sources?.length && !resolved.sources.includes("skills")) {
     resolved.sources.push("skills");
   }
   return resolved;

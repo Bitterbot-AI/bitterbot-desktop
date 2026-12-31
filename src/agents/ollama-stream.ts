@@ -10,6 +10,7 @@ import type {
   Usage,
 } from "@mariozechner/pi-ai";
 import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
+import { acceptsCheck, type LocalCheck } from "./local-checks.js";
 import { compatibleBody, compatibleChunks } from "./local-compatible.js";
 import type { LiteralEdit } from "./local-file-sequence.js";
 import type { ModelConnection } from "./local-wsl.js";
@@ -289,6 +290,7 @@ export function createOllamaStreamFn(
     studioToolTurn?: boolean;
     singleCall?: boolean;
     dispatchTarget?: string;
+    check?: LocalCheck;
     expectedPath?: string;
     expectedContent?: string;
     resultReference?: boolean;
@@ -593,6 +595,15 @@ export function createOllamaStreamFn(
             );
           }
           const target = local.dispatchTarget;
+          if (
+            local.check &&
+            (firstCall.function.name !== local.check.name ||
+              !acceptsCheck(local.check, firstCall.function.arguments))
+          ) {
+            throw new Error(
+              "The model requested an unexpected lookup. No tool from this response ran.",
+            );
+          }
           if (local.expectedEdit) {
             const { oldText, newText, fromRead } = local.expectedEdit;
             const args = firstCall.function.arguments;

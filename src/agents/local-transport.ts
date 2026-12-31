@@ -121,6 +121,7 @@ export function localTransport(
       recoverEmptyToolTurn:
         toolTurn && (focused.pendingStep || context.messages.at(-1)?.role === "user"),
       dispatchTarget: focused.dispatchTarget,
+      check: focused.check,
       expectedPath: focused.expectedPath,
       expectedContent: focused.expectedContent,
       resultReference,

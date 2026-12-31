@@ -520,6 +520,51 @@ describe("createOllamaStreamFn", () => {
     }
   });
 
+  it.each([true, false])(
+    "prevents a status lookup changing the model (deferred %s)",
+    async (deferred) => {
+      const fn = createOllamaStreamFn("http://localhost", {
+        compatible: false,
+        verify: async () => undefined,
+        singleCall: true,
+        dispatchTarget: deferred ? "session_status" : undefined,
+        check: { name: "session_status" },
+      });
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(
+            JSON.stringify({
+              model: "m",
+              done: true,
+              done_reason: "stop",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  { function: { name: "session_status", arguments: { model: "default" } } },
+                ],
+              },
+            }),
+          ),
+      );
+      try {
+        const result = await (
+          await fn({ id: "m", api: "ollama", provider: "local" } as Parameters<typeof fn>[0], {
+            messages: [{ role: "user", content: "Which model is this?", timestamp: 1 }],
+            tools: [
+              { name: "session_status", description: "", parameters: { type: "object" } },
+            ] as Parameters<typeof fn>[1]["tools"],
+          })
+        ).result();
+        expect(result).toMatchObject({ stopReason: "error", content: [] });
+        expect(result.errorMessage).toContain("unexpected lookup");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it("rechecks a wrong path once and never dispatches a different destination", async () => {
     const fn = createOllamaStreamFn("http://localhost", {
       compatible: false,

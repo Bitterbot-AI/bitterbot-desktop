@@ -69,6 +69,16 @@ For a recognized answer-only file lookup, the model has no tools while
 answering from the file. This is a reliability aid. Keep workspace and tool
 restrictions in place for untrusted content.
 
+For questions like “Who can you delegate to and which model are you using?”,
+Bitterbot can guide a local model through separate read-only checks for this
+session, delegation targets, feature settings and past discussions. Each check
+requires a native tool call. A model check cannot set an override. Independent
+checks receive the original question without earlier results from the same
+turn. The model then gets the evidence together, with tools closed while it
+answers. Check important conclusions against the results, especially calculations
+and decisions drawn from old notes. A configured feature may still be unavailable
+to the current agent.
+
 For requests like “Read east.txt and west.txt and put the two codes in
 pairs.txt, one per line,” Bitterbot can guide smaller models one step at a
 time. Each step still requires a native model call and the usual permissions.
@@ -78,7 +88,7 @@ change. A requested text backup must match the complete read before the
 original can be edited. Earlier changes are not rolled back if a later step
 fails.
 
-This guidance covers short English requests with simple filenames. More
+File guidance covers short English requests with simple filenames. More
 complex paths and ambiguous instructions use normal model tool selection.
 If a pending generation comes back empty or the model changes a recognized
 filename, Bitterbot can try that step once more before dispatch. It rejects a
@@ -88,6 +98,9 @@ Review the tool result before repeating an action that might have succeeded.
 
 Upgrades keep saved choices. Check the badge beside each local provider in
 **Models & Keys**. Changing chat models leaves memory indexing settings in place.
+If you set `memorySearch.sources` explicitly, include `"skills"` to index shared
+skills. Leaving the source list unset preserves automatic skill indexing when
+skills are configured.
 For scripted installs, after testing, set the provider's mode explicitly, for
 example `bitterbot config set models.providers.local-ollama.localTools full`.
 Use your actual provider ID. Repeating non-interactive setup resets that model

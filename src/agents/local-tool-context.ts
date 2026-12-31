@@ -1,4 +1,5 @@
 import type { Context, Tool } from "@mariozechner/pi-ai";
+import { focusLocalChecks, type LocalCheck } from "./local-checks.js";
 import { type LiteralEdit, focusFileSequence, withPathHint } from "./local-file-sequence.js";
 
 // Wire hints are never persisted in history. Only narrow the existing
@@ -13,6 +14,7 @@ const hints = {
 type Focus = keyof typeof hints;
 type Selection = {
   context: Context;
+  check?: LocalCheck;
   dispatchTarget?: string;
   expectedPath?: string;
   expectedEdit?: LiteralEdit;
@@ -137,6 +139,8 @@ export function focusLocalTools(context: Context, catalog?: readonly Tool[]): Se
   }
   const sequence = focusFileSequence(context, index, task, catalog);
   if (sequence) return sequence;
+  const checks = focusLocalChecks(context, index, task, catalog);
+  if (checks) return checks;
   const focus = singleTask(task);
   const tool = context.tools?.find((t) => t.name === focus);
   if (!focus || !tool) return { context };

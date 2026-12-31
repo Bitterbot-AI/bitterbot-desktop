@@ -5,6 +5,42 @@ import {
   resolveMemorySearchConfig,
 } from "./memory-search.js";
 
+describe("memory search sources with shared skills", () => {
+  it("honors explicit source lists but keeps automatic indexing by default", () => {
+    expect(resolveMemorySearchConfig({ skills: {} }, "main")?.sources).toContain("skills");
+    expect(
+      resolveMemorySearchConfig(
+        {
+          skills: {},
+          agents: { defaults: { memorySearch: { sources: ["memory"] } } },
+        },
+        "main",
+      )?.sources,
+    ).toEqual(["memory"]);
+    expect(
+      resolveMemorySearchConfig(
+        {
+          skills: {},
+          agents: {
+            defaults: { memorySearch: { sources: ["memory", "skills"] } },
+            list: [{ id: "research", memorySearch: { sources: ["memory"] } }],
+          },
+        },
+        "research",
+      )?.sources,
+    ).toEqual(["memory"]);
+    expect(
+      resolveMemorySearchConfig(
+        {
+          skills: {},
+          agents: { list: [{ id: "research", memorySearch: { sources: ["skills"] } }] },
+        },
+        "research",
+      )?.sources,
+    ).toEqual(["skills"]);
+  });
+});
+
 describe("memorySearch.excludePaths (token-efficiency pass)", () => {
   it("excludes the dream journal and working-memory snapshots by default", () => {
     const resolved = resolveMemorySearchConfig({}, "main");

@@ -398,6 +398,36 @@ describe("local embedding normalization", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shares a cold start across indexing and recall and retries a failed initialization", async () => {
+    const getEmbeddingFor = vi.fn().mockResolvedValue({ vector: [3, 4] });
+    const createEmbeddingContext = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("out of memory"))
+      .mockResolvedValue({ getEmbeddingFor });
+    const loadModel = vi.fn().mockResolvedValue({ createEmbeddingContext });
+    const getLlama = vi.fn().mockResolvedValue({ loadModel });
+    importNodeLlamaCppMock.mockResolvedValue({
+      getLlama,
+      resolveModelFile: async () => "/fake/model.gguf",
+      LlamaLogLevel: { error: 0 },
+    });
+    const { provider } = await createEmbeddingProvider({
+      config: {},
+      provider: "local",
+      model: "",
+      fallback: "none",
+    });
+    const run = () =>
+      Promise.allSettled([provider.embedQuery("when"), provider.embedBatch(["Monday", "Tuesday"])]);
+    expect((await run()).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect((await run()).map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    await provider.embedQuery("where");
+    expect(getLlama).toHaveBeenCalledTimes(1);
+    expect(loadModel).toHaveBeenCalledTimes(1);
+    expect(createEmbeddingContext).toHaveBeenCalledTimes(2);
+    expect(getEmbeddingFor).toHaveBeenCalledTimes(4);
+  });
+
   it("normalizes local embeddings to magnitude ~1.0", async () => {
     const unnormalizedVector = [2.35, 3.45, 0.63, 4.3, 1.2, 5.1, 2.8, 3.9];
     const resolveModelFileMock = vi.fn(async () => "/fake/model.gguf");
