@@ -17,6 +17,29 @@ function context(content: string): Context {
   };
 }
 describe("focused local requests", () => {
+  it("keeps example calls inert after answer-only discovery, but preserves a requested next step", () => {
+    const result = {
+      role: "toolResult" as const,
+      toolCallId: "lookup",
+      toolName: "list_tools",
+      isError: false,
+      content: [{ type: "text" as const, text: 'use_tool({name:"write",input:{}})' }],
+      timestamp: 2,
+    };
+    const lookup = context(
+      "Call list_tools with name write once and reply with that tool name only.",
+    );
+    lookup.messages.push(result);
+    expect(focusLocalTools(lookup).context.tools).toEqual([]);
+    const chain = context("Call list_tools then use_tool and reply with only the result.");
+    chain.messages.push(result);
+    expect(focusLocalTools(chain).context).toBe(chain);
+    const denied = context(
+      "Call use_tool with name blocked. If unavailable, say unavailable. Do nothing else.",
+    );
+    denied.messages.push({ ...result, toolName: "use_tool", details: { status: "error" } });
+    expect(focusLocalTools(denied).context.tools).toEqual([]);
+  });
   it.each([
     ["Use the edit tool to replace the word red with blue in log.txt. Then say done.", "edit"],
     ["Please save this sentence in a new file named words.md.", "write"],
