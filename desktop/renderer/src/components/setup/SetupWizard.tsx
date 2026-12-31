@@ -110,7 +110,7 @@ export function SetupWizard({
   const [step, setStep] = useState<SetupStep | null>(null);
   const [busy, setBusy] = useState(false);
   const [working, setWorking] = useState("");
-  const [ready, setReady] = useState<"waiting" | "ready" | "timeout">("waiting");
+  const [ready, setReady] = useState<"waiting" | "slow" | "ready" | "timeout">("waiting");
   const [error, setError] = useState<string | null>(null);
   const [doneInfo, setDoneInfo] = useState<DoneInfo>({});
   const clientRef = useRef<Pick<GatewayClient, "start" | "stop" | "request"> | null>(null);
@@ -339,7 +339,8 @@ export function SetupWizard({
   const controlUiHref = `${basePath}/`;
   const waitingForLocalGateway = Boolean(doneInfo.localModel && doneInfo.restart && !onReturn);
   useEffect(() => {
-    if (phase !== "done" || !waitingForLocalGateway || ready !== "waiting") return;
+    if (phase !== "done" || !waitingForLocalGateway || ready === "ready" || ready === "timeout")
+      return;
     // Keep the completion screen available while the old listener closes.
     // Check the same UI path the link will open, including any path prefix.
     const controller = new AbortController();
@@ -361,11 +362,13 @@ export function SetupWizard({
       } catch {
         if (controller.signal.aborted) return;
       }
-      if (Date.now() - started > 120_000) {
-        setReady("timeout");
+      // A cold start on a busy disk can take several minutes. Slow down
+      // after two minutes, keeping the handoff automatic for three more.
+      if (Date.now() - started >= (ready === "slow" ? 180_000 : 120_000)) {
+        setReady(ready === "slow" ? "timeout" : "slow");
         return;
       }
-      timer = setTimeout(check, 1000);
+      timer = setTimeout(check, ready === "slow" ? 5000 : 1000);
     };
     timer = setTimeout(check, 2500);
     return () => {
@@ -468,9 +471,11 @@ export function SetupWizard({
             {doneInfo.channelsNext ? (
               <p className="text-sm">Open Control Center → Channels to connect a chat app.</p>
             ) : null}
-            {waitingForLocalGateway && ready === "waiting" ? (
+            {waitingForLocalGateway && (ready === "waiting" || ready === "slow") ? (
               <p role="status" className="text-sm">
-                Waiting for the gateway to restart. You can open Chat here as soon as it’s ready.
+                {ready === "slow"
+                  ? "Your settings are saved. The gateway is taking longer to start. Keep this page open and we’ll keep checking."
+                  : "Waiting for the gateway to restart. You can open Chat here as soon as it’s ready."}
               </p>
             ) : waitingForLocalGateway && ready === "timeout" ? (
               <div className="space-y-2">
