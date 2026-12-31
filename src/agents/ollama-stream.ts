@@ -288,6 +288,7 @@ export function createOllamaStreamFn(
     studioToolTurn?: boolean;
     singleCall?: boolean;
     dispatchTarget?: string;
+    expectedPath?: string;
     verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
@@ -298,15 +299,10 @@ export function createOllamaStreamFn(
   return (model, context, options) => {
     const stream = createAssistantMessageEventStream();
 
-    const attempt = async (retry: boolean) => {
+    const attempt = async (retry?: string) => {
       options?.signal?.throwIfAborted();
       const systemPrompt = retry
-        ? [
-            context.systemPrompt,
-            "The previous generation was empty. Give a short answer or one complete tool call with only the necessary arguments. Do not repeat any action already performed.",
-          ]
-            .filter(Boolean)
-            .join("\n")
+        ? [context.systemPrompt, retry].filter(Boolean).join("\n")
         : context.systemPrompt;
       const ollamaMessages = convertToOllamaMessages(context.messages ?? [], systemPrompt);
 
@@ -492,18 +488,35 @@ export function createOllamaStreamFn(
 
     const run = async () => {
       try {
-        const first = await attempt(false);
+        const first = await attempt();
         // Only recover before exposing text or calls. A follow-up after a
         // tool result may already have caused side effects.
-        const retry =
+        const canRetry =
           local?.recoverEmptyToolTurn &&
           context.tools?.length &&
           context.messages.at(-1)?.role === "user" &&
           first.message.role === "assistant" &&
+          !first.message.content;
+        let retry: string | undefined;
+        if (
+          canRetry &&
           (first.done_reason === "stop" || first.done_reason === "length") &&
-          !first.message.content &&
-          !first.message.tool_calls?.length;
-        const finalResponse = retry ? await attempt(true) : first;
+          !first.message.tool_calls?.length
+        ) {
+          retry =
+            "The previous generation was empty. Give a short answer or one complete tool call with only the necessary arguments. Do not repeat any action already performed.";
+        } else if (
+          canRetry &&
+          local.singleCall &&
+          local.expectedPath &&
+          (first.done_reason === "stop" || first.done_reason === "tool_calls") &&
+          first.message.tool_calls?.length === 1 &&
+          first.message.tool_calls[0].function.arguments.path !== local.expectedPath
+        ) {
+          retry =
+            "The file path did not match. No tool ran. Copy the exact path from the schema without any prefix.";
+        }
+        const finalResponse = retry ? await attempt(retry) : first;
         const { content, tool_calls: calls } = finalResponse.message;
 
         // A local parser can spend the whole budget inside a tool call.
@@ -537,6 +550,11 @@ export function createOllamaStreamFn(
             );
           }
           const target = local.dispatchTarget;
+          if (local.expectedPath && firstCall.function.arguments.path !== local.expectedPath) {
+            throw new Error(
+              "The local model changed the requested file path. No tool from this response ran.",
+            );
+          }
           if (target && firstCall.function.name !== target)
             throw new Error("Unexpected local dispatcher target.");
           finalResponse.message.tool_calls = [

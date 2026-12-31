@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { focusLocalTools } from "./local-tool-context.js";
 
 function schema(name: string): Tool {
-  return { name, description: name, parameters: { type: "object" } } as Tool;
+  return {
+    name,
+    description: name,
+    parameters: { type: "object", properties: { path: { type: "string" } } },
+  } as Tool;
 }
 function context(content: string): Context {
   return {
@@ -28,7 +32,7 @@ describe("focused local requests", () => {
     expect(original.tools).toHaveLength(5);
   });
   it.each([
-    "Read names.txt and write just the first name to first.txt.",
+    "Read names.txt and write the answers to two files.",
     "Use the read tool on one.txt then edit two.txt and only reply when finished.",
     "Use list_tools and then call use_tool.",
     "Explain how to call use_tool.",
@@ -38,6 +42,40 @@ describe("focused local requests", () => {
     const original = context(text);
     expect(focusLocalTools(original).context).toBe(original);
   });
+  it("waits for a read before offering the write, and closes on an error", () => {
+    const input = context("Read names.txt and write just the first name to first.txt.");
+    const exposed = () => focusLocalTools(input).context.tools;
+    expect(exposed()).toMatchObject([
+      { name: "read", parameters: { properties: { path: { enum: ["names.txt"] } } } },
+    ]);
+    const read = {
+      role: "toolResult" as const,
+      toolName: "read",
+      toolCallId: "one",
+      isError: false,
+      content: [{ type: "text" as const, text: "Pat" }],
+      timestamp: 2,
+    };
+    input.messages.push(read);
+    expect(exposed()).toMatchObject([
+      { name: "write", parameters: { properties: { path: { enum: ["first.txt"] } } } },
+    ]);
+    input.messages.push({ ...read, toolName: "write" });
+    expect(exposed()).toEqual([]);
+    input.messages.splice(1, 2, { ...read, isError: true });
+    expect(exposed()).toEqual([]);
+    input.messages[1] = { ...read, details: { status: "error" } };
+    expect(exposed()).toEqual([]);
+  });
+  it.each(["workspace/Notes.txt", "../Notes.txt", "dir\\Notes.txt", "a folder named Notes.txt"])(
+    "does not flatten user paths in %s",
+    (path) => {
+      const input = context("Use the write tool to create " + path + ".");
+      expect(
+        focusLocalTools(input).context.tools?.[0].parameters.properties.path.enum,
+      ).toBeUndefined();
+    },
+  );
   it("closes all tools, even dispatch, for a file answer and resets on a new request", () => {
     const input = context("What's the sample in report.txt? Just the answer.");
     input.messages.push({

@@ -520,6 +520,56 @@ describe("createOllamaStreamFn", () => {
     }
   });
 
+  it("rechecks a wrong path once and never dispatches a different destination", async () => {
+    const fn = createOllamaStreamFn("http://localhost", {
+      compatible: false,
+      verify: async () => undefined,
+      singleCall: true,
+      expectedPath: "File.txt",
+      recoverEmptyToolTurn: true,
+    });
+    const frame = (path: string) =>
+      new Response(
+        JSON.stringify({
+          model: "m",
+          done: true,
+          done_reason: "stop",
+          message: {
+            role: "assistant",
+            content: "",
+            tool_calls: [{ function: { name: "write", arguments: { path, content: "data" } } }],
+          },
+        }),
+      );
+    const request = vi
+      .fn(async () => frame("other.txt"))
+      .mockResolvedValueOnce(frame("workspace/File.txt"))
+      .mockResolvedValueOnce(frame("File.txt"));
+    vi.stubGlobal("fetch", request);
+    const run = async () =>
+      (
+        await fn({ id: "m", api: "ollama", provider: "local" } as Parameters<typeof fn>[0], {
+          messages: [{ role: "user", content: "Write data to File.txt", timestamp: 1 }],
+          tools: [{ name: "write", description: "", parameters: { type: "object" } }] as Parameters<
+            typeof fn
+          >[1]["tools"],
+        })
+      ).result();
+    try {
+      expect((await run()).content).toMatchObject([
+        { type: "toolCall", arguments: { path: "File.txt" } },
+      ]);
+      expect(await run()).toMatchObject({
+        stopReason: "error",
+        content: [],
+        errorMessage: expect.stringMatching(/file path/),
+      });
+      expect(request).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("normalizes /v1 baseUrl and maps maxTokens + signal", async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {
