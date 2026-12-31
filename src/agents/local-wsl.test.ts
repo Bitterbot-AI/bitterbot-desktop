@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listLocalModels } from "./local-inventory.js";
+import { listLocalModels, inspectLocalModel } from "./local-inventory.js";
 import { checkSavedLocalChat, configureLocalModel } from "./local-setup.js";
 import { fetchLocalMetadata, fetchWindowsModel, interopHelp } from "./local-wsl.js";
 
@@ -165,6 +165,22 @@ describe("WSL model transport", () => {
       fetchLocalMetadata(chat, { method: "POST", body: "{}" }, "windows"),
     ).rejects.toThrow("interrupted");
     expect(spawn.mock.calls.map(([, args]) => args.at(-1))).toEqual([tags, tags, chat]);
+  });
+  it("allows extra time for Windows Ollama inspection during a cold start", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      reply({ models: [{ name: "q:4b", digest: "installed" }] });
+      const { candidates } = await listLocalModels("ollama");
+      expect(timeout).toHaveBeenLastCalledWith(4000);
+      reply({
+        capabilities: ["completion"],
+        model_info: { "general.architecture": "q", "q.context_length": 16384 },
+      });
+      expect((await inspectLocalModel(candidates[0])).window).toBe(16384);
+      expect(timeout).toHaveBeenLastCalledWith(15000);
+    } finally {
+      timeout.mockRestore();
+    }
   });
   it("stops on oversized headers and incomplete bodies", async () => {
     const { proc } = child();

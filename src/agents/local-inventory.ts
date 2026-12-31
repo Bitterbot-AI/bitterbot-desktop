@@ -126,9 +126,11 @@ async function request(
           ? 120_000
           : path === "/api/ps"
             ? 10000
-            : starting && !payload
-              ? 12_000
-              : 4000,
+            : path === "/api/show" && connection === "windows"
+              ? 15_000
+              : starting && !payload
+                ? 12_000
+                : 4000,
       );
       const result = await fetchLocalMetadata(
         url.href,

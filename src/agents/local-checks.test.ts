@@ -203,6 +203,51 @@ describe("observational checks for local models", () => {
     expect(content).toContain("$345 < $450 < $500");
     expect(content).not.toContain("$30");
   });
+  it("drops a privacy-masked rank without rehydrating hidden data or leaking other topics", () => {
+    const c = make("Look back at our Comet plans. Is there an estimate?");
+    const raw = JSON.stringify(
+      {
+        results: [
+          { snippet: "Cloud estimate is $15.", score: 0.12345 },
+          { snippet: "Comet is pending." },
+        ],
+      },
+      null,
+      2,
+    ).replace("0.12345", "0.[card number xxxx]");
+    complete(
+      c,
+      "memory_search",
+      { query: "Comet estimate" },
+      raw,
+      { results: [{ snippet: "private contents" }] },
+      true,
+    );
+    const view = focusLocalTools(c, registry);
+    const output = JSON.stringify(view.context.messages[2].content);
+    expect(output).toContain("Comet is pending");
+    expect(output).not.toMatch(/Cloud|card number|private contents/);
+    c.messages.push({
+      role: "assistant",
+      content: [{ type: "text", text: "Still pending." }],
+      stopReason: "stop",
+    } as Context["messages"][number]);
+    c.messages.push({
+      role: "user",
+      content: "Would it work if we doubled the budget?",
+      timestamp: 3,
+    });
+    const next = focusLocalTools(c, registry);
+    expect(next.context.tools).toEqual([]);
+    expect(next.context.messages[2].content).toEqual(view.context.messages[2].content);
+    expect(JSON.stringify(c.messages[2])).toContain("card number");
+    c.messages[4] = {
+      role: "user",
+      content: "What if you check for a new estimate?",
+      timestamp: 4,
+    };
+    expect(focusLocalTools(c, registry).context).toBe(c);
+  });
   it("observes multiple areas without duplicating calls for synonyms", () => {
     const c = make("Check how your memory, recall and curiosity are configured.");
     expect(focusLocalTools(c, registry).check).toEqual({ name: "self_state", area: "memory" });
