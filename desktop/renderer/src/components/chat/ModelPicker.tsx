@@ -193,6 +193,21 @@ export function ModelPicker() {
                     {entries.map((entry) => renderItem(entry, { showProvider: true }))}
                   </CommandGroup>
                 ))}
+            {local.length > 0 && local.length === selectable.length && (
+              <CommandGroup>
+                <CommandItem
+                  value="Manage local and API models"
+                  keywords={["hosted", "cloud", "Models & Keys"]}
+                  onSelect={() => {
+                    setOpen(false);
+                    useUIStore.getState().setActiveTab("models");
+                  }}
+                >
+                  <ListPlus className="h-3.5 w-3.5 mr-2" />
+                  Manage local and API models
+                </CommandItem>
+              </CommandGroup>
+            )}
             {hasFeatured && !searching && (
               <>
                 <CommandSeparator />

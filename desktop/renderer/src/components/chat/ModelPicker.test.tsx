@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "../../stores/chat-store";
 import { useModelsStore } from "../../stores/models-store";
+import { useUIStore } from "../../stores/ui-store";
 import { ModelPicker } from "./ModelPicker";
 
 const requestMock = vi.fn();
@@ -94,6 +95,27 @@ describe("ModelPicker", () => {
     await user.click(await screen.findByText("Claude Opus 4.8"));
     expect(await screen.findByText("Home model")).toBeTruthy();
     expect(screen.getByText("Local models")).toBeTruthy();
+  });
+
+  it("links a local-only catalog to connection settings without changing the session", async () => {
+    const user = userEvent.setup();
+    primeGatewayResponses({
+      listRow: { key: "agent:main:main", model: "model", modelProvider: "local-lmstudio" },
+    });
+    useModelsStore.setState({
+      catalogLoaded: true,
+      catalog: [{ provider: "local-lmstudio", id: "model", name: "My model" }],
+    });
+    const prior = useUIStore.getState().activeTab;
+    try {
+      render(<ModelPicker />);
+      await user.click(await screen.findByText("My model"));
+      await user.click(await screen.findByText("Manage local and API models"));
+      expect(useUIStore.getState().activeTab).toBe("models");
+      expect(requestMock.mock.calls.some(([method]) => method === "sessions.patch")).toBe(false);
+    } finally {
+      useUIStore.getState().setActiveTab(prior);
+    }
   });
 
   it("opens the catalog grouped by provider and patches the session on select", async () => {

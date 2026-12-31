@@ -59,6 +59,7 @@ const STEP_TIMEOUT_MS = 240_000;
 export type SetupWizardProps = {
   /** Settings already has an authenticated connection, possibly to a remote gateway. */
   connectedRequest?: GatewayClient["request"];
+  preferredConnection?: "local-model" | "recommended";
   onReturn?: () => void;
   /** Test seam: build the gateway client. */
   createClient?: (
@@ -102,6 +103,7 @@ export function SetupWizard({
   resolveAdminToken,
   location,
   connectedRequest,
+  preferredConnection = "local-model",
   onReturn,
 }: SetupWizardProps) {
   const loc = location ?? window.location;
@@ -142,13 +144,15 @@ export function SetupWizard({
       lastDataRef.current = result.step?.data ?? null;
       const step = result.step;
       setStep(
-        connectedRequest && step?.options?.some((o) => o.value === "local-model")
-          ? { ...step, initialValue: "local-model" }
+        connectedRequest &&
+          step?.options?.some((o) => o.value === "local-model") &&
+          step.options.some((o) => o.value === preferredConnection)
+          ? { ...step, initialValue: preferredConnection }
           : (step ?? null),
       );
       setPhase("running");
     },
-    [connectedRequest],
+    [connectedRequest, preferredConnection],
   );
 
   useEffect(() => {

@@ -46,7 +46,7 @@ export function ModelsView() {
   const testKey = useModelsStore((s) => s.testKey);
   const deleteProfile = useModelsStore((s) => s.deleteProfile);
 
-  const [settingUp, setSettingUp] = useState(false);
+  const [settingUp, setSettingUp] = useState<"local-model" | "recommended" | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalProvider, setModalProvider] = useState<string | undefined>(undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -56,6 +56,8 @@ export function ModelsView() {
   const methods = hello?.features?.methods;
   const authSupported = methods ? methods.includes("models.auth.list") : true;
   const setDefaultSupported = methods ? methods.includes("models.setDefault") : true;
+  const canSetUp = status === "connected" && (!methods || methods.includes("wizard.start"));
+  const restricted = authStatus.some((p) => p.restricted);
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -135,8 +137,9 @@ export function ModelsView() {
     return (
       <SetupWizard
         connectedRequest={useGatewayStore.getState().request}
+        preferredConnection={settingUp}
         onReturn={() => {
-          setSettingUp(false);
+          setSettingUp(null);
           void loadCatalog({ force: true });
           void loadDefaultModel();
           if (authSupported) void loadAuthStatus();
@@ -162,8 +165,8 @@ export function ModelsView() {
         <Button
           size="sm"
           variant="outline"
-          disabled={status !== "connected" || (methods && !methods.includes("wizard.start"))}
-          onClick={() => setSettingUp(true)}
+          disabled={!canSetUp}
+          onClick={() => setSettingUp("local-model")}
         >
           Set up a local model
         </Button>
@@ -171,6 +174,22 @@ export function ModelsView() {
           <Plus className="h-3.5 w-3.5 mr-1" /> Add key
         </Button>
       </div>
+
+      {restricted && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-sm font-medium">Local-only mode is on</p>
+            <p className="text-sm text-muted-foreground">
+              Chat is limited to the selected local model. Adding a key keeps this restriction in
+              place. To use a hosted provider, review and confirm that prompts can leave this
+              computer.
+            </p>
+          </div>
+          <Button size="sm" disabled={!canSetUp} onClick={() => setSettingUp("recommended")}>
+            Use an API model
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardHeader className="pb-2">

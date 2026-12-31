@@ -132,7 +132,10 @@ tested digest and guided LM Studio models against the saved library details.
 Other agents and background work can keep using hosted providers.
 An existing conversation may have a model override. Use **Reset to default** in
 that conversation or choose another allowed model. To leave restricted mode,
-run setup as the owner, select a hosted path and explicitly confirm removal.
+open **Control Center → Models & Keys → Use an API model** as the owner.
+Review the hosted provider, confirm removal of the restriction and select
+**Finish**. Adding a key alone keeps the restriction in place. After the
+gateway restarts, check the model in Chat before sending a message.
 Check the selected model and memory settings before finishing.
 
 **Semantic recall** uses a separate embedding model. Allow the download to use

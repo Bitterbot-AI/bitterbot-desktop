@@ -111,6 +111,52 @@ describe("ModelsView", () => {
     await waitFor(() => expect(requestMock).toHaveBeenCalledWith("models.list", { refresh: true }));
   });
 
+  it("offers the hosted setup path without lifting the restriction or submitting an answer", async () => {
+    helloMethods?.push("wizard.start");
+    const user = userEvent.setup();
+    const fallback = requestMock.getMockImplementation()!;
+    requestMock.mockImplementation((method: string) => {
+      if (method === "models.auth.list")
+        return Promise.resolve({
+          providers: [
+            {
+              provider: "local-lmstudio",
+              keyless: true,
+              restricted: true,
+              winningSource: "No key required",
+              profiles: [],
+            },
+          ],
+        });
+      if (method === "wizard.start")
+        return Promise.resolve({
+          sessionId: "session",
+          step: {
+            id: "fork",
+            type: "select",
+            initialValue: "local-model",
+            options: [
+              { label: "Run a local model", value: "local-model" },
+              { label: "Hosted", value: "recommended" },
+            ],
+          },
+        });
+      return fallback(method);
+    });
+    render(<ModelsView />);
+    await user.click(await screen.findByRole("button", { name: "Use an API model" }));
+    expect(
+      ((await screen.findByRole("radio", { name: "Hosted" })) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      requestMock.mock.calls.some(([method]) =>
+        ["wizard.next", "models.setDefault"].includes(method),
+      ),
+    ).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Cancel setup" }));
+    expect(requestMock).toHaveBeenCalledWith("wizard.cancel", { sessionId: "session" });
+  });
+
   it("checks a pinned model without opening the key modal", async () => {
     const user = userEvent.setup();
     useModelsStore.setState({ authStatus: [] });
