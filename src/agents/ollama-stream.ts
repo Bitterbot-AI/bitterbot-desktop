@@ -301,6 +301,9 @@ export function createOllamaStreamFn(
         );
 
         const ollamaTools = extractOllamaTools(context.tools);
+        const offered = new Set(ollamaTools.map((tool) => tool.function.name));
+        const callIds = new Set<string>();
+        let argumentSize = 0;
 
         // Ollama defaults to num_ctx=4096 which is too small for large
         // system prompts + many tool definitions. Use model's contextWindow.
@@ -419,15 +422,40 @@ export function createOllamaStreamFn(
 
             // Ollama sends tool_calls in intermediate (done:false) chunks,
             // NOT in the final done:true chunk. Collect from all chunks.
-            if (chunk.message?.tool_calls?.length) {
+            const calls = chunk.message?.tool_calls;
+            if (local && calls != null) {
+              // Check the entire batch before exposing any call to the agent loop.
+              // Native Ollama can omit IDs. buildAssistantMessage supplies those.
               if (
-                local &&
-                (accumulatedToolCalls.length + chunk.message.tool_calls.length > 64 ||
-                  !ollamaTools.length)
+                chunk.message.role !== "assistant" ||
+                !Array.isArray(calls) ||
+                accumulatedToolCalls.length + calls.length > 64
               )
-                throw new Error("Unexpected local tool call.");
-              accumulatedToolCalls.push(...chunk.message.tool_calls);
+                throw new Error("Invalid local tool batch.");
+              for (const call of calls) {
+                const args = call?.function?.arguments;
+                if (
+                  !args ||
+                  typeof args !== "object" ||
+                  Array.isArray(args) ||
+                  !offered.has(call.function.name)
+                )
+                  throw new Error("Unexpected local tool call.");
+                if (call.id !== undefined) {
+                  if (
+                    typeof call.id !== "string" ||
+                    !call.id.trim() ||
+                    call.id.length > 512 ||
+                    callIds.has(call.id)
+                  )
+                    throw new Error("Invalid local tool call ID.");
+                  callIds.add(call.id);
+                }
+                argumentSize += JSON.stringify(args).length;
+                if (argumentSize > 1_000_000) throw new Error("Oversized local tool call.");
+              }
             }
+            if (calls?.length) accumulatedToolCalls.push(...calls);
 
             if (chunk.done) {
               finalResponse = chunk;
@@ -446,6 +474,7 @@ export function createOllamaStreamFn(
         if (
           local &&
           (finalResponse.message.role !== "assistant" ||
+            (finalResponse.done_reason === "tool_calls" && !accumulatedToolCalls.length) ||
             (finalResponse.done_reason &&
               !["stop", "length", "tool_calls"].includes(finalResponse.done_reason)) ||
             (!accumulatedContent.trim() &&

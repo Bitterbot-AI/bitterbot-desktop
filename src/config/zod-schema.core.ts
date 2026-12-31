@@ -81,7 +81,7 @@ export const ModelProviderSchema = z
     api: ModelApiSchema.optional(),
     headers: z.record(z.string(), z.string()).optional(),
     authHeader: z.boolean().optional(),
-    localTools: z.enum(["off", "read"]).optional(),
+    localTools: z.enum(["off", "read", "full"]).optional(),
     models: z.array(ModelDefinitionSchema),
   })
   .strict()

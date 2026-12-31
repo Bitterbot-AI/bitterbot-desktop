@@ -155,6 +155,103 @@ describe("createBitterbotCodingTools hot-set exposure", () => {
   });
 });
 
+describe.each(["local-ollama", "local-lmstudio"])("%s tool permissions", (provider) => {
+  function local(localTools: "off" | "read" | "full", tools?: BitterbotConfig["tools"]) {
+    return build({
+      modelProvider: provider,
+      config: {
+        models: {
+          providers: {
+            [provider]: { localTools, auth: "none", models: [], baseUrl: "http://localhost" },
+          },
+        },
+        tools,
+      },
+    });
+  }
+
+  it("matches API tool exposure in both normal and flat registries", async () => {
+    const api = build({ modelProvider: "openai" });
+    const full = local("full");
+    expect(names(full)).toEqual(names(api));
+    const list = (tools: typeof full) =>
+      tools.find((t) => t.name === LIST_TOOLS_NAME)!.execute("list", {});
+    expect((await list(full)).details).toEqual((await list(api)).details);
+    const tools = { hotSet: { enabled: false } };
+    const flat = names(local("full", tools));
+    expect(flat).toEqual(names(build({ modelProvider: "openai", config: { tools } })));
+    expect(flat).toEqual(expect.arrayContaining(["read", "write", "edit", "exec", "task_create"]));
+  });
+
+  it("gates apply_patch by explicit enablement and the qualified local model ID", async () => {
+    const patch = (allowModels: string[]) =>
+      build({
+        modelProvider: provider,
+        modelId: "openai/example",
+        config: {
+          models: {
+            providers: {
+              [provider]: {
+                localTools: "full",
+                auth: "none",
+                models: [],
+                baseUrl: "http://localhost",
+              },
+            },
+          },
+          tools: {
+            hotSet: { enabled: false },
+            exec: { applyPatch: { enabled: true, allowModels } },
+          },
+        },
+      }).find((t) => t.name === "apply_patch");
+    expect(patch(["openai/example"])).toBeUndefined();
+    const tool = patch([provider + "/openai/example"]);
+    expect(tool).toBeDefined();
+    await expect(
+      tool!.execute("escape", {
+        input:
+          "*** Begin Patch\n*** Add File: ../" +
+          path.basename(ws) +
+          "-outside.txt\n+x\n*** End Patch",
+      }),
+    ).rejects.toThrow(/Path escapes sandbox root/);
+  });
+
+  it("preserves provider denials across direct and deferred calls", async () => {
+    const tools = local("full", { byProvider: { [provider]: { deny: ["write", "task_create"] } } });
+    expect(names(tools)).not.toContain("write");
+    const use = tools.find((t) => t.name === USE_TOOL_NAME)!;
+    for (const name of ["write", "task_create"]) {
+      const result = await use.execute("blocked", { name, input: {} });
+      expect(result.details).toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/unknown tool/),
+      });
+    }
+  });
+
+  it("preserves the exec security gate for deferred calls", async () => {
+    const tools = local("full", {
+      exec: { security: "deny", host: "gateway" },
+      hotSet: { always: ["read"], perLane: { chat: ["read"] } },
+    });
+    const use = tools.find((t) => t.name === USE_TOOL_NAME)!;
+    await expect(
+      use.execute("blocked", { name: "exec", input: { command: "echo hi" } }),
+    ).rejects.toThrow(/exec denied: host=gateway security=deny/);
+  });
+
+  it("keeps restricted registries closed to the dispatcher", () => {
+    expect(local("off")).toEqual([]);
+    const read = names(local("read"));
+    expect(read).toContain("self_state");
+    expect(
+      read.every((n) => ["memory_search", "memory_get", "memory_status", "self_state"].includes(n)),
+    ).toBe(true);
+  });
+});
+
 describe("use_tool goes through the same gates as a direct call", () => {
   const details = (r: unknown) => (r as { details?: Record<string, unknown> }).details ?? {};
 

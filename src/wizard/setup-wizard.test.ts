@@ -689,7 +689,7 @@ describe("setup over the wizard session (the RPC renderer)", () => {
     const { config } = configureLocalModel(
       {},
       { runtime: "ollama", id: "model:4b", window: 32000, digest: "abc" },
-      { restrict: true, tools: false, download: false },
+      { restrict: true, tools: "off", download: false },
     );
     fs.writeFileSync(configPath, JSON.stringify(config));
     const deps = baseDeps();

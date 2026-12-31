@@ -43,6 +43,7 @@ import {
 } from "../embedded-helpers.js";
 import { resolveEndocrineState } from "../endocrine-state.js";
 import { resolveIdentityName } from "../identity.js";
+import { localToolCeiling } from "../local-route.js";
 import { localTransport } from "../local-transport.js";
 import { getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { ensureBitterbotModelsJson } from "../models-config.js";
@@ -397,7 +398,7 @@ export async function compactEmbeddedPiSessionDirect(
       warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
     });
     const runAbortController = new AbortController();
-    const toolsRaw = params.config?.models?.providers?.[provider]?.localTools
+    const toolsRaw = localToolCeiling(params.config, provider)
       ? []
       : createBitterbotCodingTools({
           exec: {

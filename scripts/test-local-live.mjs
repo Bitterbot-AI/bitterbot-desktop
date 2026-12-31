@@ -507,7 +507,11 @@ async function live(phase) {
             assert.ok(await label.getByRole("radio").isChecked());
           }
           assert.doesNotMatch(message, /No eligible local models found|No confirmed chat models/);
-          if (message.includes("What can this model do")) await option(/Allow read-only/).check();
+          if (await option(/Allow read-only/).isVisible()) {
+            assert.ok(await option(/Chat without tools/).isChecked());
+            assert.ok(await option(/Use all permitted tools/).isVisible());
+            await option(/Allow read-only/).check();
+          }
           if (
             message.includes("background service") ||
             message.includes("running in the background")

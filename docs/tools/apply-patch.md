@@ -37,7 +37,9 @@ The tool accepts a single `input` string that wraps one or more file operations:
 - Use `*** Move to:` within an `*** Update File:` hunk to rename files.
 - `*** End of File` marks an EOF-only insert when needed.
 - Experimental and disabled by default. Enable with `tools.exec.applyPatch.enabled`.
-- OpenAI-only (including OpenAI Codex). Optionally gate by model via
+- Available to OpenAI (including OpenAI Codex) and keyless local models with
+  `localTools: "full"`. For local IDs containing a slash, include the provider
+  in the allowlist entry, for example `local-lmstudio/vendor/model`. Gate by model via
   `tools.exec.applyPatch.allowModels`.
 - Config is only under `tools.exec`.
 

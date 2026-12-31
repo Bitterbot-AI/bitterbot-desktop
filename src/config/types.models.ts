@@ -45,6 +45,8 @@ export type ModelDefinitionConfig = {
   compat?: ModelCompatConfig;
 };
 
+export type LocalToolMode = "off" | "read" | "full";
+
 export type ModelProviderConfig = {
   baseUrl: string;
   apiKey?: string;
@@ -53,7 +55,7 @@ export type ModelProviderConfig = {
   headers?: Record<string, string>;
   authHeader?: boolean;
   /** Tool ceiling for a tested local endpoint, intersected with the normal tool policy. */
-  localTools?: "off" | "read";
+  localTools?: LocalToolMode;
   models: ModelDefinitionConfig[];
 };
 

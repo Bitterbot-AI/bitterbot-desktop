@@ -183,7 +183,7 @@ describe("WSL model transport", () => {
     const { config } = configureLocalModel(
       {},
       { runtime: "ollama", id: model, digest: "saved", window: 32768 },
-      { restrict: true, tools: false, download: false },
+      { restrict: true, tools: "off", download: false },
     );
     const inventory = { models: [{ name: model, digest: "saved" }] };
     const show = {
@@ -213,7 +213,7 @@ describe("WSL model transport", () => {
     const { config } = configureLocalModel(
       {},
       { runtime: "lmstudio", id: key, studio: { key, variant: "Q4" }, window: 32768 },
-      { restrict: true, tools: false, download: false },
+      { restrict: true, tools: "off", download: false },
     );
     const entry = {
       type: "llm",

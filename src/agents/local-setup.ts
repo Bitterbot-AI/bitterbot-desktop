@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import type { BitterbotConfig } from "../config/types.js";
+import type { BitterbotConfig, LocalToolMode } from "../config/types.js";
 import { resolveModel } from "./embedded-runner/model.js";
 import { buildEmbeddedSystemPrompt } from "./embedded-runner/system-prompt.js";
 import {
@@ -29,7 +29,7 @@ export type LocalTest = {
 export function configureLocalModel(
   base: BitterbotConfig,
   candidate: LocalCandidate,
-  options: { restrict: boolean; tools: boolean; download: boolean; keepDefault?: boolean },
+  options: { restrict: boolean; tools: LocalToolMode; download: boolean; keepDefault?: boolean },
 ) {
   if (options.keepDefault && (options.restrict || base.models?.localOnly)) {
     throw new Error("Adding a chat option requires an unrestricted model configuration.");
@@ -85,7 +85,7 @@ export function configureLocalModel(
           baseUrl: runtime.baseUrl,
           api: runtime.api,
           auth: "none",
-          localTools: options.tools ? "read" : "off",
+          localTools: options.tools,
           models: [
             {
               id: candidate.id,
@@ -180,7 +180,7 @@ export async function testLocalModel(
       },
     },
     candidate,
-    { restrict: true, tools: false, download: false },
+    { restrict: true, tools: "off", download: false },
   );
   return probeLocalModel(config, provider, candidate, false, signal);
 }

@@ -50,6 +50,7 @@ import {
 import { subscribeEmbeddedPiSession } from "../../embedded-subscribe.js";
 import { resolveEndocrineState } from "../../endocrine-state.js";
 import { isTimeoutError } from "../../failover-error.js";
+import { localToolCeiling } from "../../local-route.js";
 import { localTransport } from "../../local-transport.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveDefaultModelForAgent } from "../../model-selection.js";
@@ -382,7 +383,7 @@ export async function runEmbeddedAttempt(
 
     // Check if the model supports native image input
     const modelHasVision = params.model.input?.includes("image") ?? false;
-    const ceiling = params.config?.models?.providers?.[params.provider]?.localTools;
+    const ceiling = localToolCeiling(params.config, params.provider);
     const toolsRaw =
       params.disableTools || params.draftOnly || ceiling === "off"
         ? []

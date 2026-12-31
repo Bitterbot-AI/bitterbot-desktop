@@ -231,6 +231,64 @@ describe("parseNdjsonStream", () => {
 });
 
 describe("createOllamaStreamFn", () => {
+  const call = { function: { name: "read", arguments: { path: "sample" } } };
+  async function localResult(calls: unknown, reason = "stop", role = "assistant") {
+    const stream = createOllamaStreamFn("http://localhost:11434", {
+      compatible: false,
+      verify: async () => undefined,
+    });
+    const model = { id: "m", api: "ollama", provider: "local-ollama", contextWindow: 16384 };
+    const frames = [
+      { model: "m", message: { role, content: "", tool_calls: calls }, done: false },
+      { model: "m", message: { role: "assistant", content: "" }, done: true, done_reason: reason },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(frames.map((f) => JSON.stringify(f)).join("\n")),
+    );
+    try {
+      return await (
+        await stream(model as Parameters<typeof stream>[0], {
+          messages: [],
+          tools: [
+            { name: "read", description: "Read", parameters: { type: "object" } },
+          ] as Parameters<typeof stream>[1]["tools"],
+        })
+      ).result();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+  it("supports native calls with missing IDs and discards truncated batches", async () => {
+    const valid = await localResult([call, call]);
+    expect(valid.stopReason).toBe("toolUse");
+    expect(new Set(valid.content.map((c) => (c.type === "toolCall" ? c.id : ""))).size).toBe(2);
+    expect(await localResult([call], "length")).toMatchObject({
+      stopReason: "length",
+      content: [],
+    });
+  });
+  it("rejects whole malformed or unoffered local batches before execution", async () => {
+    for (const calls of [
+      [call, { function: { name: "exec", arguments: {} } }],
+      [call, { function: { name: "read", arguments: [] } }],
+      [
+        { ...call, id: "same" },
+        { ...call, id: "same" },
+      ],
+      [call, null],
+      [call, { ...call, id: " " }],
+      Array.from({ length: 65 }, () => ({ ...call })),
+      {},
+    ]) {
+      expect(await localResult(calls)).toMatchObject({ stopReason: "error", content: [] });
+    }
+    expect(await localResult([call], "stop", "user")).toMatchObject({
+      stopReason: "error",
+      content: [],
+    });
+  });
+
   it("normalizes /v1 baseUrl and maps maxTokens + signal", async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {

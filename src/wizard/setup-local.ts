@@ -1,7 +1,7 @@
 import { discoverLocalModels, listLocalModels } from "../agents/local-inventory.js";
 import { LOCAL_RUNTIMES } from "../agents/local-route.js";
 import { configureLocalModel, testLocalModel, type LocalTest } from "../agents/local-setup.js";
-import type { BitterbotConfig } from "../config/types.js";
+import type { BitterbotConfig, LocalToolMode } from "../config/types.js";
 import { isWSLSync } from "../infra/wsl.js";
 import { applyLocalOnlyPreset } from "./onboarding.first-boot.js";
 import { WizardCancelledError, type WizardPrompter, type WizardSelectOption } from "./prompts.js";
@@ -54,7 +54,7 @@ export async function configureInstalledModel(
   return {
     ...configureLocalModel(localBase(base, existing), test.candidate, {
       restrict: true,
-      tools: false,
+      tools: "off",
       download,
     }),
     test,
@@ -240,10 +240,10 @@ export async function chooseLocalModel(
       if (memory === "back") return;
       download = memory === "download";
     }
-    let tools = false;
+    let tools: LocalToolMode = "off";
     if (test.tools) {
       const access = await ask(
-        "What can this model do during chat?",
+        "Which tools should this model be allowed to use?",
         [
           { value: "off", label: "Chat without tools" },
           {
@@ -251,12 +251,17 @@ export async function chooseLocalModel(
             label: "Allow read-only memory and agent status tools",
             hint: "Normal permissions and privacy rules still apply.",
           },
+          {
+            value: "full",
+            label: "Use all permitted tools, like an API model",
+            hint: "Includes file changes, commands and online services where allowed, even with local AI. Your normal permissions, sandbox and approvals apply.",
+          },
           back,
         ],
         "local-tools",
       );
       if (access === "back") return;
-      tools = access === "read";
+      if (access === "read" || access === "full") tools = access;
     }
     const next = localBase(base, existing);
     return {

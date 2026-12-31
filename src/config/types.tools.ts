@@ -203,7 +203,7 @@ export type ExecToolConfig = {
   notifyOnExitEmptySuccess?: boolean;
   /** apply_patch subtool configuration (experimental). */
   applyPatch?: {
-    /** Enable apply_patch for OpenAI models (default: false). */
+    /** Enable apply_patch for OpenAI and full-tool local models (default: false). */
     enabled?: boolean;
     /**
      * Restrict apply_patch paths to the workspace directory.

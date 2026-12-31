@@ -169,6 +169,7 @@ describe("ModelsView", () => {
               profiles: [],
               winningSource: "No key required",
               keyless: true,
+              localTools: "full",
               restricted: true,
             },
           ],
@@ -179,6 +180,7 @@ describe("ModelsView", () => {
     });
     render(<ModelsView />);
     await user.click(await screen.findByRole("button", { name: "Test chat" }));
+    expect(screen.getByText("All permitted tools")).toBeTruthy();
     expect(requestMock).toHaveBeenCalledWith(
       "models.auth.test",
       { provider: "local-ollama" },

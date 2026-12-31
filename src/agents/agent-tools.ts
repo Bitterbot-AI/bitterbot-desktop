@@ -48,6 +48,7 @@ import {
 import { createBitterbotTools, createLocalReadTools } from "./bitterbot-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
 import { otherAgentGenomeFiles, wrapToolWithGenomeGuard } from "./genome-guard.js";
+import { localToolCeiling } from "./local-route.js";
 import { wrapToolWithMemoryOwnerGuard } from "./memory-owner-guard.js";
 import type { ModelAuthMode } from "./model-auth.js";
 import { createProjectMemoryTools, type ProjectTurn } from "./project-turn.js";
@@ -104,6 +105,7 @@ function isOpenAIProvider(provider?: string) {
 }
 
 function isApplyPatchAllowedForModel(params: {
+  fullLocal: boolean;
   modelProvider?: string;
   modelId?: string;
   allowModels?: string[];
@@ -118,6 +120,13 @@ function isApplyPatchAllowedForModel(params: {
   }
   const normalizedModelId = modelId.toLowerCase();
   const provider = params.modelProvider?.trim().toLowerCase();
+  // Local IDs can contain slashes (including a hosted provider's prefix).
+  // Require a qualified entry for these so a tag cannot impersonate another route.
+  if (params.fullLocal && normalizedModelId.includes("/")) {
+    return allowModels.some(
+      (entry) => entry.trim().toLowerCase() === `${provider}/${normalizedModelId}`,
+    );
+  }
   const normalizedFull =
     provider && !normalizedModelId.includes("/")
       ? `${provider}/${normalizedModelId}`
@@ -372,10 +381,13 @@ export function createBitterbotCodingTools(options?: {
   // Secure by default: apply_patch is workspace-contained unless explicitly disabled.
   // (tools.fs.workspaceOnly is a separate umbrella flag for read/write/edit/apply_patch.)
   const applyPatchWorkspaceOnly = workspaceOnly || applyPatchConfig?.workspaceOnly !== false;
+  const route = options?.config?.models?.providers?.[options?.modelProvider ?? ""];
+  const fullLocal = route?.auth === "none" && route.localTools === "full";
   const applyPatchEnabled =
     !!applyPatchConfig?.enabled &&
-    isOpenAIProvider(options?.modelProvider) &&
+    (isOpenAIProvider(options?.modelProvider) || fullLocal) &&
     isApplyPatchAllowedForModel({
+      fullLocal,
       modelProvider: options?.modelProvider,
       modelId: options?.modelId,
       allowModels: applyPatchConfig?.allowModels,
@@ -532,7 +544,7 @@ export function createBitterbotCodingTools(options?: {
       options?.spawnedBy ||
       (guestProvider !== "" && guestProvider !== INTERNAL_MESSAGE_CHANNEL),
     );
-  const ceiling = options?.config?.models?.providers?.[options?.modelProvider ?? ""]?.localTools;
+  const ceiling = localToolCeiling(options?.config, options?.modelProvider);
   const tools: AnyAgentTool[] =
     ceiling === "off"
       ? []

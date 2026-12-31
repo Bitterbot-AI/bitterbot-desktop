@@ -7,6 +7,7 @@ import { normalizeProviderId } from "../../agents/model-selection.js";
 import { retiredProviderLabel } from "../../agents/retired-providers.js";
 import { buildTokenProfileId } from "../../commands/auth-token.js";
 import { loadConfig } from "../../config/config.js";
+import type { LocalToolMode } from "../../config/types.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import {
   ErrorCodes,
@@ -49,6 +50,7 @@ type ProviderAuthStatus = {
   /** True when models.providers[provider].apiKey is set in config. */
   configKeyPresent: boolean;
   keyless?: boolean;
+  localTools?: LocalToolMode;
   restricted?: boolean;
   /**
    * Which source wins under the runtime precedence chain
@@ -97,6 +99,7 @@ function summarizeProvider(params: {
       envPresent: false,
       configKeyPresent: false,
       keyless: true,
+      localTools: cfg.models.providers[provider].localTools,
       restricted: cfg.models.localOnly?.provider === provider,
       winningSource: "No key required",
     };

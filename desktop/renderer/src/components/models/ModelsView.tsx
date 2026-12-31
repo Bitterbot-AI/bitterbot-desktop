@@ -347,6 +347,15 @@ function ProviderRow({
                 {status.restricted ? "Restricted to this model" : "Keyless"}
               </Badge>
             )}
+            {status.localTools && (
+              <Badge variant="outline" title="To change tool access, select Set up a local model.">
+                {
+                  { full: "All permitted tools", read: "Read-only tools", off: "Chat only" }[
+                    status.localTools
+                  ]
+                }
+              </Badge>
+            )}
             {status.envPresent && <Badge variant="outline">env</Badge>}
             {status.configKeyPresent && <Badge variant="outline">config</Badge>}
             {!hasCredentials && <Badge variant="secondary">no key</Badge>}

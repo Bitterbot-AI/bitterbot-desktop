@@ -18,7 +18,7 @@ const choice: LocalCandidate = {
   loaded: false,
   tools: false,
 };
-const opts = { restrict: true, tools: false, download: false };
+const opts = { restrict: true, tools: "off", download: false } as const;
 const test = {
   candidate: choice,
   window: 16384,

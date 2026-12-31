@@ -36,13 +36,37 @@ on the computer that runs the gateway.
    generated text through the agent loop. It doesn't send your files, conversation
    history or memories. A separate tool check uses a disposable verification code.
 4. Review the route and choose whether to allow a separate embedding download.
-   If the tool test passed, you can also allow read-only memory and agent status
-   tools. Existing guest, sandbox and tool policies still apply.
+   If the tool test passes, choose [tool access](#choose-tool-access) for this model.
 5. Choose your voice and whether to keep the gateway running. Select **Finish**.
    Keep the setup tab open while the gateway restarts. When **Open Chat** appears,
    send a message and check the active model in the chat picker. The latency
    in setup was measured before any service handoff. In restricted mode, use
    **Test chat** in **Models & Keys** to check the saved model from the running gateway.
+
+## Choose tool access
+
+In **Models & Keys**, select **Set up a local model** and choose the installed
+model. To keep your API default, choose **Add to Chat and keep my default**.
+After the test, select one of these settings for the model across conversations.
+
+| Choice                                        | Provider setting     | What it allows                                                                   |
+| --------------------------------------------- | -------------------- | -------------------------------------------------------------------------------- |
+| Chat without tools                            | `localTools: "off"`  | Chat only. This is the setup default and applies if the tool check fails.        |
+| Allow read-only memory and agent status tools | `localTools: "read"` | Memory search, retrieval, memory status and self state where permitted.          |
+| Use all permitted tools, like an API model    | `localTools: "full"` | The agent's normal tools, including discovery and use of tools loaded on demand. |
+
+Full access can include editing files, running commands and sending data to
+online services. Choose it only for a model and server you trust. Agent, guest,
+sandbox, approval and provider rules still apply. Restricting inference to a
+local model does not disconnect tools from the network. Tool selection and
+argument accuracy vary by model. The setup test checks one harmless round trip.
+
+Upgrades keep saved choices. Check the badge beside each local provider in
+**Models & Keys**. Changing chat models leaves memory indexing settings in place.
+For scripted installs, after testing, set the provider's mode explicitly, for
+example `bitterbot config set models.providers.local-ollama.localTools full`.
+Use your actual provider ID. Repeating non-interactive setup resets that model
+to chat only.
 
 ## Run the gateway in WSL and the model on Windows
 

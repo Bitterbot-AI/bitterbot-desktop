@@ -19,7 +19,7 @@ const choice: LocalCandidate = {
   window: 32768,
   digest: "original",
 };
-const options = { restrict: true, download: false, tools: false };
+const options = { restrict: true, download: false, tools: "off" } as const;
 const { config, provider } = configureLocalModel({}, choice, options);
 const entry = config.models!.providers![provider];
 const model = { ...entry.models[0], api: "ollama" as const, baseUrl: entry.baseUrl, provider };
@@ -29,6 +29,21 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 describe("explicit local inference", () => {
+  it.each(["off", "read", "full"] as const)(
+    "keeps %s independent of the inference restriction",
+    (tools) => {
+      const saved = configureLocalModel(config, choice, { ...options, tools });
+      expect(saved.provider).toBe(provider);
+      expect(saved.config.models?.localOnly).toEqual(config.models?.localOnly);
+      const parsed = ModelsConfigSchema.parse(saved.config.models);
+      expect(parsed.providers?.[provider].localTools).toBe(tools);
+      expect(entry.localTools).toBe("off");
+      expect(
+        ModelsConfigSchema.safeParse({ providers: { [provider]: { ...entry, localTools: "all" } } })
+          .success,
+      ).toBe(false);
+    },
+  );
   it.each([
     "http://127.0.0.1:11434",
     "http://localhost:8000/v1",

@@ -12,7 +12,10 @@ import { modelsHandlers } from "./models.js";
 vi.mock("../../config/config.js", () => ({
   loadConfig: () => ({
     models: {
-      providers: { "custom-local": { baseUrl: "http://127.0.0.1:1/v1", apiKey: "cfg-key" } },
+      providers: {
+        "custom-local": { baseUrl: "http://127.0.0.1:1/v1", apiKey: "cfg-key" },
+        "local-ollama": { baseUrl: "http://127.0.0.1:11434", auth: "none", localTools: "full" },
+      },
     },
   }),
 }));
@@ -116,6 +119,12 @@ describe("models.auth.list", () => {
     const custom = payload.providers.find((p) => p.provider === "custom-local")!;
     expect(custom.configKeyPresent).toBe(true);
     expect(custom.winningSource).toBe("models.json");
+    expect(payload.providers.find((p) => p.provider === "local-ollama")).toMatchObject({
+      keyless: true,
+      localTools: "full",
+      restricted: false,
+      profiles: [],
+    });
 
     // Write-only contract: no stored secret may appear anywhere in the payload.
     expect(JSON.stringify(payload)).not.toContain(SECRET);

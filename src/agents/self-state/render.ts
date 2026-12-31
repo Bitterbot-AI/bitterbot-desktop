@@ -1,4 +1,5 @@
 import type { BitterbotConfig } from "../../config/config.js";
+import { localToolCeiling } from "../local-route.js";
 import { CAPABILITIES } from "./registry.js";
 import type {
   Capability,
@@ -51,7 +52,7 @@ export function resolveCapability(
     capability.area === "tools" &&
     reading.state === "on" &&
     provider &&
-    config.models?.providers?.[provider]?.localTools
+    localToolCeiling(config, provider)
   ) {
     return {
       ...rest,
@@ -135,6 +136,6 @@ export function resolveSelfStateBlock(
   }
   return renderSelfStateBlock(
     resolveCapabilities(config, options),
-    config.models?.providers?.[options.modelProvider ?? ""]?.localTools,
+    localToolCeiling(config, options.modelProvider),
   );
 }

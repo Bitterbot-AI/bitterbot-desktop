@@ -74,6 +74,11 @@ describe("self_state tool", () => {
     expect((await parts(config, "tools")).find((p) => p.part === "web fetch")).toMatchObject({
       state: "on",
     });
+    config.models!.providers!.local.localTools = "full";
+    const full = createSelfStateTool({ config, modelProvider: "local" });
+    expect((await full!.execute("full", { area: "tools" })).details).toMatchObject({
+      parts: expect.arrayContaining([expect.objectContaining({ part: "web fetch", state: "on" })]),
+    });
   });
 
   it("is not offered to guests or without a config", () => {

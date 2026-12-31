@@ -7,6 +7,16 @@ export const LOCAL_RUNTIMES = {
 } as const;
 export type LocalRuntime = keyof typeof LOCAL_RUNTIMES;
 
+/** An additional restriction only. Full and legacy unconfigured routes use normal tool policy. */
+export function localToolCeiling(
+  config: BitterbotConfig | undefined,
+  provider: string | undefined,
+) {
+  const mode = provider ? config?.models?.providers?.[provider]?.localTools : undefined;
+  if (mode === undefined || mode === "full") return undefined;
+  return mode === "read" ? "read" : "off";
+}
+
 export function localLoginHint(runtime: LocalRuntime) {
   return runtime === "lmstudio"
     ? "In LM Studio, open App Settings → Developer. Turn on Developer mode to see Enable Local LLM Service, then enable it. Leave Model Server running on port 1234."
