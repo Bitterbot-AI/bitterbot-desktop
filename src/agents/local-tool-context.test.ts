@@ -31,6 +31,10 @@ describe("focused local requests", () => {
     );
     lookup.messages.push(result);
     expect(focusLocalTools(lookup).context.tools).toEqual([]);
+    lookup.messages[1] = { ...result, details: { ok: true, name: "write" } };
+    expect(focusLocalTools(lookup, [schema("write")]).context.messages.at(-1)?.content).toContain(
+      "exactly write",
+    );
     const chain = context("Call list_tools then use_tool and reply with only the result.");
     chain.messages.push(result);
     expect(focusLocalTools(chain).context).toBe(chain);
@@ -89,6 +93,33 @@ describe("focused local requests", () => {
     expect(exposed()).toEqual([]);
     input.messages[1] = { ...read, details: { status: "error" } };
     expect(exposed()).toEqual([]);
+  });
+  it("binds an exact copy check to a complete matching read and keeps its data out of instructions", () => {
+    const input = context("Read names.txt and write its exact contents to copy.txt.");
+    const value = "Sensitive test text\n";
+    const call = {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "one", name: "read", arguments: { path: "names.txt" } }],
+    } as Context["messages"][number];
+    const result = {
+      role: "toolResult" as const,
+      toolName: "read",
+      toolCallId: "one",
+      isError: false,
+      content: [{ type: "text" as const, text: value }],
+      timestamp: 2,
+    };
+    input.messages.push(call, result);
+    const projected = focusLocalTools(input);
+    expect(projected.expectedContent).toBe(value);
+    expect(projected.expectedPath).toBe("copy.txt");
+    expect(projected.context.messages.at(-1)?.content).not.toContain(value);
+    expect(projected.context.messages.at(-2)?.role).toBe("toolResult");
+    expect(input.messages.at(-1)).toEqual(result);
+    input.messages[2] = { ...result, details: { truncation: { truncated: true } } };
+    expect(focusLocalTools(input).context.tools).toEqual([]);
+    input.messages[2] = { ...result, toolCallId: "other" };
+    expect(focusLocalTools(input).context.tools).toEqual([]);
   });
   it.each(["workspace/Notes.txt", "../Notes.txt", "dir\\Notes.txt", "a folder named Notes.txt"])(
     "does not flatten user paths in %s",

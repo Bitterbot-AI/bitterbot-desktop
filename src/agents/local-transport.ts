@@ -110,6 +110,7 @@ export function localTransport(
       recoverEmptyToolTurn: toolTurn && context.messages.at(-1)?.role === "user",
       dispatchTarget: focused.dispatchTarget,
       expectedPath: focused.expectedPath,
+      expectedContent: focused.expectedContent,
       singleCall: toolTurn && focused.context.tools?.length === 1 && focused.context !== context,
       studioToolTurn:
         toolTurn && guided && runtime === "lmstudio" && Boolean(request.tools?.length),

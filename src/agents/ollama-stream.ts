@@ -289,6 +289,7 @@ export function createOllamaStreamFn(
     singleCall?: boolean;
     dispatchTarget?: string;
     expectedPath?: string;
+    expectedContent?: string;
     verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
@@ -550,6 +551,14 @@ export function createOllamaStreamFn(
             );
           }
           const target = local.dispatchTarget;
+          if (
+            local.expectedContent !== undefined &&
+            firstCall.function.arguments.content !== local.expectedContent
+          ) {
+            throw new Error(
+              "The model changed the source text during an exact copy. No file was written.",
+            );
+          }
           if (local.expectedPath && firstCall.function.arguments.path !== local.expectedPath) {
             throw new Error(
               "The local model changed the requested file path. No tool from this response ran.",

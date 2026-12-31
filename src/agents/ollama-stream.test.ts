@@ -526,9 +526,10 @@ describe("createOllamaStreamFn", () => {
       verify: async () => undefined,
       singleCall: true,
       expectedPath: "File.txt",
+      expectedContent: "data",
       recoverEmptyToolTurn: true,
     });
-    const frame = (path: string) =>
+    const frame = (path: string, content = "data") =>
       new Response(
         JSON.stringify({
           model: "m",
@@ -537,7 +538,7 @@ describe("createOllamaStreamFn", () => {
           message: {
             role: "assistant",
             content: "",
-            tool_calls: [{ function: { name: "write", arguments: { path, content: "data" } } }],
+            tool_calls: [{ function: { name: "write", arguments: { path, content } } }],
           },
         }),
       );
@@ -565,6 +566,13 @@ describe("createOllamaStreamFn", () => {
         errorMessage: expect.stringMatching(/file path/),
       });
       expect(request).toHaveBeenCalledTimes(4);
+      request.mockResolvedValueOnce(frame("File.txt", "placeholder"));
+      expect(await run()).toMatchObject({
+        stopReason: "error",
+        content: [],
+        errorMessage: expect.stringMatching(/source text/),
+      });
+      expect(request).toHaveBeenCalledTimes(5);
     } finally {
       vi.unstubAllGlobals();
     }
