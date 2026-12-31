@@ -290,6 +290,7 @@ export function createOllamaStreamFn(
     dispatchTarget?: string;
     expectedPath?: string;
     expectedContent?: string;
+    resultReference?: boolean;
     verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
@@ -551,6 +552,25 @@ export function createOllamaStreamFn(
             );
           }
           const target = local.dispatchTarget;
+          if (
+            local.resultReference &&
+            local.expectedContent !== undefined &&
+            local.expectedPath &&
+            firstCall.function.name === "write" &&
+            "source" in firstCall.function.arguments
+          ) {
+            const args = firstCall.function.arguments;
+            if (
+              args.source !== "result" ||
+              args.path !== local.expectedPath ||
+              Object.keys(args).length !== 2
+            ) {
+              throw new Error("Invalid local result reference. No tool from this response ran.");
+            }
+            // The model explicitly selected this result. Keep native arguments
+            // in the transcript and pass them through the ordinary policy path.
+            firstCall.function.arguments = { path: args.path, content: local.expectedContent };
+          }
           if (
             local.expectedContent !== undefined &&
             firstCall.function.arguments.content !== local.expectedContent

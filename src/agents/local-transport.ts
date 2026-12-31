@@ -8,7 +8,7 @@ import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "./ollama-stream.js
 
 // Keep the last instructions close to the request. Only describe tools that
 // survived filtering, without exposing the deferred registry or changing it.
-function localToolPrompt(context: Context): string {
+function localToolPrompt(context: Context, resultReference = false): string {
   const names = new Set(context.tools?.map((tool) => tool.name));
   return [
     context.systemPrompt,
@@ -16,6 +16,7 @@ function localToolPrompt(context: Context): string {
     names.has("read") &&
       'read takes {"path":"filename"}. Copy requested values verbatim from the result.',
     names.has("write") &&
+      !resultReference &&
       'write takes {"path":"filename","content":"exact text"}. Keep relative paths relative.',
     names.has("edit") &&
       'To replace A with B in a file, call edit with {"path":"filename","edits":[{"oldText":"A","newText":"B"}]}. Match the existing text exactly.',
@@ -101,9 +102,10 @@ export function localTransport(
       throw new Error("Local route changed during generation.");
     const toolTurn = provider.localTools === "full" && Boolean(context.tools?.length);
     const focused = toolTurn ? focusLocalTools(context, catalog) : { context };
+    const resultReference = focused.pendingStep && focused.expectedContent !== undefined;
     const request =
       toolTurn && focused.context.tools?.length
-        ? { ...focused.context, systemPrompt: localToolPrompt(focused.context) }
+        ? { ...focused.context, systemPrompt: localToolPrompt(focused.context, resultReference) }
         : focused.context;
     const transport = createOllamaStreamFn(selected.baseUrl, {
       ...settings,
@@ -114,6 +116,7 @@ export function localTransport(
       dispatchTarget: focused.dispatchTarget,
       expectedPath: focused.expectedPath,
       expectedContent: focused.expectedContent,
+      resultReference,
       singleCall: toolTurn && focused.context.tools?.length === 1 && focused.context !== context,
       studioToolTurn:
         toolTurn && guided && runtime === "lmstudio" && Boolean(request.tools?.length),

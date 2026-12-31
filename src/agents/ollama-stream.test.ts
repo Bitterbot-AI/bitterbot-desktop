@@ -578,6 +578,59 @@ describe("createOllamaStreamFn", () => {
     }
   });
 
+  it("only resolves a complete native result reference on the bound write step", async () => {
+    const invoke = async (args: Record<string, unknown>) => {
+      const fn = createOllamaStreamFn("http://localhost", {
+        compatible: false,
+        verify: async () => undefined,
+        singleCall: true,
+        resultReference: true,
+        expectedPath: "copy.txt",
+        expectedContent: "actual\n",
+      });
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(
+            JSON.stringify({
+              model: "m",
+              done: true,
+              done_reason: "stop",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [{ function: { name: "write", arguments: args } }],
+              },
+            }),
+          ),
+      );
+      return (
+        await fn({ id: "m", api: "ollama", provider: "local" } as Parameters<typeof fn>[0], {
+          messages: [],
+          tools: [{ name: "write", description: "", parameters: { type: "object" } }] as Parameters<
+            typeof fn
+          >[1]["tools"],
+        })
+      ).result();
+    };
+    const valid = { path: "copy.txt", source: "result" };
+    try {
+      expect((await invoke(valid)).content).toMatchObject([
+        { name: "write", arguments: { path: "copy.txt", content: "actual\n" } },
+      ]);
+      for (const args of [
+        { ...valid, source: "file" },
+        { ...valid, path: "other.txt" },
+        { ...valid, content: "fake" },
+        { path: "copy.txt" },
+        { ...valid, file_path: "copy.txt" },
+      ]) {
+        expect(await invoke(args)).toMatchObject({ stopReason: "error", content: [] });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("normalizes /v1 baseUrl and maps maxTokens + signal", async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {

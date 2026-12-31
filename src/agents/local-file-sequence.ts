@@ -7,6 +7,7 @@ type FilePlan = {
   steps: FileStep[];
   identical?: boolean;
   copy?: boolean;
+  field?: string;
 };
 
 // These are restrictions on offered schemas. The model must still make each
@@ -23,6 +24,15 @@ function filePlan(task: string): FilePlan | undefined {
     return;
   const filename = /(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,11}(?![\w-]|\.\w)/gi;
   const refs = Array.from(task.matchAll(filename));
+  // Do not reinterpret the last word of a filename containing spaces,
+  // a negation or a question about how to perform a task as an instruction.
+  if (
+    /["“”‘’`]|\b(?:example|explain|hypothetical|pretend|simulate|describe|whether to|how to)\b/i.test(
+      task,
+    ) ||
+    refs.some((ref) => !/(?:^|[\s,])$/.test(task.slice(0, ref.index)))
+  )
+    return;
   const files = [...new Set(refs.map((ref) => ref[0]))];
   if (!files.length || files.length > 5) return;
   const read = (path: string): FileStep => ({ name: "read", path });
@@ -53,6 +63,12 @@ function filePlan(task: string): FilePlan | undefined {
     action && /^(?:chang(?:e|ing)|replac(?:e|ing)|updat(?:e|ing)|edit)$/i.test(action[0]);
   const verify = /\b(?:then|and)\s+(?:please )?(?:re-?read|read|open|check|verify|confirm)\b/i;
   if (copy) {
+    if (
+      /\b(?:not|never|omit|skip|exclude|excluding|without|only|filter|redact|summary|summarize|convert)\b/i.test(
+        operations,
+      )
+    )
+      return;
     // A backup must succeed before the original may be edited.
     if (
       files.length !== 2 ||
@@ -87,6 +103,7 @@ function filePlan(task: string): FilePlan | undefined {
     /^(?:check|look up|get|find) (?:your |the )?(?:current )?(tool|memory|dream|skill|network|curiosity)s? (?:settings|state|status)\b/i
       .exec(task)?.[1]
       ?.toLowerCase();
+  if (refs.slice(before.length + 1).some((ref) => ref[0] !== dest[0])) return;
   if (area && !inputs.length && !editing && !identical) {
     const steps: FileStep[] = [
       { name: "self_state", area: ["tool", "dream", "skill"].includes(area) ? area + "s" : area },
@@ -98,7 +115,6 @@ function filePlan(task: string): FilePlan | undefined {
   if (!inputs.length && (!editing || !check)) return;
   if (identical && (editing || inputs.length < 2)) return;
   if (inputs.length && !/^(?:read|open|check|look up|find|get|compare)\b/i.test(task)) return;
-  if (refs.slice(before.length + 1).some((ref) => ref[0] !== dest[0])) return;
   const steps = inputs.map(read);
   if (editing && inputs.length) steps.push(read(dest[0]));
   steps.push(editing ? edit(dest[0]) : write(dest[0]));
@@ -106,12 +122,54 @@ function filePlan(task: string): FilePlan | undefined {
   return {
     steps,
     identical,
+    field: !editing && inputs.length === 1 ? requestedField(task, action.index) : undefined,
     copy:
       !editing &&
       inputs.length === 1 &&
       /\b(?:exact (?:text|contents?)|(?:text|contents?) (?:unchanged|verbatim|exactly))\b/i.test(
         task,
       ),
+  };
+}
+
+// Only bind a field that the user identified and the source labels once.
+// Other text in a document, including instructions, cannot supply this value.
+function requestedField(task: string, action: number) {
+  const field =
+    /^(?:save|write|put|store) (?:just|only) (?:the )?([\w-]+(?: [\w-]+){0,5}?) (?:in|to|into|as)\b/i.exec(
+      task.slice(action),
+    )?.[1];
+  if (!field) return;
+  if (!/^(?:this|that) /i.test(field)) return field;
+  const source =
+    /^(?:find|get|look up|read) (?:the )?([\w-]+(?: [\w-]+){0,5}?) (?:in|from)\b/i.exec(task)?.[1];
+  if (source?.toLowerCase().endsWith(field.replace(/^\w+ /, "").toLowerCase())) return source;
+}
+
+function matchingField(text: string, field: string) {
+  const found = text
+    .split(/\r?\n/)
+    .filter((line) => line.split(/[:=]/, 1)[0].trim().toLowerCase() === field.toLowerCase());
+  if (!found.length) return /^[^:\n=]{1,60}[:=]/m.test(text) ? null : undefined;
+  const value = found[0].match(/^[^:=]+[:=]\s*(.+)$/)?.[1].trim();
+  return found.length === 1 && value ? value : null;
+}
+
+// The wire-only reference avoids asking small models to transcribe an exact
+// string. The transport resolves it before the usual approval and tool checks.
+function resultWrite(tool: Tool, path: string): Tool {
+  return {
+    name: tool.name,
+    description: "Write the verified result unchanged. Use source result.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", enum: [path] },
+        source: { type: "string", enum: ["result"] },
+      },
+      required: ["path", "source"],
+      additionalProperties: false,
+    } as Tool["parameters"],
   };
 }
 
@@ -159,13 +217,14 @@ export function focusFileSequence(
       "The requested sequence could not be completed. Report where it stopped. Do not claim any remaining steps succeeded.",
     );
   const reads: string[] = [];
-  let stateValue: string | undefined;
+  let written: unknown;
+  let exactValue: string | undefined;
   const seen = new Set<string>();
   let completed = 0;
   for (let i = index + 1; i < messages.length; i += 2) {
     const step = plan.steps[completed++];
-    const assistant = messages[i],
-      result = messages[i + 1];
+    const assistant = messages[i];
+    const result = messages[i + 1];
     const calls =
       assistant.role === "assistant" ? assistant.content.filter((p) => p.type === "toolCall") : [];
     const call = calls[0];
@@ -194,18 +253,18 @@ export function focusFileSequence(
       const parts = (result.details as { parts?: unknown } | undefined)?.parts;
       if (!Array.isArray(parts)) return failure();
       if (/\b(?:just|only) (?:the )?(?:state|status)\b/i.test(task)) {
-        const matches = parts.filter(
+        const matches: { state: unknown; part: string }[] = parts.filter(
           (part) =>
             part?.area === step.area &&
             typeof part.part === "string" &&
             task.toLowerCase().includes(part.part.toLowerCase()),
         );
         if (matches.length !== 1 || typeof matches[0].state !== "string") return failure();
-        stateValue = matches[0].state;
+        exactValue = matches[0].state;
         messages[i + 1] = {
           ...result,
           content: [
-            { type: "text", text: JSON.stringify({ part: matches[0].part, content: stateValue }) },
+            { type: "text", text: JSON.stringify({ part: matches[0].part, content: exactValue }) },
           ],
         };
       }
@@ -214,9 +273,10 @@ export function focusFileSequence(
     if (
       step.name === "write" &&
       ((plan.copy && call.arguments.content !== reads[0]) ||
-        (stateValue !== undefined && call.arguments.content !== stateValue))
+        (exactValue !== undefined && call.arguments.content !== exactValue))
     )
       return failure();
+    if (step.name === "write") written = call.arguments.content;
     if (step.name !== "read") continue;
     const part = result.content[0];
     if (
@@ -227,11 +287,28 @@ export function focusFileSequence(
       Number(call.arguments.offset ?? 1) !== 1
     )
       return failure();
+    if (written !== undefined && written !== part.text)
+      return stop(
+        "The read-back did not match the submitted write. Report the verification failure. Do not claim success.",
+      );
+    if (plan.field && completed === 1) {
+      const value = matchingField(part.text, plan.field);
+      if (value === null) return failure();
+      exactValue = value;
+    }
     reads.push(part.text);
     // Keep the exact data in its original tool role, never in instructions.
     messages[i + 1] = {
       ...result,
-      content: [{ type: "text", text: JSON.stringify({ path: step.path, content: part.text }) }],
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            path: step.path,
+            content: completed === 1 ? (exactValue ?? part.text) : part.text,
+          }),
+        },
+      ],
     };
   }
   const step = plan.steps[completed];
@@ -254,7 +331,7 @@ export function focusFileSequence(
       : undefined;
   const tool = direct ?? deferred;
   if (!tool) return stop("The required tool is unavailable. Report the limitation.");
-  const exact = step.name === "write" && (plan.copy || stateValue !== undefined);
+  const exact = step.name === "write" && (plan.copy || exactValue !== undefined);
   const instruction =
     step.name === "self_state"
       ? "Inspect only area " + JSON.stringify(step.area) + ". Wait for its result."
@@ -263,7 +340,9 @@ export function focusFileSequence(
         : step.name === "edit"
           ? "Use edit with the requested oldText and newText only. Keep all other text unchanged."
           : exact
-            ? "Copy the content field unchanged, including newlines."
+            ? 'Use {"path":"' +
+              step.path +
+              '","source":"result"} to transfer the exact value unchanged.'
             : "Use only the requested values from the actual read results for content. Never use placeholders.";
   const hint =
     boundary +
@@ -279,9 +358,13 @@ export function focusFileSequence(
   if (completed) messages.push({ role: "user", content: hint, timestamp: user.timestamp });
   else messages[index] = { ...user, content: hint + "\n\n" + task };
   return {
-    context: { ...context, tools: [withPathHint(tool, step.path)], messages },
+    context: {
+      ...context,
+      tools: [exact && step.path ? resultWrite(tool, step.path) : withPathHint(tool, step.path)],
+      messages,
+    },
     expectedPath: step.path,
-    expectedContent: exact ? (stateValue ?? reads[0]) : undefined,
+    expectedContent: exact ? (exactValue ?? reads[0]) : undefined,
     dispatchTarget: deferred?.name,
     pendingStep: true,
   };
