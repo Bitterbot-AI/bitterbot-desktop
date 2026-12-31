@@ -20,6 +20,14 @@ WSL2 registers a Windows logon task that starts a crash supervisor in the
 distro, with `bitterbot gateway status` and `bitterbot doctor` reporting on it.
 See [running in the background](/gateway/background-process#wsl2-without-systemd).
 
+## Use a local Windows model
+
+Start Ollama or the LM Studio server on Windows and keep its default port.
+In WSL, run `bitterbot onboard` and choose **Run a local model**. The gateway
+checks Linux first, then Windows if that port is closed. See
+[local models in WSL](/gateway/local-models#run-the-gateway-in-wsl-and-the-model-on-windows)
+for setup and troubleshooting.
+
 ## Install with install.ps1 (WSL2)
 
 Open **PowerShell** (not Ubuntu/WSL) and run this (no administrator needed):

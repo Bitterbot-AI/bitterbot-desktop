@@ -2,6 +2,7 @@ import { discoverLocalModels, listLocalModels } from "../agents/local-inventory.
 import { LOCAL_RUNTIMES } from "../agents/local-route.js";
 import { configureLocalModel, testLocalModel, type LocalTest } from "../agents/local-setup.js";
 import type { BitterbotConfig } from "../config/types.js";
+import { isWSLSync } from "../infra/wsl.js";
 import { applyLocalOnlyPreset } from "./onboarding.first-boot.js";
 import { WizardCancelledError, type WizardPrompter, type WizardSelectOption } from "./prompts.js";
 
@@ -10,7 +11,12 @@ const help = [
   "Choose one app on the computer that runs Bitterbot. Check the model’s license, size and memory needs before downloading.",
   "Ollama • Open Ollama and download a chat model, or run ollama pull qwen3:4b in a terminal. Keep Ollama running on port 11434. Get it at https://ollama.com/download",
   "LM Studio • Download a chat model such as Qwen3 4B Instruct 2507. In Developer, start the local server on port 1234. Leave the model unloaded for automatic setup. Get it at https://lmstudio.ai/download",
-  "Then choose Check again. Docker and WSL can have separate networks. For a different address or a server that needs a key, run bitterbot onboard --no-browser --flow manual.",
+  ...(isWSLSync()
+    ? [
+        "You can run either app on Windows. Bitterbot checks Windows automatically if the Linux port is closed. Leave Windows interoperability enabled in WSL.",
+      ]
+    : []),
+  "Then choose Check again. For a different address or a server that needs a key, run bitterbot onboard --no-browser --flow manual.",
 ].join("\n\n");
 
 function localBase(base: BitterbotConfig, existing: boolean) {
@@ -104,6 +110,7 @@ export async function chooseLocalModel(
       label: m.id,
       hint: [
         LOCAL_RUNTIMES[m.runtime].name,
+        m.connection === "windows" ? "Windows" : null,
         current === i ? "Current selection" : null,
         m.loaded === undefined ? null : m.loaded ? "Loaded" : "Installed",
         m.window

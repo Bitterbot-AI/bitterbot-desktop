@@ -10,6 +10,7 @@ import type {
 } from "@mariozechner/pi-ai";
 import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
 import { compatibleBody, compatibleChunks } from "./local-compatible.js";
+import type { ModelConnection } from "./local-wsl.js";
 
 export const OLLAMA_NATIVE_BASE_URL = "http://127.0.0.1:11434";
 
@@ -282,7 +283,7 @@ export function createOllamaStreamFn(
   local?: {
     compatible: boolean;
     includeUsage?: boolean;
-    verify: (signal?: AbortSignal) => Promise<void>;
+    verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
   const chatUrl = local?.compatible
@@ -322,8 +323,8 @@ export function createOllamaStreamFn(
           options: ollamaOptions,
         };
 
+        const connection = await local?.verify(options?.signal);
         if (local) {
-          await local.verify(options?.signal);
           ollamaOptions.num_predict = Math.min(
             options?.maxTokens ?? model.maxTokens,
             model.maxTokens,
@@ -337,7 +338,9 @@ export function createOllamaStreamFn(
           headers.Authorization = `Bearer ${options.apiKey}`;
         }
 
-        const response = await fetch(chatUrl, {
+        const send =
+          connection === "windows" ? (await import("./local-wsl.js")).fetchWindowsModel : fetch;
+        const response = await send(chatUrl, {
           method: "POST",
           headers,
           redirect: "error",

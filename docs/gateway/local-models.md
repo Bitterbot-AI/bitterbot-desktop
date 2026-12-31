@@ -44,6 +44,26 @@ on the computer that runs the gateway.
    in setup was measured before any service handoff. In restricted mode, use
    **Test chat** in **Models & Keys** to check the saved model from the running gateway.
 
+## Run the gateway in WSL and the model on Windows
+
+Install the model once in Ollama or LM Studio on Windows. Keep the server
+on its default loopback address and run `bitterbot onboard` inside WSL.
+Choose **Run a local model**. Models reached through Windows have a **Windows**
+label. You can use one app in Linux and the other in Windows.
+
+Bitterbot checks each Linux port first. If the connection is refused, it
+uses Windows' built-in `curl.exe` through WSL interoperability to check
+the same port on Windows. Leave Windows interoperability and the Windows
+drive mount enabled. You can keep the firewall and WSL networking defaults.
+No forwarding service, host IP or second model download is needed.
+
+Existing guided connections work after upgrading and restarting the gateway.
+Bitterbot verifies the saved model before sending chat and keeps the same
+connection through loading and generation. A Linux server that responds,
+even with a key error, takes precedence. If the wrong model appears, check
+for a Linux server or older forwarding helper on that port. For a server
+with authentication or a custom address, use manual setup.
+
 ## Start again after a Windows reboot
 
 Select **Keep Bitterbot running in the background** during setup, or run
@@ -186,8 +206,8 @@ The context value is an operator budget for compatible servers.
 ```
 
 Keyless connections accept loopback or private IPv4 addresses, with no
-credentials, custom headers, query strings or redirects. In Docker, WSL or
-a VM, loopback may be a different machine. Use a reachable private address
+credentials, custom headers, query strings or redirects. With manual endpoints
+in Docker, WSL or a VM, loopback may be a different machine. Use a reachable private address
 or an authenticated proxy. Keep unauthenticated inference ports off public
 networks.
 

@@ -2,6 +2,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { isHostedTag, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
+import {
+  connectionRefused,
+  fetchLocalMetadata,
+  interopHelp,
+  type ModelConnection,
+} from "./local-wsl.js";
 
 const id = z
   .string()
@@ -63,6 +69,8 @@ const loaded = z.object({
 
 export type LocalCandidate = {
   runtime: LocalRuntime;
+  /** Held for the whole verification, never a global routing decision. */
+  connection?: ModelConnection;
   id: string;
   digest?: string;
   studio?: ModelDefinitionConfig["localStudio"];
@@ -77,13 +85,24 @@ export type LocalInventory = {
   problem?: string;
 };
 
+type InventoryOptions = {
+  signal?: AbortSignal;
+  starting?: boolean;
+  connection?: ModelConnection;
+};
+
 async function request(
   runtime: LocalRuntime,
   path: string,
-  signal?: AbortSignal,
-  payload?: { model: string; context_length?: number },
-  starting = false,
-): Promise<unknown> {
+  {
+    signal,
+    payload,
+    starting,
+    connection,
+  }: InventoryOptions & {
+    payload?: { model: string; context_length?: number };
+  },
+) {
   const url = new URL(path, LOCAL_RUNTIMES[runtime].baseUrl);
   // Ollama may refresh GPU availability here after idle eviction. Keep
   // discovery fast, but give the post-test allocation check more time.
@@ -103,22 +122,25 @@ async function request(
       const timeout = AbortSignal.timeout(
         path === "/api/v1/models/load" ? 120_000 : path === "/api/ps" ? 10000 : 4000,
       );
-      const res = await fetch(url.href, {
-        redirect: "error",
-        credentials: "omit",
-        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-        ...(payload
-          ? {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(payload),
-            }
-          : {}),
-      });
-      return await readResponse(res);
+      const result = await fetchLocalMetadata(
+        url.href,
+        {
+          redirect: "error",
+          credentials: "omit",
+          signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+          ...(payload
+            ? {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(payload),
+              }
+            : {}),
+        },
+        connection,
+      );
+      return { data: await readResponse(result.response), connection: result.connection };
     } catch (err) {
-      const code = (err as { cause?: { code?: string } })?.cause?.code;
-      if (code !== "ECONNREFUSED" || attempt >= attempts) throw err;
+      if (!connectionRefused(err) || attempt >= attempts) throw err;
       await delay(1000, undefined, { signal });
     }
   }
@@ -151,23 +173,29 @@ async function readResponse(res: Response): Promise<unknown> {
 
 export async function listLocalModels(
   runtime: LocalRuntime,
-  signal?: AbortSignal,
-  mode?: "dispatch",
+  options: InventoryOptions = {},
 ): Promise<LocalInventory> {
   try {
     const candidates: LocalCandidate[] = [];
+    const result = await request(
+      runtime,
+      runtime === "ollama" ? "/api/tags" : "/api/v1/models",
+      options,
+    );
     if (runtime === "ollama") {
-      const data = tags.parse(
-        await request(runtime, "/api/tags", signal, undefined, mode === "dispatch"),
-      );
+      const data = tags.parse(result.data);
       for (const m of data.models) {
         if (!m || isHostedTag(m.name) || m.remote_host || m.remote_model) continue;
-        candidates.push({ runtime, id: m.name, digest: m.digest, bytes: m.size });
+        candidates.push({
+          runtime,
+          connection: result.connection,
+          id: m.name,
+          digest: m.digest,
+          bytes: m.size,
+        });
       }
     } else {
-      const data = studio.parse(
-        await request(runtime, "/api/v1/models", signal, undefined, mode === "dispatch"),
-      );
+      const data = studio.parse(result.data);
       for (const m of data.models) {
         if (!m || isHostedTag(m.key)) continue;
         const instances = m.loaded_instances.length ? m.loaded_instances : [undefined];
@@ -175,6 +203,7 @@ export async function listLocalModels(
           if (instance && isHostedTag(instance.id)) continue;
           candidates.push({
             runtime,
+            connection: result.connection,
             id: instance?.id ?? m.key,
             studio: { key: m.key, variant: m.selected_variant, sizeBytes: m.size_bytes },
             loaded: Boolean(instance),
@@ -210,7 +239,8 @@ export async function listLocalModels(
       runtime,
       candidates: [],
       problem:
-        err instanceof Error && err.message.startsWith("This server")
+        err instanceof Error &&
+        (err.message.startsWith("This server") || err.message === interopHelp)
           ? err.message
           : runtime === "ollama"
             ? "Server unavailable. Open Ollama on the gateway computer (port 11434) and retry."
@@ -224,7 +254,15 @@ export async function inspectLocalModel(
   signal?: AbortSignal,
 ): Promise<LocalCandidate> {
   if (candidate.runtime === "lmstudio") return candidate;
-  const data = details.parse(await request("ollama", "/api/show", signal, { model: candidate.id }));
+  const data = details.parse(
+    (
+      await request("ollama", "/api/show", {
+        signal,
+        payload: { model: candidate.id },
+        connection: candidate.connection,
+      })
+    ).data,
+  );
   if (data.remote_host || data.remote_model || !data.capabilities.includes("completion")) {
     throw new Error("Choose an installed local chat model.");
   }
@@ -245,13 +283,21 @@ const loadResponse = z.object({
 });
 const loading = new Map<string, Promise<void>>();
 
-async function loadStudioModel(key: string, window: number, signal?: AbortSignal) {
+async function loadStudioModel(
+  key: string,
+  window: number,
+  signal?: AbortSignal,
+  connection?: ModelConnection,
+) {
   try {
     const data = loadResponse.parse(
-      await request("lmstudio", "/api/v1/models/load", signal, {
-        model: key,
-        context_length: window,
-      }),
+      (
+        await request("lmstudio", "/api/v1/models/load", {
+          signal,
+          connection,
+          payload: { model: key, context_length: window },
+        })
+      ).data,
     );
     if (data.instance_id !== key) throw new Error(studioLoadError);
   } catch {
@@ -264,17 +310,17 @@ async function loadStudioModel(key: string, window: number, signal?: AbortSignal
 // advertised. Only wake the exact library entry chosen in setup. Never replace
 // a running instance or silently substitute a library key for a custom alias.
 export async function verifyStudioModel(
-  selected: Pick<LocalCandidate, "id" | "studio">,
+  selected: Pick<LocalCandidate, "id" | "studio" | "connection">,
   window: number,
   mode: "dispatch" | "confirm" | "finish",
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  const { candidates, problem } = await listLocalModels(
-    "lmstudio",
+  const { candidates, problem } = await listLocalModels("lmstudio", {
     signal,
-    mode === "dispatch" ? mode : undefined,
-  );
+    starting: mode === "dispatch",
+    connection: selected.connection,
+  });
   signal?.throwIfAborted();
   const match = candidates.find((c) => c.id === selected.id);
   const saved = selected.studio;
@@ -296,7 +342,7 @@ export async function verifyStudioModel(
         " context tokens for this connection. Check the loaded context or choose another model.",
     );
   }
-  if (match.loaded) return;
+  if (match.loaded) return match.connection;
   if (saved?.key !== selected.id || mode === "confirm") {
     throw new Error(
       "LM Studio needs the selected instance loaded with the tested context. Load it or repeat local setup.",
@@ -304,15 +350,19 @@ export async function verifyStudioModel(
   }
   // A previous successful probe can expire from GPU memory during the wizard.
   // Only dispatch needs a live allocation. Saving the settings must not load it.
-  if (mode === "finish") return;
-  let pending = loading.get(saved.key);
+  if (mode === "finish") return match.connection;
+  const loadKey = match.connection + ":" + saved.key;
+  let pending = loading.get(loadKey);
   if (!pending) {
-    pending = loadStudioModel(saved.key, window, signal).finally(() => loading.delete(saved.key));
-    loading.set(saved.key, pending);
+    pending = loadStudioModel(saved.key, window, signal, match.connection).finally(() =>
+      loading.delete(loadKey),
+    );
+    loading.set(loadKey, pending);
   }
   await pending;
   // Read back the effective allocation and identity before sending any text.
-  await verifyStudioModel(selected, window, "confirm", signal);
+  await verifyStudioModel({ ...selected, connection: match.connection }, window, "confirm", signal);
+  return match.connection;
 }
 
 export async function confirmLocalModel(
@@ -322,7 +372,9 @@ export async function confirmLocalModel(
   options?: { allowIdle?: boolean },
 ) {
   if (candidate.runtime === "ollama") {
-    const state = loaded.parse(await request("ollama", "/api/ps", signal));
+    const state = loaded.parse(
+      (await request("ollama", "/api/ps", { signal, connection: candidate.connection })).data,
+    );
     if (options?.allowIdle && !state.models.some((m) => m.name === candidate.id)) return;
     const instance = state.models.find(
       (m) => m.name === candidate.id && (!m.digest || m.digest === candidate.digest),
@@ -340,8 +392,8 @@ export async function confirmLocalModel(
 
 export async function discoverLocalModels(signal?: AbortSignal) {
   const [ollama, studio] = await Promise.all([
-    listLocalModels("ollama", signal),
-    listLocalModels("lmstudio", signal),
+    listLocalModels("ollama", { signal }),
+    listLocalModels("lmstudio", { signal }),
   ]);
   // Bound work on large libraries. Inspect later pages only when the owner picks a tag.
   const choices = ollama.candidates.slice(0, 8);

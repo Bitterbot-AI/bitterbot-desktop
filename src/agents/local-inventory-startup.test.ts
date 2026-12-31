@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listLocalModels } from "./local-inventory.js";
 
+vi.mock("../infra/wsl.js", () => ({ isWSLSync: () => false }));
+
 const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
 
 describe("sign-in model server readiness", () => {
@@ -20,7 +22,7 @@ describe("sign-in model server readiness", () => {
         .spyOn(globalThis, "fetch")
         .mockRejectedValueOnce(refused)
         .mockResolvedValueOnce(Response.json({ models: [] }));
-      expect(await listLocalModels(runtime, undefined, "dispatch")).toMatchObject({
+      expect(await listLocalModels(runtime, { starting: true })).toMatchObject({
         problem: "No eligible local models found.",
       });
       expect(fetch).toHaveBeenCalledTimes(2);
@@ -36,20 +38,16 @@ describe("sign-in model server readiness", () => {
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockRejectedValueOnce(refused);
     expect((await listLocalModels("ollama")).problem).toContain("Open Ollama");
-    expect((await listLocalModels("ollama", undefined, "dispatch")).problem).toContain(
-      "needs a key",
-    );
+    expect((await listLocalModels("ollama", { starting: true })).problem).toContain("needs a key");
     vi.spyOn(process, "uptime").mockReturnValue(181);
-    expect((await listLocalModels("lmstudio", undefined, "dispatch")).problem).toContain(
-      "Developer",
-    );
+    expect((await listLocalModels("lmstudio", { starting: true })).problem).toContain("Developer");
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("cancels a pending retry without sending a second request", async () => {
     const abort = new AbortController();
     const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(refused);
-    const pending = listLocalModels("lmstudio", abort.signal, "dispatch");
+    const pending = listLocalModels("lmstudio", { signal: abort.signal, starting: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
     abort.abort();
     await pending;

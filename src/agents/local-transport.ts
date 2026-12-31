@@ -2,12 +2,14 @@ import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { Api, Model } from "@mariozechner/pi-ai";
 import type { BitterbotConfig } from "../config/types.js";
 import { checkedModel, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
+import type { ModelConnection } from "./local-wsl.js";
 import { createOllamaStreamFn, OLLAMA_NATIVE_BASE_URL } from "./ollama-stream.js";
 
 /** The same adapter serves chat, compaction, Doctor and attributed jobs. */
 export function localTransport(
   cfg: BitterbotConfig | undefined,
   model: Model<Api>,
+  connection?: ModelConnection,
 ): StreamFn | undefined {
   const provider = cfg?.models?.providers?.[model.provider];
   if (provider?.auth !== "none") {
@@ -39,14 +41,22 @@ export function localTransport(
       if (!guided) return;
       const { listLocalModels, inspectLocalModel, verifyStudioModel } =
         await import("./local-inventory.js");
+      // Only a guided, identity-checked route may move across the WSL boundary.
+      const route = (runtime === "lmstudio" ? studio : digest || pin?.digest)
+        ? connection
+        : "direct";
       if (runtime === "lmstudio")
         return verifyStudioModel(
-          { id: selected.id, studio },
+          { id: selected.id, studio, connection: route },
           selected.contextWindow,
           "dispatch",
           signal,
         );
-      const { candidates, problem } = await listLocalModels(runtime, signal, "dispatch");
+      const { candidates, problem } = await listLocalModels(runtime, {
+        signal,
+        starting: true,
+        connection: route,
+      });
       const match = candidates.find((c) => c.id === selected.id);
       if (
         !match ||
@@ -58,6 +68,7 @@ export function localTransport(
           problem ?? "The local model changed or was removed. Test it again in Models & Keys.",
         );
       }
+      return match.connection;
     },
   });
   return (target, context, options) => {

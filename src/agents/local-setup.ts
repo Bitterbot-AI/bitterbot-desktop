@@ -127,7 +127,7 @@ export async function recheckLocalTest(test: LocalTest) {
   const { candidate, window } = test;
   if (candidate.runtime === "lmstudio")
     return confirmLocalModel(candidate, window, undefined, { allowIdle: true });
-  const inventory = await listLocalModels(candidate.runtime);
+  const inventory = await listLocalModels(candidate.runtime, { connection: candidate.connection });
   const match = inventory.candidates.find(
     (c) => c.id === candidate.id && c.digest === candidate.digest,
   );
@@ -194,7 +194,7 @@ async function probeLocalModel(
     if (!model) throw new Error(error);
     const window = model.contextWindow;
     if ((candidate.window ?? 0) < window) throw new Error("The loaded context is too small.");
-    const stream = localTransport(config, model);
+    const stream = localTransport(config, model, candidate.connection);
     if (!stream) throw new Error("Missing local transport.");
     const run = async (prompt: string, tools: AgentTool[], timeout: number) => {
       const systemPrompt = buildEmbeddedSystemPrompt({
