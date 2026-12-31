@@ -249,9 +249,15 @@ export function focusFileSequence(
       ],
     },
   });
+  // A closed sequence has no next action. Report the observed outcome
+  // directly so the model cannot promise retries or claim a skipped write.
+  const blocked = (terminalNotice: string) => ({
+    context: { ...context, tools: [] },
+    terminalNotice,
+  });
   const failure = () =>
-    stop(
-      "The requested sequence could not be completed. Report where it stopped. Do not claim any remaining steps succeeded.",
+    blocked(
+      "Bitterbot stopped because it could not verify the preceding tool result. No further steps ran.",
     );
   const reads: string[] = [];
   let written: unknown;
@@ -286,8 +292,10 @@ export function focusFileSequence(
       | { ok?: boolean; status?: string; truncation?: unknown }
       | undefined;
     if (result.isError || details?.ok === false || details?.status === "error")
-      return stop(
-        "The " + step.name + " step failed. Report that failure. Later steps did not run.",
+      return blocked(
+        step.name === "read"
+          ? "Bitterbot could not read " + step.path + ". No further steps ran."
+          : "The " + step.name + " step failed. Bitterbot stopped before the next step.",
       );
     if (step.name === "self_state") {
       const parts = (result.details as { parts?: unknown } | undefined)?.parts;
@@ -328,14 +336,20 @@ export function focusFileSequence(
     )
       return failure();
     if (written !== undefined && written !== part.text)
-      return stop(
-        "The read-back did not match the submitted write. Report the verification failure. Do not claim success.",
+      return blocked(
+        "Bitterbot could not verify the write. The contents of " +
+          step.path +
+          " differ from the submitted text.",
       );
     if (plan.field && completed === 1) {
       const value = matchingField(part.text, plan.field);
       if (value === null)
-        return stop(
-          "The requested field is missing, blank or ambiguous. Report this. No file was written.",
+        return blocked(
+          "Bitterbot could not identify a single nonempty value for " +
+            plan.field +
+            " in " +
+            step.path +
+            ". No file was written.",
         );
       exactValue = value;
     }
@@ -366,21 +380,20 @@ export function focusFileSequence(
     plan.identical &&
     reads.some((text) => !text.trim() || text.trim() !== reads[0].trim())
   )
-    return stop(
-      "The inputs differ. The requested condition was not met. No change was made. Report this.",
-    );
+    return blocked("The inputs are different or empty. Bitterbot left the files unchanged.");
   const direct = context.tools?.find((t) => t.name === step.name);
   const deferred =
     step.name === "self_state" && !direct && context.tools?.some((t) => t.name === "use_tool")
       ? catalog?.find((t) => t.name === step.name)
       : undefined;
   const tool = direct ?? deferred;
-  if (!tool) return stop("The required tool is unavailable. Report the limitation.");
+  if (!tool)
+    return blocked("The required tool is unavailable. Bitterbot stopped before this step.");
   const exact = step.name === "write" && (plan.copy || exactValue !== undefined);
   const edit = step.name === "edit" ? literalEdit(task, reads) : undefined;
   if (edit && reads.at(-1)?.split(edit.oldText).length !== 2)
-    return stop(
-      "The requested text is absent or not unique. Report the problem. No edit was applied.",
+    return blocked(
+      "Bitterbot could not find a unique match in " + step.path + ". No edit was applied.",
     );
   const instruction = edit
     ? "Replace only the specified word. Use " +

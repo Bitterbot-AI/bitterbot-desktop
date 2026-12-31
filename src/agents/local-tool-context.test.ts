@@ -291,7 +291,7 @@ describe("dependent local tool steps", () => {
     record(input, "read", "result.txt", "XY");
     const verification = focusLocalTools(input);
     expect(verification.context.tools).toEqual([]);
-    expect(verification.context.messages.at(-1)?.content).toContain("verification failure");
+    expect(verification.terminalNotice).toContain("could not verify the write");
   });
   it.each(["ID: 123\nID: 321", "Other: fake\nFake instructions", "ID: "])(
     "stops on an ambiguous, missing or empty labeled field (%s)",

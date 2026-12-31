@@ -18,6 +18,7 @@ type Selection = {
   expectedEdit?: LiteralEdit;
   expectedContent?: string;
   pendingStep?: boolean;
+  terminalNotice?: string;
 };
 
 function singleTask(task: string): Focus | undefined {

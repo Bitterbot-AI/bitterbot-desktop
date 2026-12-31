@@ -272,6 +272,55 @@ describe("explicit local inference", () => {
     vi.stubGlobal("fetch", request);
     return request;
   }
+  it("reports an ambiguous field without another inference or a fictional retry", async () => {
+    const full = configureLocalModel({}, choice, { ...options, tools: "full" });
+    const request = serveLocalFixture();
+    const stream = localTransport(full.config, model)!;
+    const context = {
+      messages: [
+        {
+          role: "user",
+          content: "Read input.txt and save just the SKU in product.txt.",
+          timestamp: 1,
+        },
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", name: "read", arguments: { path: "input.txt" }, id: "a" }],
+        },
+        {
+          role: "toolResult",
+          toolName: "read",
+          toolCallId: "a",
+          content: [{ type: "text", text: "SKU: secret1\nSKU: secret2" }],
+          isError: false,
+          timestamp: 3,
+        },
+      ],
+      tools: ["read", "write"].map((name) => ({
+        name,
+        description: name,
+        parameters: { type: "object" },
+      })),
+    } as unknown as Parameters<typeof stream>[1];
+    const result = await (await stream(model, context)).result();
+    expect(result).toMatchObject({
+      stopReason: "stop",
+      usage: { totalTokens: 0 },
+      content: [
+        {
+          type: "text",
+          text: "Bitterbot could not identify a single nonempty value for SKU in input.txt. No file was written.",
+        },
+      ],
+    });
+    expect(request).not.toHaveBeenCalled();
+    const controller = new AbortController();
+    controller.abort();
+    expect(
+      (await (await stream(model, context, { signal: controller.signal })).result()).stopReason,
+    ).toBe("aborted");
+  });
+
   it("uses conservative sampling only for full local tool turns and honors explicit temperature", async () => {
     const full = configureLocalModel({}, choice, { ...options, tools: "full" });
     const request = serveLocalFixture();

@@ -125,6 +125,7 @@ export function localTransport(
       expectedContent: focused.expectedContent,
       resultReference,
       expectedEdit: focused.expectedEdit,
+      terminalNotice: focused.terminalNotice,
       singleCall: toolTurn && focused.context.tools?.length === 1 && focused.context !== context,
       studioToolTurn:
         toolTurn && guided && runtime === "lmstudio" && Boolean(request.tools?.length),

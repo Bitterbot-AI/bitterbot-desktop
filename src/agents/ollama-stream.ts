@@ -293,6 +293,7 @@ export function createOllamaStreamFn(
     expectedContent?: string;
     resultReference?: boolean;
     expectedEdit?: LiteralEdit;
+    terminalNotice?: string;
     verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
@@ -492,6 +493,31 @@ export function createOllamaStreamFn(
 
     const run = async () => {
       try {
+        if (local?.terminalNotice) {
+          options?.signal?.throwIfAborted();
+          // An application status after a tool result, with no inference,
+          // tokens or side effects. Use the same stream lifecycle as chat.
+          const text = local.terminalNotice;
+          const message = buildAssistantMessage(
+            {
+              model: model.id,
+              done: true,
+              done_reason: "stop",
+              message: { role: "assistant", content: text },
+            },
+            model,
+          );
+          stream.push({ type: "start", partial: { ...message, content: [] } });
+          stream.push({
+            type: "text_start",
+            contentIndex: 0,
+            partial: { ...message, content: [{ type: "text", text: "" }] },
+          });
+          stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
+          stream.push({ type: "text_end", contentIndex: 0, content: text, partial: message });
+          stream.push({ type: "done", reason: "stop", message });
+          return;
+        }
         const first = await attempt();
         // Only recover before exposing text or calls. A follow-up after a
         // tool result may already have caused side effects.
