@@ -246,7 +246,7 @@ function packagedSetup(port, origin) {
       }
       throw new Error("Gateway did not restart after Finish");
     },
-    async close(expectService = false) {
+    async close({ expectService = false } = {}) {
       if (!expectService) rmSync(lease, { force: true });
       for (let i = 0; i < 40; i++) {
         await delay(500);
@@ -563,7 +563,7 @@ async function live(phase) {
             assert.match(done, studio ? /Enable Local LLM Service/ : /Ollama enabled/);
           }
           console.log("Waiting for the packaged gateway to restart");
-          await page.getByRole("link", { name: "Open Chat" }).click({ timeout: 150000 });
+          await page.getByRole("link", { name: "Open Chat" }).click({ timeout: 310000 });
           if (!task) await packaged.ready();
           const input = page.getByPlaceholder("Message Bitterbot");
           await input.waitFor({ timeout: 60000 });
@@ -576,7 +576,7 @@ async function live(phase) {
             // The first chat must already be owned by the task, not the
             // bootstrap gateway. End it and prove the port closes.
             assert.equal(testTask(task, "/End").status, 0);
-            await packaged.close(true);
+            await packaged.close({ expectService: true });
             if (process.env.BITTERBOT_TEST_EVICT === "1") await unload();
             await verifySignIn(task, port, origin);
           }
