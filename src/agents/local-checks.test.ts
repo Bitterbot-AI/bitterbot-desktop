@@ -178,10 +178,45 @@ describe("observational checks for local models", () => {
       { area: "tools" },
       JSON.stringify({ ok: true, parts: [{ part: "web search", state: "on" }] }),
     );
-    expect(JSON.stringify(focusLocalTools(c, registry).context.messages)).toContain("UNAVAILABLE");
+    const state = focusLocalTools(c, registry).context.messages[2];
+    if (state.role !== "toolResult" || state.content[0].type !== "text") throw new Error();
+    expect(JSON.parse(state.content[0].text)).toEqual({
+      area: "tools",
+      featuresByState: { on: ["web search"] },
+      agentAccess: { UNAVAILABLE: ["web search"] },
+    });
     expect(
       JSON.stringify(focusLocalTools(c, [...registry, tool("web_search")]).context.messages),
     ).not.toContain("UNAVAILABLE");
+  });
+  it("does not let a model invent a record from unrelated neighbours or an empty search", () => {
+    for (const results of [[], [{ snippet: "Rain falls on Friday." }]]) {
+      const c = make("Look back at our Eclipse notes. Which day did we pick?");
+      complete(c, "memory_search", { query: "Eclipse" }, JSON.stringify({ results }), {}, true);
+      const f = focusLocalTools(c, registry);
+      expect(f.terminalNotice).toContain("couldn't verify");
+      expect(f.context.tools).toEqual([]);
+      expect(JSON.stringify(f.context.messages)).not.toContain("Friday");
+    }
+  });
+  it("retains authoritative facts even without matching snippets and avoids unrelated constraints", () => {
+    const c = make("Look back at our Eclipse notes. Which day did we pick?");
+    const data = { results: [], canonical: [{ key: "eclipse.day", value: "Monday" }] };
+    complete(c, "memory_search", { query: "Eclipse" }, JSON.stringify(data), {}, true);
+    const f = focusLocalTools(c, registry);
+    expect(f.terminalNotice).toBeUndefined();
+    expect(JSON.stringify(f.context.messages)).toContain("Monday");
+    expect(f.context.messages.at(-1)?.content).not.toMatch(/budget|capacity|approval/i);
+  });
+  it("finishes independent checks after a search with no matches", () => {
+    const c = make("Look back at our plans and check which other agents are available.");
+    complete(c, "memory_search", { query: "plans" }, '{"results":[]}', {}, true);
+    expect(focusLocalTools(c, registry).dispatchTarget).toBe("agents_list");
+    complete(c, "agents_list", {}, '{"requester":"main","agents":[]}');
+    const f = focusLocalTools(c, registry);
+    expect(f.terminalNotice).toBeUndefined();
+    expect(f.context.messages.at(-1)?.content).toContain("No matching notes");
+    expect(f.context.tools).toEqual([]);
   });
   it("orders whole numbers in the matching sources without mixing currencies or guessing a decision", () => {
     const c = make("Compare our Nimbus plans and costs.");

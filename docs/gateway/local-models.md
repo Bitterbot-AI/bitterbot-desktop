@@ -81,7 +81,9 @@ to the current agent.
 
 For a clearly named subject, the local model can receive just the matching
 search snippets, with citations and corrections preserved. This can miss
-aliases or notes that omit the name. The stored notes and tool history stay
+aliases or notes that omit the name. If the only check is a memory search
+and it returns no matching notes or settled facts, Bitterbot reports that
+it could not verify the answer. The stored notes and tool history stay
 intact. If the initial index is still building, an explicit memory lookup can
 wait up to 20 seconds for it. Background searches continue without waiting.
 
