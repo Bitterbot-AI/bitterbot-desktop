@@ -9,7 +9,7 @@ const ollama = LOCAL_RUNTIMES.ollama.baseUrl;
 const studio = new URL(LOCAL_RUNTIMES.lmstudio.baseUrl).origin;
 const inventory = new Set([ollama + "/api/tags", studio + "/api/v1/models"]);
 const reads = new Set([...inventory, ollama + "/api/ps"]);
-class InterruptedMetadata extends Error {}
+export class WindowsMetadataInterrupted extends Error {}
 const writes = new Set([
   ollama + "/api/show",
   ollama + "/api/chat",
@@ -47,20 +47,7 @@ export async function fetchLocalMetadata(
         throw error;
     }
   }
-  try {
-    return { response: await fetchWindowsModel(url, init), connection: "windows" };
-  } catch (error) {
-    // A new interop process can lose the loopback connection before
-    // headers arrive. Retry only metadata on the same verified route.
-    // Never repeat a chat, model load, partial response or HTTP error.
-    if (
-      !(error instanceof InterruptedMetadata) ||
-      !(reads.has(url) || url === ollama + "/api/show")
-    )
-      throw error;
-    init.signal?.throwIfAborted();
-    return { response: await fetchWindowsModel(url, init), connection: "windows" };
-  }
+  return { response: await fetchWindowsModel(url, init), connection: "windows" };
 }
 
 // Windows' own loopback, even under WSL2 NAT. No host IP, listening port,
@@ -118,17 +105,26 @@ export async function fetchWindowsModel(url: string, init: RequestInit): Promise
   signal?.addEventListener("abort", stop, { once: true });
   child.stdin.end(typeof init.body === "string" ? init.body : undefined);
   const source = child.stdout[Symbol.asyncIterator]();
+  let received = false;
   const read = async (): Promise<Buffer | undefined> => {
     const next = await source.next();
     signal?.throwIfAborted();
-    if (!next.done) return next.value as Buffer;
+    if (!next.done) {
+      received = true;
+      return next.value as Buffer;
+    }
     const code = await exit;
     signal?.throwIfAborted();
     if (code === 7)
       throw new TypeError("Windows model server unavailable.", { cause: { code: "ECONNREFUSED" } });
     if (code === null || code === 126 || code === 127) throw new Error(interopHelp);
-    if ([28, 52, 55, 56].includes(code))
-      throw new InterruptedMetadata("Windows model connection interrupted.");
+    // WSL can close an interop launch with a generic exit code before
+    // curl.exe sends anything. Only metadata is safe to try again, and
+    // only when no bytes (even partial headers) reached the gateway.
+    if (!received && (reads.has(url) || url === ollama + "/api/show"))
+      throw new WindowsMetadataInterrupted(
+        "Windows model metadata connection interrupted. Retry when the gateway is ready.",
+      );
     if (code !== 0) throw new Error("Windows model connection interrupted.");
   };
   try {

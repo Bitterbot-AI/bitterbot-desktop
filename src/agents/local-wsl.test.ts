@@ -158,13 +158,28 @@ describe("WSL model transport", () => {
   it("retries interrupted Windows metadata once before headers, never chat", async () => {
     child().end(56);
     reply({ models: [] });
-    const inventory = await fetchLocalMetadata(tags, {}, "windows");
-    expect(await inventory.response.json()).toEqual({ models: [] });
+    const inventory = await listLocalModels("ollama", { connection: "windows" });
+    expect(inventory.problem).toContain("No eligible");
     child().end(52);
     await expect(
       fetchLocalMetadata(chat, { method: "POST", body: "{}" }, "windows"),
     ).rejects.toThrow("interrupted");
     expect(spawn.mock.calls.map(([, args]) => args.at(-1))).toEqual([tags, tags, chat]);
+  });
+  it("survives repeated pre-header WSL launch failures without switching routes or retrying a partial reply", async () => {
+    for (const code of [1, 255, 1]) child().end(code);
+    reply({ models: [{ name: "q:4b", digest: "ok" }] });
+    const result = await listLocalModels("ollama", { starting: true });
+    expect(result.candidates[0]?.connection).toBe("windows");
+    expect(direct).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledTimes(4);
+    const partial = child();
+    partial.proc.stdout.write("HTTP/1.1 200");
+    partial.end(1);
+    expect(
+      (await listLocalModels("ollama", { connection: "windows", starting: true })).candidates,
+    ).toEqual([]);
+    expect(spawn).toHaveBeenCalledTimes(5);
   });
   it("allows extra time for Windows Ollama inspection during a cold start", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");

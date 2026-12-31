@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import { isHostedTag, LOCAL_RUNTIMES, type LocalRuntime } from "./local-route.js";
 import {
+  WindowsMetadataInterrupted,
   connectionRefused,
   fetchLocalMetadata,
   interopHelp,
@@ -109,8 +110,7 @@ async function request(
   // At sign-in the gateway may win the race with the local model app.
   // During an active tool loop the OS can be paging in the verified model.
   // Give dispatch inventory GETs extra time without resending any request.
-  // Retry only a refused inventory GET, never a load, chat, or a response
-  // from a different server. Keep discovery and normal use fast.
+  // Never retry a model load or a response from a different server.
   const attempts =
     starting &&
     !payload &&
@@ -150,6 +150,13 @@ async function request(
       );
       return { data: await readResponse(result.response), connection: result.connection };
     } catch (err) {
+      // A stalled WSL launch can take ten seconds before the process
+      // exits. Use a fresh, bounded deadline on the same Windows route.
+      if (err instanceof WindowsMetadataInterrupted && attempt < (starting && !payload ? 4 : 2)) {
+        connection = "windows";
+        await delay(250, undefined, { signal });
+        continue;
+      }
       if (!connectionRefused(err) || attempt >= attempts) throw err;
       await delay(1000, undefined, { signal });
     }
@@ -252,7 +259,9 @@ export async function listLocalModels(
         err instanceof Error && err.name === "TimeoutError"
           ? "The local model server took too long to respond. Check free memory and try again."
           : err instanceof Error &&
-              (err.message.startsWith("This server") || err.message === interopHelp)
+              (err.message.startsWith("This server") ||
+                err.message === interopHelp ||
+                err instanceof WindowsMetadataInterrupted)
             ? err.message
             : runtime === "ollama"
               ? "Server unavailable. Open Ollama on the gateway computer (port 11434) and retry."
