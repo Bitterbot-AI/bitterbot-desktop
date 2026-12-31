@@ -367,6 +367,20 @@ export function buildAllowedModelSet(params: {
   return { allowAny: false, allowedCatalog, allowedKeys };
 }
 
+// A discovered catalog can be incomplete when a provider is offline or a model
+// postdates the bundled registry. Use the same policy at selection and at turn
+// time so an accepted session override never silently changes providers.
+export function isModelRefAllowed(
+  cfg: BitterbotConfig,
+  ref: ModelRef,
+  allowed: Pick<ReturnType<typeof buildAllowedModelSet>, "allowAny" | "allowedKeys">,
+): boolean {
+  return (
+    permitsModel(cfg, ref.provider, ref.model) &&
+    (allowed.allowAny || allowed.allowedKeys.has(modelKey(ref.provider, ref.model)))
+  );
+}
+
 export type ModelRefStatus = {
   key: string;
   inCatalog: boolean;
@@ -392,9 +406,7 @@ export function getModelRefStatus(params: {
     key,
     inCatalog: params.catalog.some((entry) => modelKey(entry.provider, entry.id) === key),
     allowAny: allowed.allowAny,
-    allowed:
-      permitsModel(params.cfg, params.ref.provider, params.ref.model) &&
-      (allowed.allowAny || allowed.allowedKeys.has(key)),
+    allowed: isModelRefAllowed(params.cfg, params.ref, allowed),
   };
 }
 

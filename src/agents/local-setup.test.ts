@@ -76,6 +76,25 @@ describe("explicit local inference", () => {
     expect(configureLocalModel(next.config, choice, options).provider).toBe(next.provider);
     expect(base.agents.defaults.model.primary).toBe("test/a");
   });
+  it("adds a local option without changing the API default, fallbacks or indexing", () => {
+    const base = {
+      agents: {
+        defaults: {
+          model: {
+            primary: "anthropic/claude-opus-4-8",
+            fallbacks: ["anthropic/claude-haiku-4-5"],
+          },
+          memorySearch: { provider: "local" as const, local: { modelPath: "memory.gguf" } },
+        },
+      },
+    };
+    const add = { ...options, restrict: false, keepDefault: true };
+    const next = configureLocalModel(base, choice, add);
+    expect(next.config.agents?.defaults).toMatchObject(base.agents.defaults);
+    expect(next.config.agents?.defaults?.models).toHaveProperty(next.ref);
+    expect(next.config.models?.localOnly).toBeUndefined();
+    expect(() => configureLocalModel(config, choice, add)).toThrow(/unrestricted/);
+  });
   it("rejects mismatched routes, headers, arbitrary endpoints and stale definitions", () => {
     expect(ModelsConfigSchema.safeParse(config.models).success).toBe(true);
     for (const change of [

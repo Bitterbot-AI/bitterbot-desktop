@@ -78,6 +78,7 @@ interface ModelsState {
   catalogLoading: boolean;
   /** Effective model per chat session key, as last fetched/patched. */
   sessionModels: Record<string, SessionModelInfo>;
+  switching: Record<string, boolean>;
   /** Per-provider credential status from models.auth.list. */
   authStatus: ProviderAuthStatus[];
   authError: string | null;
@@ -166,6 +167,7 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
   catalogLoaded: false,
   catalogLoading: false,
   sessionModels: {},
+  switching: {},
   authStatus: [],
   authError: null,
   authLoading: false,
@@ -238,23 +240,33 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     // Invalidate any in-flight loadSessionModel so its stale response can't
     // overwrite the patch result we're about to write.
     sessionModelSeq[sessionKey] = (sessionModelSeq[sessionKey] ?? 0) + 1;
-    const request = useGatewayStore.getState().request;
-    const res = await request<{
-      ok?: boolean;
-      entry?: { modelOverride?: string };
-      resolved?: { model?: string; modelProvider?: string };
-    }>("sessions.patch", { key: sessionKey, model: modelRef });
-    const info: SessionModelInfo = {
-      model: res?.resolved?.model ?? "",
-      provider: res?.resolved?.modelProvider ?? "",
-      overridden: Boolean(res?.entry?.modelOverride?.trim()),
-    };
-    if (info.model) {
-      set((state) => ({
-        sessionModels: { ...state.sessionModels, [sessionKey]: info },
-      }));
+    const { request, client } = useGatewayStore.getState();
+    set((state) => ({ switching: { ...state.switching, [sessionKey]: true } }));
+    try {
+      const res = await request<{
+        ok?: boolean;
+        entry?: { modelOverride?: string };
+        resolved?: { model?: string; modelProvider?: string };
+      }>("sessions.patch", { key: sessionKey, model: modelRef });
+      const info: SessionModelInfo = {
+        model: res?.resolved?.model ?? "",
+        provider: res?.resolved?.modelProvider ?? "",
+        overridden: Boolean(res?.entry?.modelOverride?.trim()),
+      };
+      if (info.model && client === useGatewayStore.getState().client) {
+        sessionModelSeq[sessionKey] = (sessionModelSeq[sessionKey] ?? 0) + 1;
+        set((state) => ({
+          sessionModels: { ...state.sessionModels, [sessionKey]: info },
+        }));
+      }
+      return info;
+    } finally {
+      set((state) => {
+        const switching = { ...state.switching };
+        delete switching[sessionKey];
+        return { switching };
+      });
     }
-    return info;
   },
 
   loadAuthStatus: async () => {

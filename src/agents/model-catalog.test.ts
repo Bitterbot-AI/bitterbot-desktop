@@ -100,6 +100,55 @@ describe("loadModelCatalog", () => {
     expect(warnMock).toHaveBeenCalledTimes(1);
   });
 
+  it("offers a configured newer Claude alongside local models without live discovery", async () => {
+    const models = [
+      {
+        provider: "anthropic",
+        id: "claude-opus-4-6",
+        name: "Opus",
+        api: "anthropic-messages",
+        reasoning: true,
+      },
+      { provider: "local-ollama", id: "qwen3:8b", name: "Qwen" },
+    ];
+    __setModelCatalogImportForTest(
+      async () =>
+        ({
+          AuthStorage: { create: () => ({}) },
+          ModelRegistry: {
+            create: () => ({
+              getAll: () => models,
+              find: (provider: string, id: string) =>
+                models.find((m) => m.id === id && m.provider === provider),
+            }),
+          },
+        }) as unknown as ModelsModule,
+    );
+    const catalog = await loadModelCatalog({
+      config: {
+        models: { liveDiscovery: { enabled: false } },
+        agents: {
+          defaults: {
+            models: {
+              "anthropic/claude-opus-4-8": {},
+              "local-ollama/qwen3:8b": {},
+              "made-up/missing": {},
+            },
+          },
+        },
+      },
+    });
+    expect(catalog).toHaveLength(3);
+    expect(catalog).toContainEqual(
+      expect.objectContaining({
+        provider: "anthropic",
+        id: "claude-opus-4-8",
+        reasoning: true,
+      }),
+    );
+    expect(models).toHaveLength(2);
+  });
+
   it("adds openai-codex/gpt-5.3-codex-spark when base gpt-5.3-codex exists", async () => {
     __setModelCatalogImportForTest(
       async () =>

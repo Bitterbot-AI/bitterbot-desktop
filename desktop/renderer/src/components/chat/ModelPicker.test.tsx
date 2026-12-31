@@ -97,6 +97,33 @@ describe("ModelPicker", () => {
     expect(screen.getByText("Local models")).toBeTruthy();
   });
 
+  it("shows which local runtime is selected and clears the search on selection", async () => {
+    const user = userEvent.setup();
+    primeGatewayResponses({
+      patchResult: {
+        entry: { modelOverride: "qwen" },
+        resolved: { model: "qwen", modelProvider: "local-lmstudio" },
+      },
+    });
+    useModelsStore.setState({
+      catalogLoaded: true,
+      catalog: [
+        { ...catalog[0], featured: true, tier: "frontier" },
+        { provider: "local-lmstudio", id: "qwen", name: "Qwen" },
+        { provider: "local-ollama", id: "qwen", name: "Qwen" },
+      ],
+    });
+    render(<ModelPicker />);
+    await user.click(await screen.findByText("Claude Opus 4.8"));
+    await user.type(screen.getByRole("combobox"), "lm studio");
+    await user.click(await screen.findByText("Qwen"));
+    const current = await screen.findByRole("button", { name: /LM Studio.*Qwen/ });
+    await user.click(current);
+    expect(await screen.findByText("Ollama")).toBeTruthy();
+    expect(screen.getByText("Claude Opus 4.8")).toBeTruthy();
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
+  });
+
   it("links a local-only catalog to connection settings without changing the session", async () => {
     const user = userEvent.setup();
     primeGatewayResponses({

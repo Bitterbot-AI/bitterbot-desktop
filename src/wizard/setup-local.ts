@@ -170,6 +170,7 @@ export async function chooseLocalModel(
       await prompter.note(reason + " No settings changed.", "Couldn’t verify " + choice.id);
       continue;
     }
+    const canAdd = existing && !base.models?.localOnly && Boolean(base.agents?.defaults?.model);
     const mode = await ask(
       LOCAL_RUNTIMES[choice.runtime].name +
         " • " +
@@ -182,9 +183,18 @@ export async function chooseLocalModel(
         (test.tools ? "The tool check passed." : "Tools are unverified and will stay off.") +
         "\n\n" +
         (existing
-          ? "Other model overrides, hosted fallbacks and remote AI services will be blocked under the restriction. Pinned chats keep their selection and may need a different model. Existing channels and network settings stay in place."
+          ? "Choose how to use this model. Restricting AI blocks other models and remote AI services. Existing channels and network settings stay in place."
           : "Peer sharing, discovery, startup updates, web search and live pricing will start off. Channels and other online features are separate settings."),
       [
+        ...(canAdd
+          ? [
+              {
+                value: "add",
+                label: "Add to Chat and keep my default",
+                hint: "Choose this model per conversation. Indexing, background work and other chats keep their current settings.",
+              },
+            ]
+          : []),
         {
           value: "restrict",
           label: "Restrict AI to this model",
@@ -252,6 +262,7 @@ export async function chooseLocalModel(
     return {
       ...configureLocalModel(next, test.candidate, {
         restrict: mode === "restrict",
+        keepDefault: mode === "add",
         download,
         tools,
       }),

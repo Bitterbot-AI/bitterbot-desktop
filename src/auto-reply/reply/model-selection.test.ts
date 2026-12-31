@@ -223,6 +223,52 @@ describe("createModelSelectionState respects session model override", () => {
   const defaultProvider = "inferencer";
   const defaultModel = "deepseek-v3-4bit-mlx";
 
+  it.each(["mixed", "restricted", "localOnly"])(
+    "checks stored overrides against %s policy even with incomplete discovery",
+    async (mode) => {
+      const cfg: BitterbotConfig = {
+        agents: {
+          defaults: {
+            restrictModels: mode === "restricted",
+            models: { "inferencer/deepseek-v3-4bit-mlx": {} },
+          },
+        },
+        ...(mode === "localOnly"
+          ? {
+              models: {
+                localOnly: {
+                  provider: defaultProvider,
+                  model: defaultModel,
+                  api: "openai-completions" as const,
+                  baseUrl: "http://127.0.0.1:1234/v1",
+                },
+              },
+            }
+          : {}),
+      };
+      const sessionKey = "agent:main:chat";
+      const sessionEntry = makeEntry({
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-4-8",
+      });
+      const state = await createModelSelectionState({
+        cfg,
+        agentCfg: cfg.agents?.defaults,
+        sessionEntry,
+        sessionKey,
+        sessionStore: { [sessionKey]: sessionEntry },
+        defaultProvider,
+        defaultModel,
+        provider: defaultProvider,
+        model: defaultModel,
+        hasModelDirective: false,
+      });
+      expect(state.resetModelOverride).toBe(mode !== "mixed");
+      expect(state.provider).toBe(mode === "mixed" ? "anthropic" : defaultProvider);
+      expect(state.model).toBe(mode === "mixed" ? "claude-opus-4-8" : defaultModel);
+    },
+  );
+
   it("applies session modelOverride when set", async () => {
     const cfg = {} as BitterbotConfig;
     const sessionKey = "agent:main:main";

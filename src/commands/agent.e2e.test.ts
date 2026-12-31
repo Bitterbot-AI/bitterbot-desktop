@@ -196,6 +196,36 @@ describe("agentCommand", () => {
     });
   });
 
+  it("keeps a selected API model when discovery only lists the local default", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:switch";
+      fs.writeFileSync(
+        store,
+        JSON.stringify({
+          [sessionKey]: {
+            sessionId: "session-switch",
+            updatedAt: Date.now(),
+            providerOverride: "anthropic",
+            modelOverride: "claude-opus-4-8",
+          },
+        }),
+      );
+      mockConfig(home, store, {
+        model: { primary: "local-lmstudio/qwen" },
+        models: { "anthropic/claude-opus-4-8": {} },
+      });
+      vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+        { id: "qwen", name: "Qwen", provider: "local-lmstudio" },
+      ]);
+      await agentCommand({ message: "hi", sessionId: "session-switch", sessionKey }, runtime);
+      expect(vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0]).toMatchObject({
+        provider: "anthropic",
+        model: "claude-opus-4-8",
+      });
+    });
+  });
+
   it("uses default fallback list for session model overrides", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

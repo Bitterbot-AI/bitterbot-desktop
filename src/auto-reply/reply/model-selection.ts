@@ -4,6 +4,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
   buildAllowedModelSet,
+  isModelRefAllowed,
   type ModelAliasIndex,
   modelKey,
   normalizeProviderId,
@@ -301,6 +302,7 @@ export async function createModelSelectionState(params: {
   const needsModelCatalog = params.hasModelDirective || hasAllowlist || hasStoredOverride;
 
   let allowedModelKeys = new Set<string>();
+  let allowAny = true;
   let allowedModelCatalog: ModelCatalog = [];
   let modelCatalog: ModelCatalog | null = null;
   let resetModelOverride = false;
@@ -315,14 +317,17 @@ export async function createModelSelectionState(params: {
     });
     allowedModelCatalog = allowed.allowedCatalog;
     allowedModelKeys = allowed.allowedKeys;
+    allowAny = allowed.allowAny;
   }
+
+  const canUseOverride = (provider: string, model: string) =>
+    isModelRefAllowed(cfg, { provider, model }, { allowAny, allowedKeys: allowedModelKeys });
 
   if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
     const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
     const overrideModel = sessionEntry.modelOverride?.trim();
     if (overrideModel) {
-      const key = modelKey(overrideProvider, overrideModel);
-      if (allowedModelKeys.size > 0 && !allowedModelKeys.has(key)) {
+      if (!canUseOverride(overrideProvider, overrideModel)) {
         const { updated } = applyModelOverrideToSessionEntry({
           entry: sessionEntry,
           selection: { provider: defaultProvider, model: defaultModel, isDefault: true },
@@ -352,8 +357,7 @@ export async function createModelSelectionState(params: {
   const skipStoredOverride = params.hasResolvedHeartbeatModelOverride === true;
   if (storedOverride?.model && !skipStoredOverride) {
     const candidateProvider = storedOverride.provider || defaultProvider;
-    const key = modelKey(candidateProvider, storedOverride.model);
-    if (allowedModelKeys.size === 0 || allowedModelKeys.has(key)) {
+    if (canUseOverride(candidateProvider, storedOverride.model)) {
       provider = candidateProvider;
       model = storedOverride.model;
     }

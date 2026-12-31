@@ -5,6 +5,7 @@ import { useAttachmentStore } from "../../stores/attachment-store";
 import { useChatStore } from "../../stores/chat-store";
 import { useDraftStore } from "../../stores/draft-store";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { useModelsStore } from "../../stores/models-store";
 import { ChatInput } from "./ChatInput";
 
 const sendChatMessage = vi.fn((_text: string, _attachments: unknown[]) => Promise.resolve("run-1"));
@@ -29,6 +30,7 @@ beforeEach(() => {
   request.mockClear();
   useGatewayStore.setState({ status: "connected", request } as never);
   useChatStore.setState({ sessionKey: "a", activeRun: null });
+  useModelsStore.setState({ switching: {} });
   useDraftStore.setState({ drafts: {}, scroll: {} });
   useAttachmentStore.setState({ items: {} });
 });
@@ -38,6 +40,17 @@ const png = (name = "shot.png") => new File(["x"], name, { type: "image/png" });
 const box = () => screen.getByRole("textbox", { name: "Message Bitterbot" }) as HTMLTextAreaElement;
 
 describe("composer", () => {
+  it("keeps a draft in the composer until the session model switch finishes", async () => {
+    const user = userEvent.setup();
+    useModelsStore.setState({ switching: { a: true } });
+    render(<ChatInput />);
+    await user.type(box(), "use local{Enter}");
+    expect(sendChatMessage).not.toHaveBeenCalled();
+    expect(box().value).toBe("use local");
+    act(() => useModelsStore.setState({ switching: { b: true } }));
+    await user.keyboard("{Enter}");
+    expect(sendChatMessage).toHaveBeenCalledWith("use local", []);
+  });
   it("sends on Enter, clears the draft, and keeps Shift+Enter for a new line", async () => {
     const user = userEvent.setup();
     render(<ChatInput />);

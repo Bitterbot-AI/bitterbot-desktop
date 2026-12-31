@@ -32,6 +32,7 @@ const MAX_TEXT_HEIGHT = 144;
 export function ChatInput() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const sessionKey = useChatStore((s) => s.sessionKey);
+  const switching = useModelsStore((s) => Boolean(s.switching[sessionKey]));
   const sending = useOutbox((s) =>
     s.attempts.some((a) => a.session === sessionKey && a.status === "sending"),
   );
@@ -72,6 +73,7 @@ export function ChatInput() {
     (!draftOnly || supported) &&
     (!review || canReview) &&
     isConnected &&
+    !switching &&
     !sending &&
     !preparing &&
     !attachments.some((a) => a.status === "error");
@@ -242,8 +244,8 @@ export function ChatInput() {
               ? "This model may not read images."
               : null}
           </p>
-          <ModelPicker />
-          <VoiceButton disabled={!isConnected || (draftOnly && !supported)} />
+          <ModelPicker busy={sending || isStreaming} />
+          <VoiceButton disabled={!isConnected || switching || (draftOnly && !supported)} />
           {isStreaming ? (
             <button
               type="button"

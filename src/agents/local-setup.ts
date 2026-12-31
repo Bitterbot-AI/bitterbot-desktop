@@ -29,8 +29,11 @@ export type LocalTest = {
 export function configureLocalModel(
   base: BitterbotConfig,
   candidate: LocalCandidate,
-  options: { restrict: boolean; tools: boolean; download: boolean },
+  options: { restrict: boolean; tools: boolean; download: boolean; keepDefault?: boolean },
 ) {
+  if (options.keepDefault && (options.restrict || base.models?.localOnly)) {
+    throw new Error("Adding a chat option requires an unrestricted model configuration.");
+  }
   const runtime = LOCAL_RUNTIMES[candidate.runtime];
   const defaults = base.agents?.defaults;
   const window = Math.min(candidate.window ?? 0, defaults?.contextTokens ?? Infinity, 16384);
@@ -103,7 +106,9 @@ export function configureLocalModel(
       ...base.agents,
       defaults: {
         ...defaults,
-        model: { ...(typeof defaults?.model === "object" ? defaults.model : {}), primary: ref },
+        model: options.keepDefault
+          ? defaults?.model
+          : { ...(typeof defaults?.model === "object" ? defaults.model : {}), primary: ref },
         models: { ...defaults?.models, [ref]: defaults?.models?.[ref] ?? {} },
         ...(options.restrict
           ? {

@@ -22,13 +22,20 @@ import {
 } from "../ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
+function localProvider(provider: string) {
+  const match = /^local-(ollama|lmstudio)(?:-(\d+))?$/.exec(provider);
+  if (!match) return undefined;
+  const name = match[1] === "ollama" ? "Ollama" : "LM Studio";
+  return match[2] ? name + " " + match[2] : name;
+}
+
 /**
  * The composer's model switcher. Reads the session's effective model, lists the
  * gateway's model catalog grouped by provider, and applies a per-session
  * override via sessions.patch — live, no gateway restart. "Default" clears
  * the override so the session follows the node's configured default again.
  */
-export function ModelPicker() {
+export function ModelPicker({ busy = false }: { busy?: boolean } = {}) {
   const sessionKey = useChatStore((s) => s.sessionKey);
   const status = useGatewayStore((s) => s.status);
   const hello = useGatewayStore((s) => s.hello);
@@ -40,7 +47,7 @@ export function ModelPicker() {
   const current = useModelsStore((s) => s.sessionModels[sessionKey]);
 
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const saving = useModelsStore((s) => Boolean(s.switching[sessionKey]));
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -64,16 +71,14 @@ export function ModelPicker() {
   if (!supported) return null;
 
   const handleSelect = async (modelRef: string | null) => {
-    setOpen(false);
-    setSaving(true);
+    handleOpenChange(false);
+    if (busy || saving) return;
     try {
       await setSessionModel(sessionKey, modelRef);
     } catch {
       // Failure lands in the central gateway-store toast; re-read the
       // server's view so the pill never shows a model that didn't apply.
       void loadSessionModel(sessionKey);
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -86,7 +91,8 @@ export function ModelPicker() {
   const selectable = catalog.filter((m) => m.allowed !== false);
   const featuredTiers = groupFeaturedByTier(selectable);
   const providerGroups = groupCatalogByProvider(selectable);
-  const local = selectable.filter((m) => /^local-(ollama|lmstudio)(-\d+)?$/.test(m.provider));
+  const local = selectable.filter((m) => localProvider(m.provider));
+  const localName = current && localProvider(current.provider);
   const hasFeatured = featuredTiers.length > 0;
   // Default to the lean curated view; fall through to the full catalog when the
   // user searches, opts in, or the node has nothing featured to promote.
@@ -99,13 +105,18 @@ export function ModelPicker() {
       <CommandItem
         key={`${entry.provider}/${entry.id}`}
         value={`${entry.provider}/${entry.id} ${entry.name}`}
+        keywords={[localProvider(entry.provider) ?? entry.provider]}
         onSelect={() => void handleSelect(`${entry.provider}/${entry.id}`)}
       >
         <Check className={cn("h-3.5 w-3.5 mr-2", isCurrent ? "opacity-100" : "opacity-0")} />
         <span className="truncate">{entry.name || entry.id}</span>
         {entry.isDefault && <span className="ml-2 text-2xs text-ink-muted">recommended</span>}
         <span className="ml-auto flex items-center gap-2 pl-2 text-2xs text-muted-foreground">
-          {opts?.showProvider && <span className="truncate max-w-[90px]">{entry.provider}</span>}
+          {opts?.showProvider && (
+            <span className="truncate max-w-[90px]">
+              {localProvider(entry.provider) ?? entry.provider}
+            </span>
+          )}
           {entry.reasoning && <span>reasoning</span>}
         </span>
       </CommandItem>
@@ -125,11 +136,11 @@ export function ModelPicker() {
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
-          disabled={saving || status !== "connected"}
+          disabled={busy || saving || status !== "connected"}
           className={cn(
             "inline-flex min-w-0 h-8 max-w-[220px] items-center gap-1 truncate rounded-md px-2 text-sm",
             "text-ink-secondary transition-colors hover:bg-hover hover:text-ink",
-            (saving || status !== "connected") && "opacity-60",
+            (busy || saving || status !== "connected") && "opacity-60",
           )}
           title={
             current
@@ -137,7 +148,16 @@ export function ModelPicker() {
               : "Switch model"
           }
         >
-          <span className="truncate">{saving ? "switching…" : label}</span>
+          <span className="truncate">
+            {saving ? (
+              "switching…"
+            ) : (
+              <>
+                {localName && <span>{localName} · </span>}
+                <span>{label}</span>
+              </>
+            )}
+          </span>
           <ChevronDown className="size-3.5 shrink-0" strokeWidth={1.75} />
         </button>
       </PopoverTrigger>
@@ -184,7 +204,7 @@ export function ModelPicker() {
             )}
             {showFullList
               ? providerGroups.map(([provider, entries]) => (
-                  <CommandGroup key={provider} heading={provider}>
+                  <CommandGroup key={provider} heading={localProvider(provider) ?? provider}>
                     {entries.map((entry) => renderItem(entry))}
                   </CommandGroup>
                 ))

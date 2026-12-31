@@ -2,7 +2,9 @@ import { type BitterbotConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveBitterbotAgentDir } from "./agent-paths.js";
 import { recordServedModels } from "./model-family-latest.js";
+import { resolveForwardCompatModel } from "./model-forward-compat.js";
 import { applyLiveDiscovery, type ProviderMeta } from "./model-live-discovery.js";
+import { parseModelRef } from "./model-selection.js";
 import { ensureBitterbotModelsJson } from "./models-config.js";
 
 const log = createSubsystemLogger("agent/model-catalog");
@@ -133,12 +135,23 @@ export async function loadModelCatalog(params?: {
       const registry = modelsModule.ModelRegistry.create(
         authStorage,
         join(agentDir, "models.json"),
-      ) as
-        | {
-            getAll: () => Array<DiscoveredModel>;
-          }
-        | Array<DiscoveredModel>;
-      const entries = Array.isArray(registry) ? registry : registry.getAll();
+      );
+      const entries: DiscoveredModel[] = Array.isArray(registry)
+        ? registry
+        : [...registry.getAll()];
+      // Include explicitly configured models the runner can resolve even if
+      // discovery is disabled or unreachable. A successful live listing still
+      // replaces the bundled entries for that provider.
+      if (!Array.isArray(registry) && typeof registry.find === "function") {
+        for (const raw of Object.keys(cfg.agents?.defaults?.models ?? {})) {
+          if (!raw.includes("/")) continue;
+          const ref = parseModelRef(raw, "");
+          if (!ref || entries.some((m) => m.provider === ref.provider && m.id === ref.model))
+            continue;
+          const model = resolveForwardCompatModel(ref.provider, ref.model, registry);
+          if (model) entries.push(model);
+        }
+      }
       // provider -> {baseUrl, api} captured from the vendored catalog, so live
       // discovery knows where and how to probe each provider. First entry wins.
       const providerMeta = new Map<string, ProviderMeta>();

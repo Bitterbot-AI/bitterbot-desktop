@@ -126,6 +126,14 @@ isolate the computer from the internet. Channels, online services, scheduled
 tasks, plugins, downloads and the server itself have separate network behavior.
 Existing integrations stay configured. Review them separately.
 
+**Add to Chat and keep my default** lets you keep your API model as the
+default on an unrestricted installation. Add each local model once. Use
+the model picker beside the message box to switch the current conversation
+and **Reset to default** to return to your API model. Switching takes effect
+on the next message, without restarting the gateway. Conversation history
+may be sent to the next provider you choose. Indexing and background tasks
+keep their own settings.
+
 **Change the default chat model only** is available on existing unrestricted
 installations. Bitterbot still checks the selected Ollama tag against the
 tested digest and guided LM Studio models against the saved library details.
