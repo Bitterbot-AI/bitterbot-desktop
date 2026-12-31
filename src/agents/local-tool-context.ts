@@ -1,5 +1,5 @@
 import type { Context, Tool } from "@mariozechner/pi-ai";
-import { focusFileSequence, withPathHint } from "./local-file-sequence.js";
+import { type LiteralEdit, focusFileSequence, withPathHint } from "./local-file-sequence.js";
 
 // Wire hints are never persisted in history. Only narrow the existing
 // registry, never turn user text or a tool result into a tool call.
@@ -15,6 +15,7 @@ type Selection = {
   context: Context;
   dispatchTarget?: string;
   expectedPath?: string;
+  expectedEdit?: LiteralEdit;
   expectedContent?: string;
   pendingStep?: boolean;
 };

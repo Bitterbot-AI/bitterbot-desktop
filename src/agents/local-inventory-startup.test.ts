@@ -31,6 +31,19 @@ describe("sign-in model server readiness", () => {
     },
   );
 
+  it("allows slower dispatch checks without retrying or delaying ordinary discovery", async () => {
+    vi.spyOn(process, "uptime").mockReturnValue(220);
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new DOMException("late", "TimeoutError"));
+    expect((await listLocalModels("lmstudio", { starting: true })).problem).toContain("too long");
+    expect(timeouts).toHaveBeenLastCalledWith(12000);
+    await listLocalModels("lmstudio");
+    expect(timeouts).toHaveBeenLastCalledWith(4000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("does not hold up discovery, normal operation, or key errors", async () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")

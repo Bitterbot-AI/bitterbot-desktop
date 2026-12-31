@@ -107,6 +107,8 @@ async function request(
   // Ollama may refresh GPU availability here after idle eviction. Keep
   // discovery fast, but give the post-test allocation check more time.
   // At sign-in the gateway may win the race with the local model app.
+  // During an active tool loop the OS can be paging in the verified model.
+  // Give dispatch inventory GETs extra time without resending any request.
   // Retry only a refused inventory GET, never a load, chat, or a response
   // from a different server. Keep discovery and normal use fast.
   const attempts =
@@ -120,7 +122,13 @@ async function request(
     signal?.throwIfAborted();
     try {
       const timeout = AbortSignal.timeout(
-        path === "/api/v1/models/load" ? 120_000 : path === "/api/ps" ? 10000 : 4000,
+        path === "/api/v1/models/load"
+          ? 120_000
+          : path === "/api/ps"
+            ? 10000
+            : starting && !payload
+              ? 12_000
+              : 4000,
       );
       const result = await fetchLocalMetadata(
         url.href,
@@ -239,12 +247,14 @@ export async function listLocalModels(
       runtime,
       candidates: [],
       problem:
-        err instanceof Error &&
-        (err.message.startsWith("This server") || err.message === interopHelp)
-          ? err.message
-          : runtime === "ollama"
-            ? "Server unavailable. Open Ollama on the gateway computer (port 11434) and retry."
-            : "Server unavailable. Start LM Studio’s local server in Developer on the gateway computer (port 1234) and retry.",
+        err instanceof Error && err.name === "TimeoutError"
+          ? "The local model server took too long to respond. Check free memory and try again."
+          : err instanceof Error &&
+              (err.message.startsWith("This server") || err.message === interopHelp)
+            ? err.message
+            : runtime === "ollama"
+              ? "Server unavailable. Open Ollama on the gateway computer (port 11434) and retry."
+              : "Server unavailable. Start LM Studio’s local server in Developer on the gateway computer (port 1234) and retry.",
     };
   }
 }

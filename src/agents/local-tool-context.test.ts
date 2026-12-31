@@ -301,6 +301,30 @@ describe("dependent local tool steps", () => {
       expect(next(input)).toEqual([[], undefined]);
     },
   );
+  it("binds literal edits to the exact span and reads it back", () => {
+    const input = context("Change open to closed in issue.txt, then read it back.");
+    expect(next(input)).toEqual([["read"], "issue.txt"]);
+    record(input, "read", "issue.txt", "State: open");
+    expect(focusLocalTools(input).expectedEdit).toEqual({
+      oldText: "open",
+      newText: "closed",
+      fromRead: false,
+    });
+    record(input, "edit", "issue.txt");
+    expect(next(input)).toEqual([["read"], "issue.txt"]);
+    const ambiguous = context("Replace open with closed in todo.txt and check it.");
+    record(ambiguous, "read", "todo.txt", "open open");
+    expect(next(ambiguous)).toEqual([[], undefined]);
+  });
+  it("accepts a value from a complete read without putting its contents into a schema", () => {
+    const input = context("Look up the ID in data.txt and replace OLD in form.txt with it.");
+    record(input, "read", "data.txt", "123ABC");
+    expect(next(input)).toEqual([["read"], "form.txt"]);
+    record(input, "read", "form.txt", "Code: OLD");
+    const selection = focusLocalTools(input);
+    expect(selection.expectedEdit).toEqual({ oldText: "OLD", newText: "123ABC", fromRead: true });
+    expect(JSON.stringify(selection.context.tools)).not.toContain("123ABC");
+  });
   it("does not add missing privileges or let a tool result solicit a new step", () => {
     const input = context("Read x.csv and y.csv, then save the totals in z.csv.");
     input.tools = [schema("read"), schema("use_tool")];

@@ -116,7 +116,7 @@ function filePlan(task: string): FilePlan | undefined {
   if (identical && (editing || inputs.length < 2)) return;
   if (inputs.length && !/^(?:read|open|check|look up|find|get|compare)\b/i.test(task)) return;
   const steps = inputs.map(read);
-  if (editing && inputs.length) steps.push(read(dest[0]));
+  if (editing) steps.push(read(dest[0]));
   steps.push(editing ? edit(dest[0]) : write(dest[0]));
   if (check) steps.push(read(dest[0]));
   return {
@@ -168,6 +168,43 @@ function resultWrite(tool: Tool, path: string): Tool {
         source: { type: "string", enum: ["result"] },
       },
       required: ["path", "source"],
+      additionalProperties: false,
+    } as Tool["parameters"],
+  };
+}
+
+// Constrain simple literal substitutions to the requested span. A previous
+// read may supply the value but never the path, the operation or a schema.
+export type LiteralEdit = { oldText: string; newText: string; fromRead: boolean };
+
+function literalEdit(task: string, reads: string[]): LiteralEdit | undefined {
+  const match =
+    /\b(?:chang(?:e|ing)|replac(?:e|ing)) (?:the word )?([\w-]+)(?: in [\w.-]+)? (?:to|with) ([\w-]+)(?= in [\w.-]+|[.,!?]|$)/i.exec(
+      task,
+    );
+  if (!match) return;
+  const [, oldText, value] = match;
+  const fromRead = /^(?:it|that)$/i.test(value);
+  if (fromRead && (reads.length !== 2 || !/^[\w-]+$/.test(reads[0].trim()))) return;
+  return { oldText, newText: fromRead ? reads[0].trim() : value, fromRead };
+}
+
+function stepSchema(tool: Tool, step: FileStep, exact: boolean, edit?: LiteralEdit): Tool {
+  if (step.name === "write" && exact) return resultWrite(tool, step.path);
+  if (step.name !== "read" && !edit) return withPathHint(tool, step.path);
+  const properties: Record<string, unknown> = { path: { type: "string", enum: [step.path] } };
+  if (edit) {
+    properties.oldText = { type: "string", enum: [edit.oldText] };
+    if (edit.fromRead) properties.source = { type: "string", enum: ["result"] };
+    else properties.newText = { type: "string", enum: [edit.newText] };
+  }
+  return {
+    name: tool.name,
+    description: edit ? "Replace only the specified text." : "Read one complete file.",
+    parameters: {
+      type: "object",
+      properties,
+      required: Object.keys(properties),
       additionalProperties: false,
     } as Tool["parameters"],
   };
@@ -248,7 +285,10 @@ export function focusFileSequence(
     const details = result.details as
       | { ok?: boolean; status?: string; truncation?: unknown }
       | undefined;
-    if (result.isError || details?.ok === false || details?.status === "error") return failure();
+    if (result.isError || details?.ok === false || details?.status === "error")
+      return stop(
+        "The " + step.name + " step failed. Report that failure. Later steps did not run.",
+      );
     if (step.name === "self_state") {
       const parts = (result.details as { parts?: unknown } | undefined)?.parts;
       if (!Array.isArray(parts)) return failure();
@@ -293,7 +333,10 @@ export function focusFileSequence(
       );
     if (plan.field && completed === 1) {
       const value = matchingField(part.text, plan.field);
-      if (value === null) return failure();
+      if (value === null)
+        return stop(
+          "The requested field is missing, blank or ambiguous. Report this. No file was written.",
+        );
       exactValue = value;
     }
     reads.push(part.text);
@@ -312,9 +355,11 @@ export function focusFileSequence(
     };
   }
   const step = plan.steps[completed];
+  if (!step && /\b(?:then|and) (?:say|reply(?: with)?) (?:the word )?done[.!]?$/i.test(task))
+    return stop("All steps succeeded. Reply with only the word done.");
   if (!step)
     return stop(
-      "All requested tool steps have finished. Answer the original request from the actual results. Include requested values exactly and report any discrepancy.",
+      "The tool steps finished. Briefly report the outcome and answer the user's question from the results. Include requested values exactly, omit unrelated file contents, and report discrepancies.",
     );
   if (
     step.name !== "read" &&
@@ -332,8 +377,20 @@ export function focusFileSequence(
   const tool = direct ?? deferred;
   if (!tool) return stop("The required tool is unavailable. Report the limitation.");
   const exact = step.name === "write" && (plan.copy || exactValue !== undefined);
-  const instruction =
-    step.name === "self_state"
+  const edit = step.name === "edit" ? literalEdit(task, reads) : undefined;
+  if (edit && reads.at(-1)?.split(edit.oldText).length !== 2)
+    return stop(
+      "The requested text is absent or not unique. Report the problem. No edit was applied.",
+    );
+  const instruction = edit
+    ? "Replace only the specified word. Use " +
+      JSON.stringify({
+        path: step.path,
+        oldText: edit.oldText,
+        ...(edit.fromRead ? { source: "result" } : { newText: edit.newText }),
+      }) +
+      "."
+    : step.name === "self_state"
       ? "Inspect only area " + JSON.stringify(step.area) + ". Wait for its result."
       : step.name === "read"
         ? "Read the complete file with just the path and wait for its result."
@@ -356,16 +413,17 @@ export function focusFileSequence(
     ". " +
     instruction;
   if (completed) messages.push({ role: "user", content: hint, timestamp: user.timestamp });
-  else messages[index] = { ...user, content: hint + "\n\n" + task };
+  else messages[index] = { ...user, content: task + "\n\n" + hint };
   return {
     context: {
       ...context,
-      tools: [exact && step.path ? resultWrite(tool, step.path) : withPathHint(tool, step.path)],
+      tools: [stepSchema(tool, step, exact, edit)],
       messages,
     },
     expectedPath: step.path,
     expectedContent: exact ? (exactValue ?? reads[0]) : undefined,
     dispatchTarget: deferred?.name,
     pendingStep: true,
+    expectedEdit: edit,
   };
 }

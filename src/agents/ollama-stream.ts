@@ -11,6 +11,7 @@ import type {
 } from "@mariozechner/pi-ai";
 import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
 import { compatibleBody, compatibleChunks } from "./local-compatible.js";
+import type { LiteralEdit } from "./local-file-sequence.js";
 import type { ModelConnection } from "./local-wsl.js";
 
 export const OLLAMA_NATIVE_BASE_URL = "http://127.0.0.1:11434";
@@ -291,6 +292,7 @@ export function createOllamaStreamFn(
     expectedPath?: string;
     expectedContent?: string;
     resultReference?: boolean;
+    expectedEdit?: LiteralEdit;
     verify: (signal?: AbortSignal) => Promise<ModelConnection | void>;
   },
 ): StreamFn {
@@ -518,6 +520,19 @@ export function createOllamaStreamFn(
           retry =
             "The file path did not match. No tool ran. Copy the exact path from the schema without any prefix.";
         }
+        if (
+          canRetry &&
+          local.singleCall &&
+          local.expectedPath &&
+          (first.done_reason === "stop" || first.done_reason === "tool_calls") &&
+          first.message.tool_calls &&
+          first.message.tool_calls.length > 1 &&
+          first.message.tool_calls.every((c) => c.function.name === "read") &&
+          first.message.tool_calls.some((c) => c.function.arguments.path !== local.expectedPath)
+        ) {
+          retry =
+            "No read ran. Return one read call only. Read the single path allowed by the current schema and wait for its result.";
+        }
         const finalResponse = retry ? await attempt(retry) : first;
         const { content, tool_calls: calls } = finalResponse.message;
 
@@ -552,6 +567,28 @@ export function createOllamaStreamFn(
             );
           }
           const target = local.dispatchTarget;
+          if (local.expectedEdit) {
+            const { oldText, newText, fromRead } = local.expectedEdit;
+            const args = firstCall.function.arguments;
+            const native = { path: local.expectedPath, edits: [{ oldText, newText }] };
+            const requested = {
+              path: local.expectedPath,
+              oldText,
+              ...(fromRead ? { source: "result" } : { newText }),
+            };
+            if (
+              firstCall.function.name !== "edit" ||
+              !local.expectedPath ||
+              (!isDeepStrictEqual(args, requested) &&
+                !isDeepStrictEqual(args, native) &&
+                !isDeepStrictEqual(args, { path: local.expectedPath, oldText, newText }))
+            ) {
+              throw new Error(
+                "The proposed edit did not match the requested replacement. No edit ran.",
+              );
+            }
+            firstCall.function.arguments = native;
+          }
           if (
             local.resultReference &&
             local.expectedContent !== undefined &&

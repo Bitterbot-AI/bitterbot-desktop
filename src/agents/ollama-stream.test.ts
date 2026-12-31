@@ -631,6 +631,61 @@ describe("createOllamaStreamFn", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("rejects a local replacement that would drop surrounding fields", async () => {
+    const invoke = async (args: Record<string, unknown>) => {
+      const fn = createOllamaStreamFn("http://localhost", {
+        compatible: false,
+        verify: async () => undefined,
+        singleCall: true,
+        expectedPath: "form.txt",
+        expectedEdit: { oldText: "OLD", newText: "ABC", fromRead: true },
+      });
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(
+            JSON.stringify({
+              model: "m",
+              done: true,
+              done_reason: "stop",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [{ function: { name: "edit", arguments: args } }],
+              },
+            }),
+          ),
+      );
+      return (
+        await fn({ id: "m", api: "ollama", provider: "local" } as Parameters<typeof fn>[0], {
+          messages: [],
+          tools: [{ name: "edit", description: "", parameters: { type: "object" } }] as Parameters<
+            typeof fn
+          >[1]["tools"],
+        })
+      ).result();
+    };
+    const valid = { path: "form.txt", oldText: "OLD", source: "result" };
+    try {
+      expect((await invoke(valid)).content).toMatchObject([
+        {
+          name: "edit",
+          arguments: { path: "form.txt", edits: [{ oldText: "OLD", newText: "ABC" }] },
+        },
+      ]);
+      for (const args of [
+        { ...valid, oldText: "Code: OLD" },
+        { ...valid, path: "other.txt" },
+        { ...valid, newText: "fake" },
+        { path: "form.txt", edits: [{ oldText: "Code: OLD", newText: "ABC" }] },
+      ]) {
+        expect(await invoke(args)).toMatchObject({ stopReason: "error", content: [] });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("normalizes /v1 baseUrl and maps maxTokens + signal", async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {
