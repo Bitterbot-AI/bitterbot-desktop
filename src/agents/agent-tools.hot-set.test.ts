@@ -207,6 +207,33 @@ describe.each(["local-ollama", "local-lmstudio"])("%s tool permissions", (provid
     await expect(fs.stat(path.join(ws, "wrong.txt"))).rejects.toThrow();
   });
 
+  it("rejects identical replacement text before any local edit, including through use_tool", async () => {
+    const tools = local("full");
+    const edit = tools.find((t) => t.name === "edit")!;
+    const use = tools.find((t) => t.name === USE_TOOL_NAME)!;
+    const file = path.join(ws, "example.txt");
+    await fs.writeFile(file, "first second");
+    const input = {
+      path: "example.txt",
+      edits: [
+        { oldText: "first", newText: "third" },
+        { oldText: "second", newText: "second" },
+      ],
+    };
+    expect(() =>
+      edit.prepareArguments?.({ file_path: input.path, old_string: "first", new_string: "first" }),
+    ).toThrow(/identical/);
+    await expect(async () => edit.execute("direct", input)).rejects.toThrow(/identical/);
+    const result = await use.execute("indirect", { name: "edit", input });
+    expect(result.details).toMatchObject({ ok: false, error: expect.stringMatching(/identical/) });
+    expect(await fs.readFile(file, "utf8")).toBe("first second");
+    await edit.execute("corrected", {
+      ...input,
+      edits: [input.edits[0], { oldText: "second", newText: "" }],
+    });
+    expect(await fs.readFile(file, "utf8")).toBe("third ");
+  });
+
   it("gates apply_patch by explicit enablement and the qualified local model ID", async () => {
     const patch = (allowModels: string[]) =>
       build({

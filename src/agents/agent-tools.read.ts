@@ -234,7 +234,25 @@ export function localFileTool(tool: AnyAgentTool): AnyAgentTool {
       throw new Error("Conflicting file paths. Supply only path with the exact filename.");
     }
     const normalized = normalizeToolParams(args) ?? args;
-    return tool.prepareArguments ? tool.prepareArguments(normalized) : normalized;
+    const prepared = tool.prepareArguments ? tool.prepareArguments(normalized) : normalized;
+    // Check after the legacy and nested forms have been folded together.
+    // Reject the whole batch so a model can safely correct it in the loop.
+    if (
+      tool.name === "edit" &&
+      prepared &&
+      typeof prepared === "object" &&
+      "edits" in prepared &&
+      Array.isArray(prepared.edits)
+    ) {
+      for (const edit of prepared.edits) {
+        if (typeof edit?.oldText === "string" && edit.oldText === edit.newText) {
+          throw new Error(
+            "No edit ran. oldText and newText were identical. Use the current file text for oldText and the requested replacement for newText.",
+          );
+        }
+      }
+    }
+    return prepared;
   };
   return {
     ...tool,

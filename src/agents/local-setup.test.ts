@@ -288,6 +288,13 @@ describe("explicit local inference", () => {
       .filter(([url]) => url.endsWith("/api/chat"))
       .map(([, init]) => JSON.parse(String(init.body)).options.temperature);
     expect(temperatures).toEqual([0.2, 0, 0.75, undefined]);
+    const prompts = request.mock.calls
+      .filter(([url]) => url.endsWith("/api/chat"))
+      .map(([, init]) => JSON.parse(String(init.body)).messages[0]?.content);
+    expect(prompts[0]).toContain("read takes");
+    expect(prompts[0]).not.toMatch(/write takes|call edit|use_tool|list_tools/);
+    expect(prompts.at(-1)).toBeUndefined();
+    expect(context).not.toHaveProperty("systemPrompt");
   });
 
   it("permits idle eviction after a successful test, but still verifies the allocation during setup", async () => {

@@ -61,6 +61,14 @@ sandbox, approval and provider rules still apply. Restricting inference to a
 local model does not disconnect tools from the network. Tool selection and
 argument accuracy vary by model. The setup test checks one harmless round trip.
 
+With full access, describe the task in ordinary language. For example, ask
+“In notes.txt, replace pending with approved and leave the rest unchanged.”
+Bitterbot gives the model short instructions for the tools it can use. If the
+first generation comes back empty, Bitterbot can try once more on the same
+local model. It discards incomplete arguments and never turns a text reply
+into an action. This retry stops after visible output or a tool result.
+Review the tool result before repeating an action that might have succeeded.
+
 Upgrades keep saved choices. Check the badge beside each local provider in
 **Models & Keys**. Changing chat models leaves memory indexing settings in place.
 For scripted installs, after testing, set the provider's mode explicitly, for

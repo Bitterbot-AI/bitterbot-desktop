@@ -323,6 +323,159 @@ describe("createOllamaStreamFn", () => {
     });
   });
 
+  describe("empty local tool turn recovery", () => {
+    const user = { role: "user", timestamp: 1, content: "Read sample" } as const;
+    const tools = [
+      { name: "read", description: "Read", parameters: { type: "object" } },
+    ] as Parameters<ReturnType<typeof createOllamaStreamFn>>[1]["tools"];
+    const empty = {
+      model: "m",
+      done: true,
+      done_reason: "stop",
+      message: { role: "assistant", content: "" },
+      prompt_eval_count: 8,
+      eval_count: 4,
+    };
+    function fixture(compatible = false) {
+      const verify = vi.fn(async (_signal?: AbortSignal) => {});
+      const stream = createOllamaStreamFn("http://localhost", {
+        compatible,
+        verify,
+        recoverEmptyToolTurn: true,
+      });
+      const model = {
+        id: "m",
+        api: compatible ? "openai-completions" : "ollama",
+        provider: "local",
+        maxTokens: 128,
+      } as Parameters<typeof stream>[0];
+      const request = vi.fn(
+        async (_url: string, _init: RequestInit) => new Response(JSON.stringify(empty)),
+      );
+      vi.stubGlobal("fetch", request);
+      return {
+        verify,
+        request,
+        run: (
+          context: Parameters<typeof stream>[1] = { messages: [user], tools },
+          signal?: AbortSignal,
+        ) => stream(model, context, { signal, temperature: 0, maxTokens: 99 }),
+      };
+    }
+    it.each([false, true])(
+      "recovers once before dispatch and rechecks the route (compatible=%s)",
+      async (compatible) => {
+        const { verify, request, run } = fixture(compatible);
+        const callFrame = { ...empty, message: { ...empty.message, tool_calls: [call] } };
+        const sse = (finish: string, delta: object) =>
+          "data: " +
+          JSON.stringify({
+            model: "m",
+            choices: [{ delta, finish_reason: finish }],
+            usage: { prompt_tokens: 8, completion_tokens: 4 },
+          }) +
+          "\n\ndata: [DONE]\n";
+        const fragment = {
+          index: 0,
+          id: "one",
+          function: { name: "read", arguments: '{"path":"discard"}' },
+        };
+        request
+          .mockResolvedValueOnce(
+            new Response(
+              compatible ? sse("length", { tool_calls: [fragment] }) : JSON.stringify(empty),
+            ),
+          )
+          .mockResolvedValueOnce(
+            new Response(
+              compatible
+                ? sse("tool_calls", {
+                    tool_calls: [
+                      {
+                        ...fragment,
+                        function: { ...fragment.function, arguments: '{"path":"sample"}' },
+                      },
+                    ],
+                  })
+                : JSON.stringify(callFrame),
+            ),
+          );
+        const controller = new AbortController();
+        try {
+          const stream = await run(
+            { messages: [user], tools, systemPrompt: "Original policy" },
+            controller.signal,
+          );
+          const events = [];
+          for await (const event of stream) events.push(event.type);
+          expect(events).toEqual(["start", "done"]);
+          const result = await stream.result();
+          expect(result.stopReason).toBe("toolUse");
+          expect(result.content).toMatchObject([
+            { type: "toolCall", name: "read", arguments: { path: "sample" } },
+          ]);
+          expect(result.usage).toMatchObject({ input: 16, output: 8, totalTokens: 24 });
+          expect(verify.mock.calls).toEqual([[controller.signal], [controller.signal]]);
+          const bodies = request.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+          expect(bodies).toHaveLength(2);
+          expect(bodies[1].messages[0].content).toContain("Original policy");
+          expect(bodies[1].messages[0].content).not.toEqual(bodies[0].messages[0].content);
+          expect(bodies[1].messages.slice(1)).toEqual(bodies[0].messages.slice(1));
+          expect(bodies[1].tools).toEqual(bodies[0].tools);
+          expect(compatible ? bodies[1].temperature : bodies[1].options.temperature).toBe(0);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      },
+    );
+    it("stops after one retry and never retries a follow-up, visible output or invalid call", async () => {
+      const { run, request } = fixture();
+      try {
+        expect((await (await run()).result()).stopReason).toBe("error");
+        expect(request).toHaveBeenCalledTimes(2);
+        request.mockClear();
+        const result = {
+          role: "toolResult",
+          toolCallId: "one",
+          toolName: "read",
+          content: [],
+          timestamp: 2,
+          isError: false,
+        } as const;
+        await (await run({ messages: [user, { ...result, content: [] }], tools })).result();
+        await (await run({ messages: [user] })).result();
+        for (const message of [
+          { role: "assistant", content: "partial" },
+          { ...empty.message, tool_calls: [{ function: { name: "write", arguments: {} } }] },
+        ]) {
+          request.mockResolvedValueOnce(new Response(JSON.stringify({ ...empty, message })));
+          await (await run()).result();
+        }
+        expect(request).toHaveBeenCalledTimes(4);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+    it("never resends when canceled or when model verification fails", async () => {
+      const { run, request, verify } = fixture();
+      try {
+        verify.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Model changed"));
+        expect((await (await run()).result()).errorMessage).toBe("Model changed");
+        const controller = new AbortController();
+        request.mockImplementationOnce(async () => {
+          controller.abort();
+          return new Response(JSON.stringify(empty));
+        });
+        expect((await (await run(undefined, controller.signal)).result()).stopReason).toBe(
+          "aborted",
+        );
+        expect(request).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it("normalizes /v1 baseUrl and maps maxTokens + signal", async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {
