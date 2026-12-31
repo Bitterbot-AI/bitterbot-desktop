@@ -79,6 +79,12 @@ answers. Check important conclusions against the results, especially calculation
 and decisions drawn from old notes. A configured feature may still be unavailable
 to the current agent.
 
+For a clearly named subject, the local model can receive just the matching
+search snippets, with citations and corrections preserved. This can miss
+aliases or notes that omit the name. The stored notes and tool history stay
+intact. If the initial index is still building, an explicit memory lookup can
+wait up to 20 seconds for it. Background searches continue without waiting.
+
 For requests like “Read east.txt and west.txt and put the two codes in
 pairs.txt, one per line,” Bitterbot can guide smaller models one step at a
 time. Each step still requires a native model call and the usual permissions.

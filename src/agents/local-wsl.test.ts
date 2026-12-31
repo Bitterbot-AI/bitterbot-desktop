@@ -155,6 +155,17 @@ describe("WSL model transport", () => {
       uptime.mockRestore();
     }
   });
+  it("retries interrupted Windows metadata once before headers, never chat", async () => {
+    child().end(56);
+    reply({ models: [] });
+    const inventory = await fetchLocalMetadata(tags, {}, "windows");
+    expect(await inventory.response.json()).toEqual({ models: [] });
+    child().end(52);
+    await expect(
+      fetchLocalMetadata(chat, { method: "POST", body: "{}" }, "windows"),
+    ).rejects.toThrow("interrupted");
+    expect(spawn.mock.calls.map(([, args]) => args.at(-1))).toEqual([tags, tags, chat]);
+  });
   it("stops on oversized headers and incomplete bodies", async () => {
     const { proc } = child();
     proc.stdout.write("x".repeat(32769));

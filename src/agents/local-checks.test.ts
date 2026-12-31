@@ -142,6 +142,67 @@ describe("observational checks for local models", () => {
     expect(JSON.stringify(c.messages[2])).toContain(snippet);
     expect(f.context.tools).toEqual([]);
   });
+  it("keeps unrelated nearest neighbours out of an answer about a named subject", () => {
+    const c = make("Look back at our Nimbus plans. Is there an estimate?");
+    const results = [{ snippet: "Storm estimate is $99." }, { snippet: "Nimbus estimate is $12." }];
+    complete(
+      c,
+      "memory_search",
+      { query: "nimbus estimate" },
+      JSON.stringify({ results }),
+      {},
+      true,
+    );
+    const final = focusLocalTools(c, registry).context;
+    expect(JSON.stringify(final.messages)).toContain("$12");
+    expect(JSON.stringify(final.messages)).not.toContain("$99");
+    const empty = make("Look back at our Comet plans. Is there an estimate?");
+    complete(empty, "memory_search", { query: "Comet" }, JSON.stringify({ results }), {}, true);
+    expect(JSON.stringify(focusLocalTools(empty, registry).context.messages)).not.toContain("$");
+    const both = make("Look back at our Storm and Nimbus plans. Compare the estimates.");
+    complete(
+      both,
+      "memory_search",
+      { query: "storm Nimbus" },
+      JSON.stringify({ results }),
+      {},
+      true,
+    );
+    expect(JSON.stringify(focusLocalTools(both, registry).context.messages)).toContain("$99");
+  });
+  it("reports the difference between enabled web settings and agent access", () => {
+    const c = make("Check if your web search is enabled.");
+    complete(
+      c,
+      "self_state",
+      { area: "tools" },
+      JSON.stringify({ ok: true, parts: [{ part: "web search", state: "on" }] }),
+    );
+    expect(JSON.stringify(focusLocalTools(c, registry).context.messages)).toContain("UNAVAILABLE");
+    expect(
+      JSON.stringify(focusLocalTools(c, [...registry, tool("web_search")]).context.messages),
+    ).not.toContain("UNAVAILABLE");
+  });
+  it("orders whole numbers in the matching sources without mixing currencies or guessing a decision", () => {
+    const c = make("Compare our Nimbus plans and costs.");
+    complete(
+      c,
+      "memory_search",
+      { query: "Nimbus" },
+      JSON.stringify({
+        results: [
+          { snippet: "Nimbus plan: 17 seats for $450 or 9 seats for $345. Budget $500." },
+          { snippet: "Coast plan: 3 seats for $30. Fee €25." },
+        ],
+      }),
+      {},
+      true,
+    );
+    const content = JSON.stringify(focusLocalTools(c, registry).context.messages[2].content);
+    expect(content).toContain("9 < 17");
+    expect(content).toContain("$345 < $450 < $500");
+    expect(content).not.toContain("$30");
+  });
   it("observes multiple areas without duplicating calls for synonyms", () => {
     const c = make("Check how your memory, recall and curiosity are configured.");
     expect(focusLocalTools(c, registry).check).toEqual({ name: "self_state", area: "memory" });

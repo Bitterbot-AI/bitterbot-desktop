@@ -9,6 +9,7 @@ const ollama = LOCAL_RUNTIMES.ollama.baseUrl;
 const studio = new URL(LOCAL_RUNTIMES.lmstudio.baseUrl).origin;
 const inventory = new Set([ollama + "/api/tags", studio + "/api/v1/models"]);
 const reads = new Set([...inventory, ollama + "/api/ps"]);
+class InterruptedMetadata extends Error {}
 const writes = new Set([
   ollama + "/api/show",
   ollama + "/api/chat",
@@ -46,7 +47,20 @@ export async function fetchLocalMetadata(
         throw error;
     }
   }
-  return { response: await fetchWindowsModel(url, init), connection: "windows" };
+  try {
+    return { response: await fetchWindowsModel(url, init), connection: "windows" };
+  } catch (error) {
+    // A new interop process can lose the loopback connection before
+    // headers arrive. Retry only metadata on the same verified route.
+    // Never repeat a chat, model load, partial response or HTTP error.
+    if (
+      !(error instanceof InterruptedMetadata) ||
+      !(reads.has(url) || url === ollama + "/api/show")
+    )
+      throw error;
+    init.signal?.throwIfAborted();
+    return { response: await fetchWindowsModel(url, init), connection: "windows" };
+  }
 }
 
 // Windows' own loopback, even under WSL2 NAT. No host IP, listening port,
@@ -75,7 +89,7 @@ export async function fetchWindowsModel(url: string, init: RequestInit): Promise
     "--proto",
     "=http",
     "--connect-timeout",
-    "2",
+    "5",
     ...(post
       ? ["--header", "Content-Type: application/json", "--header", "Expect:", "--data-binary", "@-"]
       : []),
@@ -113,6 +127,8 @@ export async function fetchWindowsModel(url: string, init: RequestInit): Promise
     if (code === 7)
       throw new TypeError("Windows model server unavailable.", { cause: { code: "ECONNREFUSED" } });
     if (code === null || code === 126 || code === 127) throw new Error(interopHelp);
+    if ([28, 52, 55, 56].includes(code))
+      throw new InterruptedMetadata("Windows model connection interrupted.");
     if (code !== 0) throw new Error("Windows model connection interrupted.");
   };
   try {

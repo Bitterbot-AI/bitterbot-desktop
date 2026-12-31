@@ -1729,6 +1729,27 @@ export class MemoryIndexManager implements MemorySearchManager {
     if (!cleaned) {
       return [];
     }
+    // The very first sync builds a separate SQLite index. Until it is
+    // ready, an interactive lookup can incorrectly report no matches.
+    // Leave background recall and searches against an existing index fast.
+    if (opts?.caller === "memory_search" && this.syncing && !this.readMeta()) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          this.syncing,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(new Error("The initial memory index is still building. Try again shortly.")),
+              20_000,
+            );
+            timer.unref();
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     const maxResults = opts?.maxResults ?? this.settings.query.maxResults;
     const hybrid = this.settings.query.hybrid;
     // RRF scores are on a different scale (~0.01–0.03 for k=60) than cosine

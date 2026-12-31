@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMemorySearchManager, type MemoryIndexManager } from "./index.js";
 
-const embedBatch = vi.fn(async () => []);
+const embedBatch = vi.fn(async (texts: string[]) => texts.map(() => [0.2, 0.2, 0.2]));
 const embedQuery = vi.fn(async () => [0.2, 0.2, 0.2]);
 
 vi.mock("./embeddings.js", () => ({
@@ -43,6 +43,30 @@ describe("memory search async sync", () => {
       manager = null;
     }
     await fs.rm(workspaceDir, { recursive: true, force: true });
+  });
+
+  it("waits for the first index on an explicit memory lookup", async () => {
+    const result = await getMemorySearchManager({
+      cfg: {
+        agents: {
+          defaults: {
+            workspace: workspaceDir,
+            memorySearch: {
+              provider: "openai",
+              store: { path: indexPath, vector: { enabled: false } },
+              sync: { watch: false, onSessionStart: false, onSearch: true },
+              query: { minScore: 0 },
+              remote: { batch: { enabled: false } },
+            },
+          },
+        },
+      },
+      agentId: "main",
+    });
+    if (!result.manager) throw new Error("manager missing");
+    manager = result.manager;
+    const hits = await manager.search("hello", { caller: "memory_search" });
+    expect(hits.some((hit) => hit.snippet.includes("hello"))).toBe(true);
   });
 
   it("does not await sync when searching", async () => {
