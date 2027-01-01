@@ -34,10 +34,10 @@ export function PaymentPanel({
       <p>
         {(payment.amount_microusdc / 1e6).toFixed(6)} test USDC · {job.status.replaceAll("_", " ")}
       </p>
-      <p className="break-all text-xs">Operator receives: {payment.operator}</p>
+      <p className="break-all text-xs">Quoted operator · {payment.operator}</p>
       <p className="text-xs text-muted-foreground">
-        Funding locks the quoted amount in escrow. Accepted work pays this operator; cancelled or
-        expired work returns it to the buyer. The coordinator decides whether work is accepted.
+        Funding locks the quoted amount in escrow. The coordinator decides whether work is accepted.
+        Check payment or refund status separately from execution.
       </p>
       {job.status === "awaiting_payment" && deadline > 0 && (
         <p className="font-medium" role="timer" aria-label="Funding time remaining">
@@ -48,8 +48,8 @@ export function PaymentPanel({
       )}
       {replaceable && (
         <p>
-          This quote expired before execution. Request a fresh quote and review its price before
-          funding.
+          This quote expired before execution. Requesting a fresh quote resends the original inputs
+          to the coordinator. Review the new price before funding.
         </p>
       )}
       {canFund && replaceable && replaceQuote && (
@@ -83,7 +83,7 @@ export function PaymentPanel({
           after this is confirmed.
         </p>
       )}
-      {job.status === "refunded" && <p>Refund to the buyer confirmed on chain.</p>}
+      {job.status === "refunded" && <p>Coordinator reports a refund. Check your test wallet.</p>}
     </section>
   );
 }

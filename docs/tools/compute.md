@@ -141,17 +141,14 @@ also offers:
 
 | action   | what it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `submit` | run a batch on a `private` pool or a `collective` project: `mode`, `scope` (pool or project id), `workload`, `inputs` (1 to 128 strings, 256 KiB total), and for embeddings `model` and `model_digest`. Optional `task_id` links the job to a long-horizon task; optional `reason` is recorded on it. Returns the job id. Where paid compute is enabled, `mode: paid_usdc` with `max_cost_usdc` and no `scope` submits a paid job that waits for the owner (see [Paid jobs](#paid-jobs-and-who-pays)). |
+| `submit` | run a batch on a `private` pool or a `collective` project: `mode`, `scope` (pool or project id), `workload`, `inputs` (1 to 128 strings, 256 KiB total), and for embeddings `model` and `model_digest`. Optional `task_id` links the job to a long-horizon task; optional `reason` is recorded on it. Returns the job id. For paid Soapbox work, review the inputs in Compute. |
 | `cancel` | cancel a job this agent started. `job_id`. Jobs started by the owner or by the memory system cannot be cancelled from here.                                                                                                                                                                                                                                                                                                                                                                            |
 
 Rules the code enforces, not the prompt:
 
 - Non-owner turns get a refusal before anything reaches the coordinator.
-- `paid` (credits) is rejected. `paid_usdc` is accepted only when
-  `compute.paid.enabled` is on and the coordinator offers paid work to this
-  node; the job then stops at `awaiting_payment` and the owner decides (see
-  [Paid jobs](#paid-jobs-and-who-pays)). Otherwise the agent can quote a
-  paid job with `estimate` and nothing more.
+- Soapbox rejects agent submissions in both paid modes. The owner reviews
+  inputs in Compute before any request for a test quote.
 - Inputs are validated gateway-side (count, size, embedding model present)
   before the coordinator sees them; the coordinator's limits are the second
   line.
@@ -254,22 +251,13 @@ chunk, so on a large index expect the same time a first index took.
 
 ## Paid jobs and who pays
 
-Paid compute is off by default (`compute.paid.enabled: false`). When the
-owner turns it on, and the coordinator reports paid work as available to
-this node (the invite flag), an owner turn may submit `mode: paid_usdc` with
-`max_cost_usdc`. The Soapbox backend addresses the job to the online,
-unpaused operator with the lowest id that advertises `paid_usdc`, and refuses
-when there is none; the owner sees that operator as the payee on the quote
-before anything is funded. The coordinator accepts the job and parks it at
-`awaiting_payment` with a quote: an exact amount, a payee and a hash over
-both. The tool then does two things and stops:
+The current Soapbox coordinator receives the full job text when it creates
+a quote. The agent backend declines new paid submissions even with
+`compute.paid.enabled` turned on. Open **Compute** to review and explicitly
+send the inputs. Review the test price and operator separately before funding.
+Free peer batches never use the payment flow.
 
-- it puts a hold in the review queue ("Fund compute job j-42: 0.42 USDC to
-  0xabc...") in the session that asked, and
-- it tells the agent the cost and that the job is waiting for the owner.
-
-Nothing is funded yet. The owner approves in one of two places, and both
-run the same code:
+For an existing job held for review, the owner can approve in either of these places.
 
 - the review queue (Control UI, Activity), which resolves the hold through
   `review.resolve`, or

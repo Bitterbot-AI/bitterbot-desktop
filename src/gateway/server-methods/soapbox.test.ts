@@ -25,7 +25,7 @@ async function invoke(method: string, params: Record<string, unknown>) {
   await soapboxHandlers[method]({
     params,
     respond,
-    client: { connect: { role: "operator", scopes: ["operator.admin"] } },
+    client: { connect: { role: "operator", scopes: ["operator.admin"], client: { mode: "ui" } } },
   } as unknown as GatewayRequestHandlerOptions);
   return respond;
 }
@@ -49,6 +49,7 @@ describe("Soapbox gateway adapter", () => {
     for (const status of ["cancelled", "refunded"]) {
       old.status = status;
       const result = await invoke("soapbox.requote", {
+        inputConsent: true,
         id: "job-1",
         workload: { texts: ["tampered"] },
       });
@@ -75,7 +76,9 @@ describe("Soapbox gateway adapter", () => {
         payment: {},
         spec: { mode: { kind: "paid_usdc" } },
       });
-      expect((await invoke("soapbox.requote", { id: "job-1" })).mock.calls[0][0]).toBe(false);
+      expect(
+        (await invoke("soapbox.requote", { inputConsent: true, id: "job-1" })).mock.calls[0][0],
+      ).toBe(false);
     }
     expect(fake.request.mock.calls.some(([, path]) => path === "/v1/jobs")).toBe(false);
     expect(fake.fund).not.toHaveBeenCalled();
@@ -171,10 +174,17 @@ describe("Soapbox gateway adapter", () => {
     expect(respond).toHaveBeenCalledWith(true, { enabled: false });
     expect(fake.request).not.toHaveBeenCalled();
   });
+  it("refuses unreviewed sends and quote replacements before egress", async () => {
+    for (const method of ["soapbox.submit", "soapbox.requote"]) {
+      for (const params of [{}, { inputConsent: "yes" }, { inputConsent: true, via: "chat" }])
+        expect((await invoke(method, params)).mock.calls[0][0]).toBe(false);
+    }
+    expect(fake.request).not.toHaveBeenCalled();
+  });
   it("forwards the original idempotency key and policy", async () => {
     const spec = { idempotency_key: "retry-1", mode: { kind: "paid", max_cost_credits: 10 } };
     fake.request.mockResolvedValue({ id: "job-1" });
-    const respond = await invoke("soapbox.submit", spec);
+    const respond = await invoke("soapbox.submit", { ...spec, inputConsent: true });
     expect(fake.request).toHaveBeenCalledWith("POST", "/v1/jobs", spec);
     expect(respond).toHaveBeenCalledWith(true, { id: "job-1" });
   });
@@ -201,4 +211,30 @@ describe("Soapbox gateway adapter", () => {
     expect(fake.request).toHaveBeenCalledWith("GET", "/v1/jobs/job-1");
     expect(respond.mock.calls[0][0]).toBe(false);
   });
+});
+it("keeps status, pause and cancellation available when new work is disabled", async () => {
+  const handlers = createSoapboxHandlers(
+    undefined,
+    { client: fake as never, role: "buyer" },
+    false,
+  );
+  fake.request.mockResolvedValue({});
+  for (const [method, params, ok] of [
+    ["soapbox.submit", { inputConsent: true }, false],
+    ["soapbox.requote", { inputConsent: true, id: "old" }, false],
+    ["soapbox.artifact.put", { content: "public" }, false],
+    ["soapbox.worker.pause", { id: "worker", paused: false }, false],
+    ["soapbox.worker.pause", { id: "worker", paused: true }, true],
+    ["soapbox.cancel", { id: "old" }, true],
+    ["soapbox.job", { id: "old" }, true],
+  ] as const) {
+    const respond = vi.fn();
+    await handlers[method]!({
+      params,
+      client: { connect: { role: "operator", scopes: ["operator.admin"], client: { mode: "ui" } } },
+      respond,
+    } as unknown as GatewayRequestHandlerOptions);
+    expect(respond.mock.calls[0]?.[0]).toBe(ok);
+  }
+  expect(fake.request).toHaveBeenCalledTimes(3);
 });

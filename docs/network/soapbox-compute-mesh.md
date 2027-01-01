@@ -1,6 +1,6 @@
 # Soapbox Compute over the Bitterbot mesh
 
-Compute discovery is on when Bitterbot P2P is on. Sharing execution capacity requires an
+Compute discovery requires P2P and an enabled Compute service. Sharing execution capacity requires an
 operator to grant a peer access to an existing private pool or collective project.
 Open **P2P Network** to check connectivity and copy your peer ID. **Compute → Peer access**
 shows advertised compute capacity, permissions and recent activity. GPU slots here
@@ -10,6 +10,24 @@ Each batch under **Compute → Batches → Batch activity** shows when it was su
 when it completed, failed or was cancelled, and how long it took. A running batch shows
 its elapsed time instead. Times are in the browser's local time zone. Batches that
 finished before this was recorded show only the submitted time.
+
+## Before sending a batch
+
+**Use another computer** opens the free batch form. Select peers and click
+**Check access** to see the pools and projects they have all approved for your
+peer ID. The check sends no workload text. Shared permissions are shown for one
+minute. The gateway checks access again before sending each part and verifies
+that the selected peers still report the requested resources and pinned model.
+An offer reserves no capacity. A pool can assign work to different workers.
+
+A gateway update also requires refreshing the Control UI. Reviewed submissions
+use the admin UI. The gateway discards the input approval field before forwarding
+the job. Test payments have their own approval step.
+
+Open **Operator records** on a finished batch to clear its inputs and results
+from gateway history. This preserves the receipt and retry identifier. Running
+and cancelling batches keep their recovery data. Clearing history cannot erase
+other copies, including remote records, backups or files you downloaded.
 
 ## Sidecar compatibility
 

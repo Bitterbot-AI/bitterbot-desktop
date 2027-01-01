@@ -22,15 +22,29 @@ export function registerLocalOperator(api: BitterbotPluginApi, directory: string
     throw new Error("Invalid local operator");
   const client = new SoapboxClient(settings.url, settings.admin);
   for (const [method, handler] of Object.entries(
-    createSoapboxHandlers(undefined, { client, role: "operator" }),
+    createSoapboxHandlers(
+      undefined,
+      { client, role: "operator" },
+      api.config.compute?.enabled !== false,
+    ),
   )) {
     if (method !== "soapbox.status") api.registerGatewayMethod(method, handler);
   }
   api.registerGatewayMethod("soapbox.status", async ({ respond }) => {
     try {
-      respond(true, { ...(await client.status()), local_operator: true });
+      respond(true, {
+        ...(await client.status()),
+        local_operator: true,
+        work_disabled: api.config.compute?.enabled === false,
+      });
     } catch {
-      respond(true, { enabled: true, local_operator: true, nodes: [], jobs: [] });
+      respond(true, {
+        enabled: true,
+        local_operator: true,
+        work_disabled: api.config.compute?.enabled === false,
+        nodes: [],
+        jobs: [],
+      });
     }
   });
   // PLAN-57: a read-only compute view for the agent; operators never fund.
@@ -41,8 +55,11 @@ export function registerLocalOperator(api: BitterbotPluginApi, directory: string
     role: "operator",
     localWorkerIds: [LOCAL_OPERATOR_WORKER_ID],
   });
-  const service = new LocalOperatorService(directory, binary, (message) =>
-    api.logger.warn(message),
+  const service = new LocalOperatorService(
+    directory,
+    binary,
+    (message) => api.logger.warn(message),
+    api.config.compute?.enabled !== false,
   );
   api.registerService({
     id: "soapbox-local-operator",

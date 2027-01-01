@@ -13,6 +13,8 @@ export type MeshGrant = {
   enabled: boolean;
 };
 export type MeshBatch = {
+  /** Newly reviewed pool batches recheck the signed offer before every send. */
+  policyVersion?: 1;
   id: string;
   intent: string;
   createdAt: number;
@@ -25,6 +27,7 @@ export type MeshBatch = {
   model?: string;
   digest?: string;
   inputs: string[];
+  cleared?: { at: number; items: number };
   result: unknown;
   peers: string[];
   shards: Array<{
@@ -128,6 +131,18 @@ export class ComputeMeshStore {
       .prepare("SELECT data FROM mesh_batches ORDER BY rowid DESC LIMIT 100")
       .all()
       .map((r) => JSON.parse(String(r.data)) as MeshBatch);
+  }
+  /** Keep the intent occupied and receipt inspectable. Never remove recovery data mid-flight. */
+  clearPayload(id: string): void {
+    const batch = this.batch(id);
+    if (!batch || batch.id !== id || !TERMINAL_BATCH_STATUSES.has(batch.status))
+      throw Error("Only finished batches can be cleared");
+    if (batch.cleared) return;
+    batch.cleared = { at: Date.now(), items: batch.inputs.length };
+    batch.inputs = [];
+    batch.result = null;
+    for (const shard of batch.shards) delete shard.result;
+    this.saveBatch(batch);
   }
   active(): MeshBatch[] {
     return this.db

@@ -213,7 +213,7 @@ describe("compute tool", () => {
       local_alternative: string;
     };
     expect(details.recommended?.worker).toBe("gpu-1");
-    expect(details.local_alternative).toMatch(/always available/);
+    expect(details.local_alternative).toMatch(/Check local model and resource availability/);
   });
 
   it("rejects unknown actions", async () => {

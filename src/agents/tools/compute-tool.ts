@@ -143,7 +143,7 @@ export function createComputeTool(opts?: ComputeToolOptions): AnyAgentTool | und
   const maxUsdcPerJob = opts?.config?.compute?.paid?.maxUsdcPerJob ?? DEFAULT_MAX_USDC_PER_JOB;
 
   const paidDoc = paidEnabled
-    ? ` Or mode paid_usdc with max_cost_usdc (no scope): the job then waits at awaiting_payment with its quote until the owner approves it; you cannot fund it.`
+    ? ` Mode paid_usdc requires a coordinator that supports input review. For Soapbox, ask the owner to review and submit the inputs in Compute.`
     : ` Paid modes are not available here.`;
   const writeDoc = canWrite
     ? `
@@ -231,7 +231,7 @@ Each job carries a verification level (recomputed, shape_only_trusted_worker, re
           return jsonResult({
             ...estimate,
             local_alternative:
-              "Local processing on this machine is always available and free; use it when no option is eligible or the estimate is not worth the handoff.",
+              "Check local model and resource availability before offering local execution. A pool estimate does not reserve a specific worker.",
           });
         }
         case "submit": {

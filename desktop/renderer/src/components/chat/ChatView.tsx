@@ -20,6 +20,7 @@ import { isInjectedRunId, useChatStore, nextMsgId } from "../../stores/chat-stor
 import { useGatewayStore } from "../../stores/gateway-store";
 import { useSessionRuns, forgetRun } from "../../stores/session-runs";
 import { useUIStore } from "../../stores/ui-store";
+import { ReadingListButton } from "../compute/ReadingList";
 import { ReturnToWork } from "../layout/WorkList";
 import { artifactTypeOf } from "./ArtifactChip";
 import { ChatHeader } from "./ChatHeader";
@@ -363,6 +364,9 @@ export function ChatView() {
               What are we working on?
             </h2>
             <Starters sessionKey={sessionKey} />
+            <div className="flex justify-center pb-2 text-ink-secondary">
+              <ReadingListButton compact />
+            </div>
           </>
         ) : (
           <MessageList key={"list:" + sessionKey + ":" + (passage?.through ?? "latest")} />

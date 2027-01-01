@@ -88,11 +88,17 @@ it("keeps approvals explicit and retries the same batch without accessing a wall
   expect(fake.request.mock.calls.every(([method]) => method === "soapbox.mesh.status")).toBe(true);
   fireEvent.click(screen.getByText("Run a distributed batch"));
   fireEvent.click(screen.getByRole("checkbox"));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Check access" }));
+  });
+  expect(fake.request).toHaveBeenCalledWith("soapbox.mesh.access", { peerId: peer });
   fireEvent.change(screen.getByLabelText("Pool or project"), { target: { value: "circle" } });
   fireEvent.change(screen.getByLabelText("Batch inputs, one per line"), {
     target: { value: "one\ntwo" },
   });
   const button = screen.getByRole("button", { name: "Run distributed batch" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/I approve sending/));
   fireEvent.click(button);
   await screen.findByRole("alert");
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
@@ -155,7 +161,11 @@ it("shows remote cancellation pending without promising resubmission or requesti
   await screen.findByText(/Waiting for the operator to confirm/);
   expect(screen.queryByText(/Retrying the same shard safely/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Cancel batch" })).toBeNull();
-  expect(fake.request.mock.calls.every(([method]) => method === "soapbox.mesh.status")).toBe(true);
+  expect(
+    fake.request.mock.calls.every(([method]) =>
+      ["soapbox.mesh.status", "soapbox.mesh.access"].includes(method),
+    ),
+  ).toBe(true);
 });
 
 it("does not display a stale retry hint on a cancelled batch and discloses completed work", async () => {
@@ -274,6 +284,10 @@ it("blocks oversized batches and peers that stop accepting work", async () => {
   });
   fireEvent.click(screen.getByText("Run a distributed batch"));
   fireEvent.click(screen.getByRole("checkbox"));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Check access" }));
+  });
+  expect(fake.request).toHaveBeenCalledWith("soapbox.mesh.access", { peerId: peer });
   fireEvent.change(screen.getByLabelText("Pool or project"), { target: { value: "circle" } });
   const input = screen.getByLabelText("Batch inputs, one per line");
   const submit = screen.getByRole("button", { name: "Run distributed batch" }) as HTMLButtonElement;
@@ -283,6 +297,7 @@ it("blocks oversized batches and peers that stop accepting work", async () => {
     expect(screen.getByRole("alert").textContent).toMatch(/32 KiB/);
   }
   fireEvent.change(input, { target: { value: "one\ntwo" } });
+  fireEvent.click(screen.getByLabelText(/I approve sending/));
   expect(submit.disabled).toBe(false);
   fake.request.mockResolvedValue({
     ...snapshot,
@@ -294,7 +309,11 @@ it("blocks oversized batches and peers that stop accepting work", async () => {
   expect(submit.disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: /Remove unavailable peers/ }));
   expect(screen.queryByText(/Remove unavailable peers/)).toBeNull();
-  expect(fake.request.mock.calls.every(([method]) => method === "soapbox.mesh.status")).toBe(true);
+  expect(
+    fake.request.mock.calls.every(([method]) =>
+      ["soapbox.mesh.status", "soapbox.mesh.access"].includes(method),
+    ),
+  ).toBe(true);
 });
 
 it("hides expired peer offers and distinguishes partial results from confirmed work", async () => {

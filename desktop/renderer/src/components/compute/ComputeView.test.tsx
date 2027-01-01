@@ -11,7 +11,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe("Compute view", () => {
-  it("shows operator earnings and own pause control without a buyer wallet", async () => {
+  it("shows operator quotes and own pause control without a buyer wallet", async () => {
     fake.request.mockResolvedValue({
       enabled: true,
       settlement: "usdc_escrow",
@@ -36,7 +36,7 @@ describe("Compute view", () => {
     });
     render(<ComputeView />);
     await screen.findByLabelText("Operator account");
-    expect(screen.getByText(/Confirmed earnings in recent jobs: 0.002000 test USDC/)).toBeTruthy();
+    expect(screen.getByText(/Quoted amounts on successful jobs · 0.002000 test USDC/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Submit job" })).toBeNull();
     expect(screen.queryByLabelText("Compute test wallet")).toBeNull();
     expect(fake.request.mock.calls.some(([m]) => m === "soapbox.wallet")).toBe(false);
@@ -83,7 +83,7 @@ describe("Compute view", () => {
       target: { value: "paid" },
     });
     expect((screen.getByRole("button", { name: "Submit job" }) as HTMLButtonElement).disabled).toBe(
-      false,
+      true,
     );
     expect(
       Array.from(
@@ -98,6 +98,7 @@ describe("Compute view", () => {
           message: (element as HTMLInputElement).validationMessage,
         })),
     ).toEqual([]);
+    fireEvent.click(screen.getByLabelText(/I approve sending/));
     fireEvent.click(screen.getByRole("button", { name: "Submit job" }));
     const fund = await screen.findByRole("button", { name: "Fund 0.002000 test USDC" });
     expect(fake.request.mock.calls.some(([method]) => method === "soapbox.payment.fund")).toBe(
@@ -124,7 +125,7 @@ describe("Compute view", () => {
   it("explains opt-in setup when the service is disabled", async () => {
     fake.request.mockResolvedValue({ enabled: false });
     render(<ComputeView />);
-    expect(await screen.findByText("Get started with Compute")).toBeTruthy();
+    expect(await screen.findByLabelText("Get started with Compute")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Submit job" })).toBeNull();
   });
   it("submits a private job using an authorized pool and displays test-credit limits", async () => {
@@ -140,6 +141,7 @@ describe("Compute view", () => {
     render(<ComputeView />);
     expect(await screen.findByText(/Paid jobs use non-redeemable test credits/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use sample inputs" }));
+    fireEvent.click(screen.getByLabelText(/I approve sending/));
     fireEvent.click(screen.getByRole("button", { name: "Submit job" }));
     await waitFor(() =>
       expect(fake.request).toHaveBeenCalledWith(
@@ -192,6 +194,7 @@ describe("Compute view", () => {
     await screen.findByText(/RTX 4080/);
     fireEvent.change(screen.getByLabelText("Workload"), { target: { value: "embeddings" } });
     fireEvent.click(screen.getByRole("button", { name: "Use sample inputs" }));
+    fireEvent.click(screen.getByLabelText(/I approve sending/));
     fireEvent.click(screen.getByRole("button", { name: "Submit job" }));
     await waitFor(() =>
       expect(fake.request).toHaveBeenCalledWith(
@@ -237,6 +240,7 @@ describe("Compute view", () => {
     });
     render(<ComputeView />);
     fireEvent.click(await screen.findByRole("button", { name: "Use sample inputs" }));
+    fireEvent.click(screen.getByLabelText(/I approve sending/));
     fireEvent.click(await screen.findByRole("button", { name: "Submit job" }));
     await waitFor(() => expect(screen.getByText(/completed-result/)).toBeTruthy(), {
       timeout: 4000,
@@ -297,6 +301,10 @@ it("keeps demo inputs opt-in and preserves a buyer draft while reviewing peer ac
   expect(screen.queryByRole("button", { name: "Submit job" })).toBeNull();
   fireEvent.mouseDown(screen.getByRole("tab", { name: "Overview" }), { button: 0 });
   expect(input.value).toBe("customer note");
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/I approve sending/));
   expect(submit.disabled).toBe(false);
+  fireEvent.change(input, { target: { value: "different" } });
+  expect(submit.disabled).toBe(true);
   expect(fake.request.mock.calls.some(([method]) => method === "soapbox.submit")).toBe(false);
 });

@@ -115,6 +115,7 @@ export function createSoapboxComputeBackend(opts: SoapboxComputeBackendOptions):
         localWorkerIds: opts.localWorkerIds,
         reachable: true,
       });
+      snapshot.paid = { available: false, reason: "Review and submit paid inputs in Compute." };
       cached = { at: now(), snapshot, status };
       return snapshot;
     } catch (err) {
@@ -150,25 +151,6 @@ export function createSoapboxComputeBackend(opts: SoapboxComputeBackendOptions):
       if (isNotFound(err)) return null;
       throw err;
     }
-  };
-
-  const pickPaidOperator = async (): Promise<string> => {
-    await snapshot();
-    const nodes = cached?.status?.nodes ?? [];
-    const eligible = nodes
-      .filter(
-        (n) =>
-          n.online &&
-          !n.operator_paused &&
-          !n.offer.paused &&
-          Array.isArray(n.offer.modes) &&
-          n.offer.modes.includes("paid_usdc"),
-      )
-      .map((n) => n.id)
-      .toSorted();
-    if (eligible.length === 0)
-      throw new Error("No online operator accepts paid USDC work right now");
-    return eligible[0]!;
   };
 
   const backend: ComputeBackend = {
@@ -209,16 +191,14 @@ export function createSoapboxComputeBackend(opts: SoapboxComputeBackendOptions):
         throw new Error(`At most ${COMPUTE_MAX_INPUTS} inputs per job`);
       if (req.workload === "embeddings" && (!req.model || !req.modelDigest))
         throw new Error("Embeddings need a model and modelDigest");
+      // The current coordinator creates a job with readable text to get a quote.
+      // Existing jobs still support quote refresh, cancellation and settlement.
+      if (req.mode.kind === "paid_usdc")
+        throw Error("Review and submit paid inputs in Compute before requesting a quote.");
       const mode =
         req.mode.kind === "private"
           ? { kind: "private" as const, pool_id: req.mode.poolId }
-          : req.mode.kind === "collective"
-            ? { kind: "collective" as const, project_id: req.mode.projectId }
-            : {
-                kind: "paid_usdc" as const,
-                max_cost_microusdc: toMicroUsdc(req.mode.maxCostUsdc),
-                operator: await pickPaidOperator(),
-              };
+          : { kind: "collective" as const, project_id: req.mode.projectId };
       const workload =
         req.workload === "sha256"
           ? { kind: "sha256" as const, texts: req.inputs }

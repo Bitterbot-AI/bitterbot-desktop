@@ -11,7 +11,7 @@ function readiness({ online, operator_paused, offer }: Worker) {
     return offer.gpu_unavailable_reason === "Checking sandbox and runtime readiness"
       ? "Checking readiness"
       : "Waiting for resources";
-  return "Accepting work";
+  return "Reporting capacity";
 }
 
 function memory(mib: number) {
@@ -48,17 +48,22 @@ export function WorkerPanel({
           </span>
         )}
       </header>
+      {operator && (
+        <p className="px-4 py-3 text-xs text-ink-secondary">
+          Pausing blocks new work. Running jobs may finish. Check recent jobs for activity.
+        </p>
+      )}
       {!nodes.length && (
         <p className="p-4 text-sm text-ink-secondary">
           {operator
-            ? "No workers registered. Open Setup to check this device."
+            ? "No workers registered. Open Advanced to check this device."
             : "No workers registered. Jobs need a worker with matching resources and access."}
         </p>
       )}
       {nodes.map((node) => {
         const { offer } = node;
         const status = readiness(node);
-        const ready = status === "Accepting work";
+        const ready = status === "Reporting capacity";
         const checking = offer.gpu_unavailable_reason === "Checking sandbox and runtime readiness";
         const canPause =
           owner?.roles.includes("admin") ||
@@ -79,7 +84,7 @@ export function WorkerPanel({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy}
+                  disabled={busy || (snapshot.work_disabled && node.operator_paused)}
                   onClick={() => pause(node.id, !node.operator_paused)}
                 >
                   {node.operator_paused ? (

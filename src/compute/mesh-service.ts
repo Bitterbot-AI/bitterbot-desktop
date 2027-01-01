@@ -15,7 +15,13 @@ import {
 } from "./mesh-protocol.js";
 import { ComputeMeshStore, type MeshBatch, type MeshGrant } from "./mesh-store.js";
 import type { ComputeMeshSnapshot } from "./mesh-types.js";
-import { advanceBatch, validateBatch, type BatchRequest } from "./mesh-work.js";
+import {
+  advanceBatch,
+  parseAccess,
+  supportsBatch,
+  validateBatch,
+  type BatchRequest,
+} from "./mesh-work.js";
 
 export type MeshBackend = { admin: SoapboxClient; client(token: string): SoapboxClient };
 type RpcReply = { ok: boolean; result?: unknown; error?: string };
@@ -39,8 +45,17 @@ export class ComputeMeshService {
     readonly bridge: MeshBridge,
     readonly store: ComputeMeshStore,
     private readonly backend: () => MeshBackend | null,
+    private readonly enabled = true,
   ) {}
   async start(): Promise<void> {
+    if (!this.enabled) {
+      // Retain the receipt store, revocation journal and cancellation transport only.
+      for (const batch of this.store.active()) this.cancel(batch.id);
+      await this.tick();
+      this.timer = setInterval(() => void this.tick(), 2000);
+      this.timer.unref();
+      return;
+    }
     this.identity = await this.bridge.getIdentity();
     this.unsub = this.bridge.onCircleTopicMessage((event) => {
       if (event.topic !== COMPUTE_TOPIC || event.from_peer_id === this.identity?.peerId) return;
@@ -68,7 +83,7 @@ export class ComputeMeshService {
     await this.cycle;
     await this.mutations.catch(() => {});
     await Promise.allSettled(this.requests);
-    await this.bridge.unsubscribeCircleTopic(COMPUTE_TOPIC).catch(() => {});
+    if (this.enabled) await this.bridge.unsubscribeCircleTopic(COMPUTE_TOPIC).catch(() => {});
     this.store.close();
   }
   tick(): Promise<void> {
@@ -86,7 +101,7 @@ export class ComputeMeshService {
   private async runCycle(): Promise<void> {
     // Retry the durable journal even without discovery or incoming requests.
     await this.reconcileRevocations();
-    if (Date.now() - this.lastAdvertised > 30_000) {
+    if (this.enabled && Date.now() - this.lastAdvertised > 30_000) {
       try {
         const backend = this.backend();
         this.local = backend ? await backend.admin.status(3000).catch(() => undefined) : undefined;
@@ -157,11 +172,13 @@ export class ComputeMeshService {
   }
   status(): ComputeMeshSnapshot {
     return {
-      enabled: true,
+      enabled: this.enabled,
       ready: this.ready,
       error: this.store.pendingRevocations().length
         ? "Access disabled; coordinator revocation is pending and will retry automatically"
-        : this.lastError,
+        : this.enabled
+          ? this.lastError
+          : "Compute is disabled. Existing receipts and cancellation remain available.",
       peerId: this.identity?.peerId,
       hosting: Boolean(
         this.local?.capabilities?.mesh_admissions && this.local?.principal?.roles.includes("admin"),
@@ -169,14 +186,14 @@ export class ComputeMeshService {
       pools: this.local?.principal?.pools ?? [],
       projects: this.local?.principal?.projects ?? [],
       localWorkers: (this.local?.nodes ?? []).filter((n) => n.online).length,
-      peers: this.store.peers().map((d) => ({
+      peers: (this.enabled ? this.store.peers() : []).map((d) => ({
         ...d,
         admitted: this.store.grant(d.peerId)?.enabled === true,
         reliability: this.store.reliability(d.peerId),
       })),
       batches: this.store.batches().map(({ inputs, result: _result, ...b }) => ({
         ...b,
-        items: inputs.length,
+        items: b.cleared?.items ?? inputs.length,
         shards: b.shards.map(({ result: _result, ...s }) => s),
       })),
       activity: this.store.recent(),
@@ -186,7 +203,19 @@ export class ComputeMeshService {
         "CPU recomputed; embeddings checked for shape and pinned runtime, trusted operators only",
     };
   }
+  async checkAccess(peerId: string) {
+    if (
+      !this.enabled ||
+      !this.store.peers().some((peer) => peer.peerId === peerId && peer.accepting)
+    )
+      throw Error("Peer unavailable");
+    const access = parseAccess(await this.call(peerId, "compute/v1/access", {}));
+    if (!this.store.peers().some((peer) => peer.peerId === peerId && peer.accepting))
+      throw Error("Offer expired during check");
+    return access;
+  }
   async grant(peerId: string, pools: string[], projects: string[]): Promise<void> {
+    if (!this.enabled) throw Error("Compute is disabled");
     return this.mutate(async () => {
       const peer = this.store.peers().find((p) => p.peerId === peerId);
       const backend = this.backend();
@@ -280,6 +309,8 @@ export class ComputeMeshService {
     if (!COMPUTE_METHODS.has(method)) return { ok: false, error: "method not allowed" };
     const grant = this.store.grant(peerId);
     const cancellation = method === "compute/v1/cancel-intent";
+    if (!this.enabled && !cancellation && method !== "compute/v1/cancel")
+      return { ok: false, error: "Compute disabled" };
     if (!cancellation && !grant?.enabled) return { ok: false, error: "Operator approval required" };
     const now = Date.now();
     for (const [key, r] of this.rates)
@@ -391,9 +422,11 @@ export class ComputeMeshService {
     return receipt;
   }
   submit(request: BatchRequest): MeshBatch {
+    if (!this.enabled) throw Error("Compute is disabled");
     validateBatch(request);
     const old = this.store.batch(request.intent);
     if (old) {
+      if (old.cleared) throw Error("Batch payload cleared. Create a new submission.");
       if (
         JSON.stringify([
           old.mode,
@@ -420,20 +453,12 @@ export class ComputeMeshService {
     if (this.store.active().length >= 16) throw Error("Wait for running batches to finish");
     const peers = this.store.peers();
     if (
-      request.peers.some(
-        (id) =>
-          !peers.some(
-            (p) =>
-              p.peerId === id &&
-              p.accepting &&
-              (request.kind === "sha256" ||
-                p.models.some((m) => m.model === request.model && m.digest === request.digest)),
-          ),
-      )
+      request.peers.some((id) => !peers.some((p) => p.peerId === id && supportsBatch(p, request)))
     )
       throw Error("Select online peers with matching capacity and model");
     const batch: MeshBatch = {
       ...request,
+      policyVersion: 1,
       id: randomUUID(),
       createdAt: Date.now(),
       status: "running",

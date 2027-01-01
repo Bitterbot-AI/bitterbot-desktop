@@ -22,12 +22,16 @@ export function registerParticipant(api: BitterbotPluginApi, directory: string) 
     BITTERBOT_SOAPBOX_RPC_URL: connection.rpc_url,
   });
   for (const [name, handler] of Object.entries(
-    createSoapboxHandlers(api.config.tools?.wallet, { client, role: connection.role }),
+    createSoapboxHandlers(
+      api.config.tools?.wallet,
+      { client, role: connection.role },
+      api.config.compute?.enabled !== false,
+    ),
   ))
     api.registerGatewayMethod(name, handler);
   // PLAN-57: buyers get the full agent surface; operators a read-only view.
   attachComputeAwareness(api, { client, role: connection.role });
-  if (connection.role === "buyer") return;
+  if (connection.role === "buyer" || api.config.compute?.enabled === false) return;
   const binary = api.pluginConfig?.binary;
   if (typeof binary !== "string" || !path.isAbsolute(binary))
     throw new Error("Operator binary must be an absolute path");

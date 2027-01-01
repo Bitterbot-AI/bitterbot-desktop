@@ -122,7 +122,7 @@ export function estimateCompute(params: {
       ? "Estimates are priors: no completed jobs on these workers yet."
       : "Estimates use the median of recent completed jobs per worker."
     : params.snapshot.workers.length === 0
-      ? "No workers are known. Local processing is the only option."
+      ? "No workers are known. Check local capabilities."
       : "No eligible worker right now; see each option's reason.";
   return { workload: params.workload, items, options, recommended, note };
 }
@@ -171,10 +171,9 @@ function optionFor(
   } else if (
     params.workload === "embeddings" &&
     params.modelDigest &&
-    w.modelDigest &&
     w.modelDigest !== params.modelDigest
   ) {
-    option.ineligible = "different embedding model";
+    option.ineligible = w.modelDigest ? "different embedding model" : "unknown embedding model";
   }
   return option;
 }

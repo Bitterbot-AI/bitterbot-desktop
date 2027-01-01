@@ -81,6 +81,86 @@ it("cancels an ambiguous submission by intent without replaying submit or restor
   expect(db.batch(b.id)?.status).toBe("cancelled");
   db.close();
 });
+it("checks only the peer and revalidates offers after access, before egress", async () => {
+  const db = new ComputeMeshStore(":memory:");
+  const mesh = new ComputeMeshService({} as MeshBridge, db, () => null);
+  const offer = {
+    version: 1 as const,
+    peerId: peer,
+    pubkey: "",
+    region: "",
+    issuedAt: Date.now(),
+    expiresAt: Date.now() + 60000,
+    accepting: true,
+    cpuSlots: 1,
+    gpuSlots: 0,
+    memoryMib: 256,
+    models: [],
+    signature: "",
+  };
+  db.peer(offer);
+  const check = vi.spyOn(mesh, "call").mockResolvedValue({ pools: ["team"], projects: [] });
+  expect(await mesh.checkAccess(peer)).toEqual({ pools: ["team"], projects: [] });
+  expect(check).toHaveBeenCalledWith(peer, "compute/v1/access", {});
+  const { intent, mode, scope, kind, inputs, peers } = batch();
+  const b = mesh.submit({ intent, mode, scope, kind, inputs, peers });
+  check.mockResolvedValueOnce({ pools: "team", projects: [] });
+  await advanceBatch(mesh, b);
+  check.mockImplementationOnce(async () => {
+    db.peer({ ...offer, issuedAt: offer.issuedAt + 1, accepting: false });
+    return { pools: ["team"], projects: [] };
+  });
+  await advanceBatch(mesh, db.batch(b.id)!);
+  expect(check.mock.calls.every(([, method]) => method === "compute/v1/access")).toBe(true);
+  expect(db.batch(b.id)?.shards[0]?.attempts).toBe(0);
+  await expect(mesh.checkAccess(peer)).rejects.toThrow(/unavailable/);
+  db.close();
+});
+it("disabled startup preserves receipts and cancellation without advertising or reviving work", async () => {
+  const db = new ComputeMeshStore(":memory:");
+  const b = batch();
+  db.saveBatch(b);
+  const bridge = {
+    subscribeCircleTopic: vi.fn(),
+    publishCircleTopic: vi.fn(),
+    circleRequest: vi.fn(),
+  };
+  const mesh = new ComputeMeshService(bridge as unknown as MeshBridge, db, () => null, false);
+  await mesh.start();
+  try {
+    expect(mesh.status()).toMatchObject({
+      enabled: false,
+      ready: false,
+      peers: [],
+      batches: [{ id: b.id, status: "cancelled" }],
+    });
+    expect(() => mesh.submit(b)).toThrow(/disabled/);
+    await expect(mesh.grant(peer, ["team"], [])).rejects.toThrow(/disabled/);
+    expect((await mesh.handle(peer, "compute/v1/submit", {})).ok).toBe(false);
+    for (const spy of Object.values(bridge)) expect(spy).not.toHaveBeenCalled();
+  } finally {
+    await mesh.stop();
+  }
+});
+it("rejects bad terminal results without polling or publishing them", async () => {
+  const db = new ComputeMeshStore(":memory:");
+  const mesh = new ComputeMeshService({} as MeshBridge, db, () => null);
+  const b = batch();
+  b.shards[0]!.jobId = b.id;
+  db.saveBatch(b);
+  vi.spyOn(mesh, "call").mockResolvedValue({
+    id: b.id,
+    status: "succeeded",
+    result: { hashes: ["forged"] },
+  });
+  await advanceBatch(mesh, b);
+  expect(db.batch(b.id)).toMatchObject({
+    status: "failed",
+    result: null,
+    shards: [{ error: expect.stringMatching(/rejected/) }],
+  });
+  db.close();
+});
 
 it.each(["offline", "scope denied"])(
   "cancels locally after %s during preflight without sending work",

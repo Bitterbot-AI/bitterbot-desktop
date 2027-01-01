@@ -8,6 +8,7 @@ import { withSoapboxOperation } from "../../infra/soapbox-transition.js";
 import { assertApprovedSoapboxQuote } from "../../services/soapbox-payment.js";
 import { createSoapboxWallet, getSoapboxWalletStatus } from "../../services/soapbox-wallet.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { reviewedInputs } from "./compute-consent.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function id(value: unknown): string {
@@ -53,8 +54,12 @@ export function createSoapboxHandlers(
     client: SoapboxClient;
     role: "buyer" | "operator";
   },
+  computeEnabled = true,
 ): GatewayRequestHandlers {
   const getClient = () => options?.client ?? soapboxClientFromEnv();
+  const requireEnabled = () => {
+    if (!computeEnabled) throw new Error("Compute is disabled on this gateway");
+  };
   const requireBuyer = () => {
     if (options?.role === "operator")
       throw new Error("Operator setup cannot access or spend a buyer wallet");
@@ -78,6 +83,7 @@ export function createSoapboxHandlers(
           (typeof params.via === "string" && params.via.trim().toLowerCase() === "chat")
         )
           throw new Error("Compute funding requires operator.admin");
+        requireEnabled();
         requireBuyer();
         const client = getClient();
         if (!client) throw new Error("Soapbox is disabled");
@@ -116,13 +122,16 @@ export function createSoapboxHandlers(
     "soapbox.status": async ({ respond }) => {
       try {
         const client = getClient();
-        respond(true, client ? await client.status() : { enabled: false });
+        const status = client ? await client.status() : { enabled: false };
+        respond(true, computeEnabled ? status : { ...status, work_disabled: true });
       } catch (error) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(error)));
       }
     },
-    "soapbox.requote": async ({ params, respond }) => {
+    "soapbox.requote": async ({ params, respond, client: caller }) => {
       try {
+        requireEnabled();
+        reviewedInputs(caller, params);
         requireBuyer();
         const client = getClient();
         if (!client) throw new Error("Soapbox is disabled");
@@ -167,7 +176,7 @@ export function createSoapboxHandlers(
         ([method, route]) =>
           [
             method,
-            async ({ params, respond }) => {
+            async ({ params, respond, client: caller }) => {
               try {
                 if (
                   [
@@ -181,7 +190,15 @@ export function createSoapboxHandlers(
                 const client = getClient();
                 if (!client)
                   throw new Error("Soapbox is disabled; configure it on the gateway first");
-                const request = route(params);
+                if (
+                  method === "soapbox.submit" ||
+                  method === "soapbox.artifact.put" ||
+                  (method === "soapbox.worker.pause" && params.paused === false)
+                )
+                  requireEnabled();
+                const request = route(
+                  method === "soapbox.submit" ? reviewedInputs(caller, params) : params,
+                );
                 respond(true, await client.request(request.method, request.path, request.body));
               } catch (error) {
                 respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(error)));

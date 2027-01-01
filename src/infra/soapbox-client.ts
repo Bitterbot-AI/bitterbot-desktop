@@ -71,6 +71,7 @@ export type SoapboxStatus = {
   enabled: boolean;
   active_jobs?: number;
   local_operator?: boolean;
+  work_disabled?: boolean;
   capabilities?: { mesh_admissions?: boolean };
   api_version?: number;
   settlement?: string;

@@ -198,33 +198,19 @@ describe("createSoapboxComputeBackend", () => {
     ).rejects.toThrow(/128/);
   });
 
-  it("picks the lowest-id online paid operator for paid_usdc, or refuses", async () => {
-    const { client, calls } = fakeClient({
-      status,
-      routes: { "POST /v1/jobs": () => job({ id: "paid", status: "awaiting_payment" }) },
-    });
+  it("cannot send text for a paid quote via the agent, even with a matching paid operator", async () => {
+    const { client, calls } = fakeClient({ status });
     const backend = createSoapboxComputeBackend({ client });
-    await backend.submit!({
-      mode: { kind: "paid_usdc", maxCostUsdc: 0.5 },
-      workload: "sha256",
-      inputs: ["x"],
-      idempotencyKey: "idem-4",
-    });
-    const post = calls.find((c) => c.method === "POST")!;
-    expect(post.body).toMatchObject({
-      mode: { kind: "paid_usdc", max_cost_microusdc: 500_000, operator: "gpu-a" },
-    });
-    const none = createSoapboxComputeBackend({
-      client: fakeClient({ status: () => ({ ...status(), nodes: [] }) }).client,
-    });
     await expect(
-      none.submit!({
+      backend.submit!({
         mode: { kind: "paid_usdc", maxCostUsdc: 0.5 },
         workload: "sha256",
         inputs: ["x"],
-        idempotencyKey: "idem-5",
+        idempotencyKey: "idem-4",
       }),
-    ).rejects.toThrow(/No online operator/);
+    ).rejects.toThrow(/Review and submit/);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    expect((await backend.snapshot()).paid?.available).toBe(false);
   });
 
   it("quotes only jobs awaiting payment, with the canonical hash", async () => {

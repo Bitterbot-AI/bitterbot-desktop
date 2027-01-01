@@ -11,6 +11,7 @@ export function JobDetails({
   connected,
   canFund,
   close,
+  returnTo,
   replaceQuote,
   fund,
 }: {
@@ -20,6 +21,7 @@ export function JobDetails({
   connected: boolean;
   canFund: boolean;
   close: () => void;
+  returnTo?: HTMLElement | null;
   replaceQuote: () => void;
   fund: () => void;
 }) {
@@ -33,6 +35,12 @@ export function JobDetails({
     >
       <DialogContent
         className="max-w-lg grid-cols-[minmax(0,1fr)] [overflow-wrap:anywhere]"
+        onCloseAutoFocus={(event) => {
+          if (returnTo?.isConnected) {
+            event.preventDefault();
+            returnTo.focus();
+          }
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           title.current?.focus();
@@ -58,6 +66,18 @@ export function JobDetails({
             {error}
           </p>
         )}
+        {job.spec?.mode && (
+          <p className="text-sm text-ink-secondary">
+            {job.spec.mode.kind === "private"
+              ? "Private pool · " + job.spec.mode.pool_id
+              : job.spec.mode.kind === "collective"
+                ? "Collective project · " + job.spec.mode.project_id
+                : job.spec.mode.kind === "paid_usdc"
+                  ? "Test operator · " + job.spec.mode.operator
+                  : "Test credits"}
+            . The coordinator can retain inputs even if a job is cancelled or unfunded.
+          </p>
+        )}
         <PaymentPanel
           job={job}
           busy={busy || !connected}
@@ -75,7 +95,7 @@ export function JobDetails({
           </section>
         )}
         <p className="text-xs">
-          Execution · {job.status} · {job.attempts} attempts ·{" "}
+          Execution · {job.status} · {job.attempts ?? "Unknown"} attempts ·{" "}
           {job.receipt != null ? "Receipt recorded" : "Receipt unavailable"}. Payment and refund
           status are tracked separately.
         </p>

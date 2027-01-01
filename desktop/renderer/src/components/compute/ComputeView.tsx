@@ -1,4 +1,4 @@
-import { Info, RefreshCw, Settings2 } from "lucide-react";
+import { Info, RefreshCw, Settings2, Monitor, Share2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   SoapboxJob,
@@ -13,13 +13,12 @@ import { ComputeWalletPanel } from "./ComputeWalletPanel";
 import { JobDetails } from "./JobDetails";
 import { JobStatus } from "./JobStatus";
 import { MeshPanel } from "./MeshPanel";
+import { ReadingListButton } from "./ReadingList";
 import { SoapboxLogo } from "./SoapboxLogo";
 import { WorkerPanel } from "./WorkerPanel";
 
 const field =
   "mt-1 block w-full min-w-0 rounded-lg border border-control bg-background px-3 py-2 text-sm";
-const button =
-  "rounded-lg bg-brand px-4 py-2 text-sm font-medium hover:bg-brand/90 text-brand-foreground disabled:opacity-40";
 function microUsdc(value: string): number | undefined {
   if (!/^\d{1,3}(?:\.\d{1,6})?$/.test(value)) return undefined;
   const [whole, fraction = ""] = value.split(".");
@@ -35,12 +34,15 @@ export function ComputeView() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [jobError, setJobError] = useState("");
   const [pollError, setPollError] = useState("");
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [setup, setSetup] = useState<"share" | "advanced">();
+  const setupOpen = !!setup;
+  const [batchKey, setBatchKey] = useState(0);
+  const trigger = useRef<HTMLElement | null>(null);
+  const [approved, setApproved] = useState("");
   const [mode, setMode] = useState<SoapboxMode["kind"]>("private");
   const [scope, setScope] = useState("");
   const [workload, setWorkload] = useState<"sha256" | "embeddings">("sha256");
   const [model, setModel] = useState("");
-  const [gpu, setGpu] = useState(true);
   const [texts, setTexts] = useState("");
   const [budget, setBudget] = useState<string>();
 
@@ -137,10 +139,6 @@ export function ComputeView() {
     };
   }, [connected, request, selected, busy]);
 
-  useEffect(() => {
-    setIntent(crypto.randomUUID());
-  }, [mode, scope, workload, model, gpu, texts, budget, operator]);
-
   const run = async (action: () => Promise<void>) => {
     if (busy || !connected) return;
     setBusy(true);
@@ -179,6 +177,24 @@ export function ComputeView() {
     ? models.find((runtime) => `${runtime.model}@${runtime.model_digest}` === model)
     : models[0];
   const inputs = texts.split("\n").filter((text) => text.trim().length > 0);
+  const destinationModel = workload === "embeddings" ? chosenModel?.model_digest : undefined;
+  const destinationName = workload === "embeddings" ? chosenModel?.model : undefined;
+  const recipient = mode === "paid" ? (usdc ? selectedOperator : "credits") : selectedScope;
+  useEffect(() => {
+    setIntent(crypto.randomUUID());
+    setApproved("");
+  }, [
+    mode,
+    recipient,
+    workload,
+    destinationName,
+    destinationModel,
+    texts,
+    costLimit,
+    usdc,
+    connected,
+    snapshot?.principal?.id,
+  ]);
   const pauseWorker = (id: string, paused: boolean) =>
     void run(async () => {
       await request("soapbox.worker.pause", { id, paused });
@@ -198,6 +214,7 @@ export function ComputeView() {
           ? { kind: "private", pool_id: selectedScope }
           : { kind: "collective", project_id: selectedScope };
     const job = await request<SoapboxJob>("soapbox.submit", {
+      inputConsent: true,
       idempotency_key: intent,
       mode: policy,
       workload:
@@ -212,7 +229,7 @@ export function ComputeView() {
       resources: {
         cpu_threads: 1,
         memory_mib: workload === "embeddings" ? 1024 : 256,
-        require_gpu: workload === "embeddings" && gpu,
+        require_gpu: workload === "embeddings",
       },
     });
     setSelected(job);
@@ -240,7 +257,7 @@ export function ComputeView() {
     if (workload === "embeddings" && !chosenModel) return "Choose a ready model to run embeddings.";
     return "";
   }
-  const submissionBlocked = validateInputs();
+  const submissionBlocked = snapshot?.work_disabled ? "New work is disabled." : validateInputs();
   const locked = busy || !connected || !!pollError;
   const subtitle = snapshot?.enabled
     ? snapshot.local_operator
@@ -248,7 +265,7 @@ export function ComputeView() {
       : operatorOnly
         ? "GPU operator"
         : "Buyer"
-    : "Run jobs or share this device’s resources.";
+    : "Use this device or work with an approved peer.";
   return (
     <div className="@container mx-auto h-full w-full max-w-6xl space-y-4 overflow-y-auto p-4 md:p-6 [overflow-wrap:anywhere]">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -282,16 +299,25 @@ export function ComputeView() {
             variant="outline"
             disabled={busy || !connected || setupOpen}
             aria-expanded={setupOpen}
-            onClick={() => setSetupOpen(true)}
+            onClick={(e) => {
+              trigger.current = e.currentTarget;
+              setSetup("advanced");
+            }}
           >
             <Settings2 aria-hidden="true" />
-            {snapshot?.enabled ? "Setup" : "Set up buyer or operator"}
+            Advanced
           </Button>
         </div>
       </header>
+      {snapshot?.work_disabled && (
+        <p role="status" className="text-sm text-ink-secondary">
+          The gateway has disabled new compute jobs. Local reading lists and previous receipts
+          remain available.
+        </p>
+      )}
       {!connected && (
         <p role="status" className="text-sm text-ink-secondary">
-          Connect to the gateway to use Compute.
+          Reconnect for shared work. Reading lists still work on this device.
         </p>
       )}
       {pollError && (
@@ -307,31 +333,69 @@ export function ComputeView() {
       )}
       {setupOpen && (
         <ComputeSetup
+          sharing={setup === "share"}
           onClose={() => {
-            setSetupOpen(false);
+            setSetup(undefined);
+            requestAnimationFrame(() => trigger.current?.focus());
             setRefreshKey((k) => k + 1);
-            if (connected) void run(refresh);
+            if (connected) void refresh();
           }}
         />
       )}
       <div hidden={setupOpen}>
-        <MeshPanel refreshKey={refreshKey}>
+        <MeshPanel refreshKey={refreshKey} batchKey={batchKey}>
+          <section
+            className="grid min-w-0 gap-3 @2xl:grid-cols-2"
+            aria-label="Get started with Compute"
+          >
+            <div className="space-y-3 rounded-xl border border-line bg-card p-5 @2xl:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="max-w-md space-y-1">
+                  <h2 className="text-lg font-semibold">Find what to read first</h2>
+                  <p className="text-sm text-ink-secondary">
+                    Group up to 24 abstracts and pick two to read. Free and offline on this device.
+                  </p>
+                </div>
+                <ReadingListButton />
+              </div>
+            </div>
+            <div className="space-y-2 rounded-xl border border-line p-4">
+              <Button variant="outline" onClick={() => setBatchKey((key) => key + 1)}>
+                <Monitor aria-hidden="true" />
+                Use another computer
+              </Button>
+              <p className="text-sm text-ink-secondary">
+                Run a free batch through a pool or project. Its operator must approve your peer ID
+                first.
+              </p>
+            </div>
+            <div className="space-y-2 rounded-xl border border-line p-4">
+              <Button
+                variant="outline"
+                disabled={!connected || busy || snapshot?.work_disabled}
+                onClick={(e) => {
+                  trigger.current = e.currentTarget;
+                  setSetup("share");
+                }}
+              >
+                <Share2 aria-hidden="true" />
+                Share this computer
+              </Button>
+              <p className="text-sm text-ink-secondary">
+                Check gateway requirements and choose who can submit work. No wallet required for
+                free sharing.
+              </p>
+            </div>
+          </section>
           {connected && !snapshot && !pollError && !error && (
             <p role="status" className="py-4 text-sm text-ink-secondary">
               Checking compute availability…
             </p>
           )}
           {snapshot?.enabled === false && (
-            <section className="space-y-4 rounded-2xl border border-line p-5">
-              <h2 className="text-lg font-semibold">Get started with Compute</h2>
-              <p className="text-sm text-ink-secondary">
-                Set up a buyer profile to submit jobs or an operator profile to share this device.
-                You can also run a free batch from Batches if a peer has approved you.
-              </p>
-              <button className={button} disabled={locked} onClick={() => setSetupOpen(true)}>
-                Set up this device
-              </button>
-            </section>
+            <p className="text-sm text-ink-secondary">
+              For coordinator profiles and test payments, open Advanced.
+            </p>
           )}
           {snapshot?.enabled && (
             <>
@@ -346,7 +410,7 @@ export function ComputeView() {
                   <div className="space-y-1 rounded-xl border border-line p-4 text-sm">
                     <h2 className="font-semibold">Operator payouts</h2>
                     <p>
-                      Confirmed earnings in recent jobs:{" "}
+                      Quoted amounts on successful jobs ·{" "}
                       {(
                         (snapshot.jobs ?? [])
                           .filter((j) => j.status === "succeeded" && j.payment)
@@ -359,7 +423,7 @@ export function ComputeView() {
                       <code className="break-all text-xs">{snapshot.payment_account?.address}</code>
                     </p>
                     <p className="text-xs text-ink-secondary">
-                      Only assigned jobs appear here. Payments go directly to this address.
+                      Execution does not confirm a payout. Check the settlement receipt separately.
                     </p>
                   </div>
                 )}
@@ -371,7 +435,8 @@ export function ComputeView() {
                       : usdc
                         ? "Paid jobs use Base Sepolia test USDC escrow. Each quote needs separate funding."
                         : "Paid jobs use non-redeemable test credits."}{" "}
-                    Storage is temporary. Only approved workloads run.
+                    Job history can retain inputs and results. Artifact expiry applies only to
+                    uploaded artifacts.
                   </p>
                 </div>
               </section>
@@ -387,7 +452,10 @@ export function ComputeView() {
                     className="min-w-0 space-y-4 rounded-xl border border-line bg-card p-4 @lg:p-5"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!submissionBlocked && !locked) void run(submit);
+                      if (!submissionBlocked && !locked && approved === intent) {
+                        trigger.current = e.currentTarget.querySelector("input[type=checkbox]");
+                        void run(submit);
+                      }
                     }}
                   >
                     <h2 className="font-semibold">Submit a workload</h2>
@@ -512,22 +580,15 @@ export function ComputeView() {
                             ))}
                           </select>
                         </label>
-                        <label className="flex items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={gpu}
-                            onChange={(e) => setGpu(e.target.checked)}
-                          />
-                          Require full GPU residency
-                        </label>
+
                         <p className="text-xs text-muted-foreground">
                           Embedding results are checked for shape. Model quality and GPU residency
                           are not independently attested.
                         </p>
                       </>
                     )}
-                    <details className="text-sm rounded-lg border p-3 [overflow-wrap:anywhere]">
-                      <summary className="cursor-pointer">Where these inputs go</summary>
+                    <div className="space-y-2 text-sm rounded-lg border border-line p-3 [overflow-wrap:anywhere]">
+                      <h3 className="font-medium">Where these inputs go</h3>
                       <p>
                         {mode === "paid"
                           ? usdc
@@ -544,7 +605,9 @@ export function ComputeView() {
                             " · free job."}
                       </p>
                       <p>
-                        The coordinator and selected worker can read each input.{" "}
+                        The coordinator receives readable text on submission
+                        {mode === "paid" && usdc ? ", before funding" : ""}. An assigned worker can
+                        read it.{" "}
                         {workload === "sha256"
                           ? "The original lines leave this device for hashing."
                           : "Embedding requests include the model identifier and digest."}{" "}
@@ -552,10 +615,10 @@ export function ComputeView() {
                       </p>
                       <p>
                         One CPU thread · {workload === "embeddings" ? "1,024 MiB" : "256 MiB"} ·{" "}
-                        {workload === "embeddings" && gpu ? "GPU required" : "No GPU requirement"}.
+                        {workload === "embeddings" ? "GPU required" : "No GPU requirement"}.
                         Revoking peer access does not recall copies.
                       </p>
-                    </details>
+                    </div>
                     <label className="block text-sm">
                       Inputs · one per line
                       <textarea
@@ -587,9 +650,22 @@ export function ComputeView() {
                         {submissionBlocked}
                       </p>
                     )}
-                    <button className={button} disabled={locked || !!submissionBlocked}>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={approved === intent}
+                        disabled={locked || !!submissionBlocked}
+                        onChange={(e) => setApproved(e.target.checked ? intent : "")}
+                        className="mt-1"
+                      />
+                      I approve sending these inputs to the coordinator and eligible worker.
+                    </label>
+                    <Button
+                      type="submit"
+                      disabled={locked || !!submissionBlocked || approved !== intent}
+                    >
                       Submit job
-                    </button>
+                    </Button>
                   </form>
                 )}
                 <div className="min-w-0 space-y-4">
@@ -611,7 +687,7 @@ export function ComputeView() {
                       ))}
                     </dl>
                   )}
-                  {usdc && !operatorOnly && <ComputeWalletPanel />}
+                  {mode === "paid" && usdc && !operatorOnly && <ComputeWalletPanel />}
                   {!operatorOnly && (
                     <WorkerPanel snapshot={snapshot} busy={locked} pause={pauseWorker} />
                   )}
@@ -635,13 +711,14 @@ export function ComputeView() {
                             disabled={locked}
                             className="min-w-0 flex-1 basis-36 rounded-lg text-left text-sm hover:text-brand"
                             aria-haspopup="dialog"
-                            onClick={() =>
+                            onClick={(e) => {
+                              trigger.current = e.currentTarget;
                               void run(async () =>
                                 setSelected(
                                   await request<SoapboxJob>("soapbox.job", { id: job.id }),
                                 ),
-                              )
-                            }
+                              );
+                            }}
                           >
                             <span className="block font-medium">
                               {job.spec.workload.kind === "sha256" ? "SHA-256" : "Embeddings"} ·{" "}
@@ -684,10 +761,11 @@ export function ComputeView() {
                   {selected && (
                     <JobDetails
                       job={selected}
+                      returnTo={trigger.current}
                       connected={connected}
                       busy={busy}
                       error={error || jobError}
-                      canFund={!operatorOnly}
+                      canFund={!operatorOnly && !snapshot.work_disabled}
                       close={() => {
                         setSelected(null);
                         setError(null);
@@ -696,7 +774,10 @@ export function ComputeView() {
                       replaceQuote={() =>
                         void run(async () => {
                           setSelected(
-                            await request<SoapboxJob>("soapbox.requote", { id: selected.id }),
+                            await request<SoapboxJob>("soapbox.requote", {
+                              id: selected.id,
+                              inputConsent: true,
+                            }),
                           );
                           await refresh();
                         })
@@ -716,7 +797,7 @@ export function ComputeView() {
                   )}
                 </div>
               </div>
-              {!operatorOnly && <ArtifactPanel />}
+              {!operatorOnly && !snapshot.work_disabled && <ArtifactPanel />}
             </>
           )}
         </MeshPanel>

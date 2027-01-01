@@ -25,7 +25,11 @@ export const UI_HASH_SKIP_DIRS = new Set([
 ]);
 
 /** Repo-root files whose whole content is a build input. */
-export const UI_HASH_ROOT_FILES = ["pnpm-lock.yaml", "pnpm-workspace.yaml"];
+export const UI_HASH_ROOT_FILES = [
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "src/compute/reading-list.ts",
+];
 
 /** Environment variables desktop/vite.config.ts reads into the bundle. */
 export const UI_HASH_ENV_KEYS = ["VITE_GATEWAY_URL", "VITE_GATEWAY_CLIENT_NAME"];

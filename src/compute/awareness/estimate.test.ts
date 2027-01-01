@@ -66,6 +66,7 @@ describe("estimateCompute", () => {
         worker({ id: "offline", online: false, gpu: true }),
         worker({ id: "paused", paused: true, gpu: true }),
         worker({ id: "elsewhere", gpu: true, pools: ["other"] }),
+        worker({ id: "missing-model", gpu: true, modelDigest: undefined }),
         worker({ id: "wrong-model", gpu: true, modelDigest: "bbbb" }),
         worker({ id: "no-gpu", gpuUnavailableReason: "driver missing" }),
       ]),
@@ -79,6 +80,7 @@ describe("estimateCompute", () => {
       offline: "offline",
       paused: "paused",
       elsewhere: "not in lab",
+      "missing-model": "unknown embedding model",
       "wrong-model": "different embedding model",
       "no-gpu": "no GPU (driver missing)",
     });
@@ -106,11 +108,11 @@ describe("estimateCompute", () => {
     });
   });
 
-  it("with no workers says local is the only option", () => {
+  it("with no workers advises checking local capability", () => {
     const e = estimateCompute({ snapshot: snap([]), workload: "sha256", items: 3 });
     expect(e.options).toEqual([]);
     expect(e.recommended).toBeNull();
-    expect(e.note).toMatch(/Local processing/);
+    expect(e.note).toMatch(/Check local capabilities/);
   });
 
   it("ignores nonsense samples", () => {

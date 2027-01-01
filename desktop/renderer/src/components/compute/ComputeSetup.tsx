@@ -7,11 +7,21 @@ const button = "rounded-lg bg-brand px-4 py-2 text-sm text-brand-foreground disa
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const emptyCredentials = { apiKeyId: "", apiKeySecret: "", walletSecret: "" };
 
-export function ComputeSetup({ onClose }: { onClose: () => void }) {
+export function ComputeSetup({
+  onClose,
+  sharing = false,
+}: {
+  onClose: () => void;
+  sharing?: boolean;
+}) {
   const request = useGatewayStore((s) => s.request);
   const connected = useGatewayStore((s) => s.status === "connected");
   const [status, setStatus] = useState<SoapboxSetupStatus>();
-  const [role, setRole] = useState<"buyer" | "operator">("buyer");
+  const [role, setRole] = useState<"buyer" | "operator">(sharing ? "operator" : "buyer");
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+  }, []);
   const [credentials, setCredentials] = useState(emptyCredentials);
   const [customCredentials, setCustomCredentials] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -115,16 +125,24 @@ export function ComputeSetup({ onClose }: { onClose: () => void }) {
     <section aria-label="Compute setup" className="rounded-xl border border-border p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-semibold">Set up this device</h2>
+          <h2 className="font-semibold" tabIndex={-1} ref={title}>
+            {sharing ? "Share this computer" : "Set up this device"}
+          </h2>
         </div>
         <button className="text-sm underline" disabled={busy} onClick={onClose}>
           Close setup
         </button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Paid jobs use a separate test wallet on Base Sepolia. Your main wallet stays on its current
-        network.
-      </p>
+      {role === "buyer" || remoteOperator ? (
+        <p className="text-sm text-muted-foreground">
+          Paid jobs use a separate test wallet on Base Sepolia. Your main wallet stays on its
+          current network.
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Sharing runs on the gateway computer. Verify you control that machine before enabling it.
+        </p>
+      )}
       {(error || connectionError) && (
         <p role="alert" className="text-sm text-danger">
           {error || connectionError}
@@ -220,13 +238,14 @@ export function ComputeSetup({ onClose }: { onClose: () => void }) {
                   file or wallet is needed for these private and collective jobs.
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  The first setup downloads the runtime model and may take several minutes. You can
-                  pause new work from Compute.
+                  Setup enables P2P discovery and downloads a model. Capacity may be advertised to
+                  other peers. Pause new work in Compute. Running jobs may finish.
                 </p>
                 <button
                   className={button}
                   disabled={
                     locked ||
+                    remoteOperator ||
                     !status.platformSupported ||
                     !status.bundledRuntimeAvailable ||
                     Boolean(status.enrollment)
@@ -250,7 +269,9 @@ export function ComputeSetup({ onClose }: { onClose: () => void }) {
                 <div role="status" aria-live="polite">
                   <p className="text-sm">
                     {status.progress.state === "idle"
-                      ? "Ready to prepare this operator."
+                      ? status.platformSupported && status.bundledRuntimeAvailable
+                        ? "Hardware checks run during setup."
+                        : "Setup unavailable. You can still request work in Batches."
                       : status.progress.message}
                   </p>
                   <progress

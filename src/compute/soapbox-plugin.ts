@@ -40,11 +40,18 @@ export function registerSoapboxPlugin(api: BitterbotPluginApi) {
           ? "mesh-operator"
           : "pilot",
   });
-  for (const [name, handler] of Object.entries(createSoapboxSetupHandlers(setup)))
+  for (const [name, handler] of Object.entries(
+    createSoapboxSetupHandlers(setup, api.config.compute?.enabled !== false),
+  ))
     api.registerGatewayMethod(name, handler);
   api.registerService({ id: "soapbox-setup", start() {}, stop: () => setup.stop() });
   if (setupOnly) {
-    api.registerGatewayMethod("soapbox.status", ({ respond }) => respond(true, { enabled: false }));
+    api.registerGatewayMethod("soapbox.status", ({ respond }) =>
+      respond(true, {
+        enabled: false,
+        ...(api.config.compute?.enabled === false ? { work_disabled: true } : {}),
+      }),
+    );
     return;
   }
   if (api.pluginConfig?.mode === "mesh-operator") {
@@ -78,12 +85,19 @@ export function registerSoapboxPlugin(api: BitterbotPluginApi) {
     BITTERBOT_SOAPBOX_ESCROW_CODE_SHA256: payments.escrow_code_sha256,
     BITTERBOT_SOAPBOX_RPC_URL: payments.rpc_url,
   });
-  for (const [name, handler] of Object.entries(createSoapboxHandlers(api.config.tools?.wallet)))
+  for (const [name, handler] of Object.entries(
+    createSoapboxHandlers(
+      api.config.tools?.wallet,
+      undefined,
+      api.config.compute?.enabled !== false,
+    ),
+  ))
     api.registerGatewayMethod(name, handler);
 
   // PLAN-57: the agent's compute surface exists only once a backend is registered.
   const client = soapboxClientFromEnv();
   if (client) attachComputeAwareness(api, { client, role: "buyer" });
+  if (api.config.compute?.enabled === false) return;
   let child: ChildProcess | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopping = false;

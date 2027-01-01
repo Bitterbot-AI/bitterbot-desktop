@@ -32,7 +32,7 @@ export function PeerAccess(props: AccessProps) {
       )}
       <p className="text-sm text-ink-secondary">
         {data.hosting
-          ? "Grant access to let a peer run free jobs on this device. To use their resources, they must approve your peer ID separately."
+          ? "Incoming access lets a peer submit free jobs to your pool. Revoking it cannot recall copies already sent. To use their resources, they must approve your peer ID separately."
           : "To run a batch, ask an operator to approve your peer ID for a pool or project. Hosting requires a local coordinator."}
       </p>
       {discovery && !data.peers.length && (
@@ -94,7 +94,7 @@ function AccessRow({
           {!discovery
             ? "Last known capacity"
             : peer.accepting
-              ? "Accepting work"
+              ? "Reporting capacity"
               : "Discovery only"}
         </span>
         <span>

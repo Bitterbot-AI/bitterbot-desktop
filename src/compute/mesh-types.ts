@@ -1,3 +1,4 @@
+export type MeshAccess = { pools: string[]; projects: string[] };
 /** Browser-safe wire types. Keep runtime/SQLite dependencies out of the desktop bundle. */
 export type ComputeMeshSnapshot = {
   enabled: boolean;
@@ -26,6 +27,12 @@ export type ComputeMeshSnapshot = {
     kind: string;
     status: string;
     items: number;
+    cleared?: { at: number; items: number };
+    policyVersion?: number;
+    mode?: "private" | "collective";
+    scope?: string;
+    model?: string;
+    digest?: string;
     /** Epoch ms when the batch was submitted. Optional: older gateways omit it. */
     createdAt?: number;
     /** Epoch ms when the batch reached a terminal status. Absent while running and on batches finished before this field existed. */
@@ -36,6 +43,7 @@ export type ComputeMeshSnapshot = {
       error?: string;
       jobId?: string;
       attempts?: number;
+      lastTriedAt?: number;
       count?: number;
       cancelledRemoteStatus?: string;
     }>;

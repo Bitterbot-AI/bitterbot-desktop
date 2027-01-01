@@ -32,8 +32,8 @@ export function ArtifactPanel() {
     <details className="space-y-3 rounded-xl border border-line bg-card p-4">
       <summary className="cursor-pointer text-sm font-semibold">Temporary artifacts</summary>
       <p className="text-sm text-muted-foreground">
-        Private to this account. Stored for one hour on the coordinator. This pilot storage is
-        unreplicated and is not a backup service.
+        The coordinator receives readable text with a one-hour expiry request. This applies only to
+        the artifact. Job history and remote copies can remain.
       </p>
       <label className="block text-sm">
         Text content
@@ -48,7 +48,7 @@ export function ArtifactPanel() {
         disabled={busy || !content}
         onClick={() => void run(true)}
       >
-        Store for one hour
+        Send with one-hour expiry
       </button>
       <label className="block text-sm">
         Artifact ID

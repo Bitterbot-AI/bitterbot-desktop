@@ -3,7 +3,10 @@ import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Setup changes local configuration and provisions credentials: all endpoints require admin. */
-export function createSoapboxSetupHandlers(setup: SoapboxSetup): GatewayRequestHandlers {
+export function createSoapboxSetupHandlers(
+  setup: SoapboxSetup,
+  computeEnabled = true,
+): GatewayRequestHandlers {
   const actions: Record<string, (params: Record<string, unknown>) => Promise<unknown>> = {
     status: () => setup.status(),
     "profile.new": async () => {
@@ -59,6 +62,8 @@ export function createSoapboxSetupHandlers(setup: SoapboxSetup): GatewayRequestH
           return;
         }
         try {
+          if (!computeEnabled && action !== "status" && action !== "profile.cancel")
+            throw Error("Enable Compute in gateway settings before setup.");
           respond(
             true,
             await (action === "status"

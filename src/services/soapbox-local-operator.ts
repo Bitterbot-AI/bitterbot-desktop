@@ -111,6 +111,7 @@ export class LocalOperatorService {
     private directory: string,
     private binary: string,
     private log: (message: string) => void = () => {},
+    private workerEnabled = true,
   ) {}
 
   async start(): Promise<void> {
@@ -167,6 +168,11 @@ export class LocalOperatorService {
     }
     if (!ready) throw new Error("Local Compute coordinator failed to start");
     if (this.stopped) return;
+    if (!this.workerEnabled) {
+      // Stay available for outstanding receipts, peer revocations and cancellation.
+      coordinator.once("exit", () => this.scheduleRestart());
+      return;
+    }
     const worker = spawnOne(
       [
         "worker",

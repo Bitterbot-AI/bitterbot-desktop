@@ -15,6 +15,8 @@ const BASE_METHODS = [
   "soapbox.setup.profile.switch",
   "soapbox.setup.operator.enable",
   "soapbox.mesh.status",
+  "soapbox.mesh.access",
+  "soapbox.mesh.clear",
   "soapbox.mesh.grant",
   "soapbox.mesh.revoke",
   "soapbox.mesh.submit",

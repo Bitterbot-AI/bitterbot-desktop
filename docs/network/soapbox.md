@@ -30,6 +30,20 @@ peer access and each payment require deliberate actions in the UI.
 - **Compute → Batches** lets you send work to approved peers and track each
   batch. Jobs and batches have separate histories.
 
+## Make a reading list on this device
+
+Open **Compute → Create a reading list**, or choose **Reading list** in an empty
+chat or in file search. Try the sample, paste one abstract per line, or choose
+UTF-8 `.txt` and `.md` files. A list can contain up to 24 abstracts and 32 KiB
+of text. The browser groups them by shared words and links exact copies. This
+works without a peer, a wallet, a model download or a gateway request for the
+source text.
+
+Select a suggested title to inspect its source. Edit a topic or unstar a pick
+to make room for another. **Save list** downloads a JSON file containing the
+source names, full text, topics and choices. Keep that file private and use
+**Open saved list** to return to it. Save changes before leaving the view.
+
 ## Install Compute
 
 Compute ships in [Bitterbot v1.10.0](https://github.com/Bitterbot-AI/bitterbot-desktop/releases/tag/v1.10.0)
@@ -92,7 +106,7 @@ share wallet secrets or use a mainnet deposit to fund this beta.
 
 ### Save and switch buyer/operator profiles
 
-Open **Compute → Setup**. A configured buyer or operator
+Open **Compute → Advanced**. A configured buyer or operator
 shows **Buyer and operator profiles**. Choose **Add buyer or operator profile**
 to run the wizard again. The current profile stays active while you prepare;
 activation saves both profiles and reconnects the gateway. You can then choose
@@ -130,7 +144,7 @@ with an NVIDIA GPU, working Docker/NVIDIA Container Toolkit, cgroup v2 and
 enforced swap limits. Allow at least 4 GiB free disk. macOS and Linux ARM can
 act as buyers; they cannot run this beta's NVIDIA operator runtime.
 
-1. Open **Compute → Set up buyer or operator** and choose **GPU operator**.
+1. Open **Compute → Share this computer**.
 2. Under **Host a P2P compute pool**, click **Enable this GPU operator**.
    Setup verifies the bundled runtime, checks Docker/NVIDIA, prepares the
    pinned model and verifies isolated GPU execution. The first preparation
@@ -165,11 +179,14 @@ service must be explicitly installed; the app does not change host Docker setup.
 1. Open **P2P Network** on the buyer and copy your peer ID.
 2. Have the operator grant your Bitterbot peer ID the matching pool/project.
 3. Open **Compute → Batches → Run a distributed batch**.
-   Select an available operator, choose Private or Collective, and enter
+   Select a peer, click **Check access**, choose Private or Collective, and enter
    `private` or `community` to match the grant.
-4. Start with CPU SHA-256 and one input. Then try GPU embeddings using a model
+4. Review who can read each input. Approve the transfer before sending.
+   Start with CPU SHA-256 and one input. Then try GPU embeddings using a model
    advertised by every selected operator. Follow batch progress and results
-   under **Batch activity**.
+   under **Batch activity**. For a completed GPU batch of up to 24 short inputs,
+   use **View result → Group as reading list**. This uses the existing vectors
+   without sending a new job. The worker's numerical accuracy is unverified.
 
 Buyers need no local GPU or coordinator for P2P work. Capacity announcements
 expire when an operator goes offline. Cancel finishes immediately if no submission
@@ -180,14 +197,16 @@ Only send data that the selected operators are allowed to see.
 
 ## Buy a paid Base Sepolia test job
 
-1. Open **Compute → Set up buyer or operator**, choose **Buyer**, and create
+1. Open **Compute → Advanced**, choose **Buyer**, and create
    the Compute test wallet. Use configured CDP authentication or supply your
    own in the wizard. Sharing CDP authentication does not merge wallet accounts.
 2. Confirm the displayed wallet is the Compute Base Sepolia address. Share
    only that public address with the coordinator owner to obtain a buyer
    enrollment. Import, review and activate the enrollment.
 3. Fund that address with **Base Sepolia test USDC and test ETH for gas**.
-4. Submit an approved workload. Review the job's exact quote and click Fund.
+4. Review and approve the inputs. Submitting sends readable text to the
+   coordinator immediately, even if you never fund the quote. Review the exact
+   quote separately before clicking **Fund**.
    Limits are 0.10 test USDC per job and 1 test USDC over a rolling day.
 5. Follow execution and payment status, then verify settlement to the
    operator's displayed payout address. After a timeout, refresh payment

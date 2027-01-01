@@ -79,10 +79,9 @@ need `operator.admin`. See [bitterbot compute](/cli/compute).
 
 ## Money
 
-Paid jobs are off by default. When `compute.paid.enabled` is on and the
-coordinator offers paid work to this node, the agent may submit a paid job;
-it waits at `awaiting_payment` until you approve it in the review queue or
-with `bitterbot compute approve`. The signer refuses anything that is not an
+The Soapbox agent backend cannot request paid quotes because the current
+coordinator receives job inputs before funding. Review and submit those inputs
+in **Compute**. Previously submitted jobs can still be reviewed. The signer refuses anything that is not an
 authenticated owner decision for an exact quote inside the caps. The full
 rules and refusal reasons are in
 [Paid jobs and who pays](/tools/compute#paid-jobs-and-who-pays).
@@ -146,6 +145,6 @@ Settings form.
 | `compute.embeddings.timeoutMs`           | `60000`     | How long one pool batch may take before it falls back to local.                                |
 | `compute.embeddings.modelDigest`         | unset       | Override the local model digest for parity checks (remote embedding APIs only).                |
 | `compute.egress.transcriptsDefaultClass` | `personal`  | Governance class for transcript chunks with no higher tag.                                     |
-| `compute.paid.enabled`                   | `false`     | Let the agent submit paid jobs; funding is always the owner's act.                             |
+| `compute.paid.enabled`                   | `false`     | Enable eligible payment approvals. Soapbox requires manual input review.                             |
 | `compute.paid.maxUsdcPerJob`             | `5`         | Most USDC one job may be funded for.                                                           |
 | `compute.paid.maxUsdcPerDay`             | `20`        | Most USDC compute funding may total in a rolling 24 hours.                                     |

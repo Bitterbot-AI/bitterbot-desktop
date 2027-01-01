@@ -1,9 +1,10 @@
 import type { BatchRequest } from "../../compute/mesh-work.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { reviewedInputs } from "./compute-consent.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const computeMeshHandlers: GatewayRequestHandlers = Object.fromEntries(
-  ["status", "grant", "revoke", "submit", "batch", "cancel"].map((action) => [
+  ["status", "access", "clear", "grant", "revoke", "submit", "batch", "cancel"].map((action) => [
     `soapbox.mesh.${action}`,
     async ({ client, params, context, respond }) => {
       if (
@@ -21,7 +22,7 @@ export const computeMeshHandlers: GatewayRequestHandlers = Object.fromEntries(
       if (!mesh) {
         if (action === "status")
           respond(true, {
-            enabled: true,
+            enabled: false,
             ready: false,
             error: "P2P Compute unavailable. Enable P2P and install the matching orchestrator.",
             peers: [],
@@ -40,6 +41,22 @@ export const computeMeshHandlers: GatewayRequestHandlers = Object.fromEntries(
           case "status":
             result = mesh.status();
             break;
+          case "access":
+            if (typeof params.peerId !== "string" || Object.keys(params).length !== 1)
+              throw Error("Expected peer ID only");
+            result = await mesh.checkAccess(params.peerId);
+            break;
+          case "clear":
+            if (
+              client.connect.client?.mode !== "ui" ||
+              typeof params.id !== "string" ||
+              params.confirm !== true ||
+              params.via !== undefined
+            )
+              throw Error("Confirm clearing the finished batch in Compute");
+            mesh.store.clearPayload(params.id);
+            result = { cleared: true };
+            break;
           case "grant":
             await mesh.grant(
               String(params.peerId),
@@ -53,7 +70,7 @@ export const computeMeshHandlers: GatewayRequestHandlers = Object.fromEntries(
             result = mesh.status();
             break;
           case "submit":
-            result = mesh.submit(params as BatchRequest);
+            result = mesh.submit(reviewedInputs(client, params) as BatchRequest);
             break;
           case "batch":
             result = mesh.store.batch(String(params.id));

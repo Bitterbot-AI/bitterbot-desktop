@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { loadConfig } from "../config/config.js";
+import { computeEnabled } from "../config/feature-switches.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SoapboxClient } from "../infra/soapbox-client.js";
 import type { MeshBridge } from "./mesh-protocol.js";
@@ -59,6 +60,7 @@ export async function startComputeMesh(
     bridge,
     new ComputeMeshStore(path.join(resolveStateDir(), "compute/mesh.sqlite")),
     backend,
+    computeEnabled(cfg.compute),
   );
   try {
     await mesh.start();

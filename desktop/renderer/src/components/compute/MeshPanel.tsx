@@ -1,10 +1,13 @@
 import { ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { ComputeMeshSnapshot } from "../../../../../src/compute/mesh-types";
+import type { MeshAccess, ComputeMeshSnapshot } from "../../../../../src/compute/mesh-types";
 import { useGatewayStore } from "../../stores/gateway-store";
+import { PeerId } from "../p2p/PeerId";
+import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
 import { JobStatus } from "./JobStatus";
 import { PeerAccess } from "./PeerAccess";
+import { ReadingListButton } from "./ReadingList";
 
 type Snapshot = ComputeMeshSnapshot;
 function peerCount(shards: Snapshot["batches"][number]["shards"]) {
@@ -40,11 +43,26 @@ function Stamp({ at }: { at: number }) {
 export function MeshPanel({
   children,
   refreshKey = 0,
+  batchKey = 0,
 }: {
   children: ReactNode;
   refreshKey?: number;
+  batchKey?: number;
 }) {
   const [tab, setTab] = useState("overview");
+  const opened = useRef(0);
+  useEffect(() => {
+    if (batchKey) setTab("batches");
+  }, [batchKey]);
+  const batchForm = useCallback(
+    (form: HTMLDetailsElement | null) => {
+      if (!form || !batchKey || opened.current === batchKey) return;
+      opened.current = batchKey;
+      form.open = true;
+      form.querySelector("summary")?.focus();
+    },
+    [batchKey],
+  );
   const request = useGatewayStore((s) => s.request);
   const connected = useGatewayStore((s) => s.status) === "connected";
   const [data, setData] = useState<Snapshot>();
@@ -57,7 +75,20 @@ export function MeshPanel({
   const [kind, setKind] = useState<"sha256" | "embeddings">("sha256");
   const [model, setModel] = useState("");
   const [inputs, setInputs] = useState("");
-  const [result, setResult] = useState<{ id: string; text: string }>();
+  const [clearId, setClearId] = useState<string>();
+  const [result, setResult] = useState<{
+    id: string;
+    text: string;
+    batch?: { inputs: string[]; vectors: unknown };
+  }>();
+  const [approved, setApproved] = useState(false);
+  const [access, setAccess] = useState<{ peers: string[]; allowed: MeshAccess; expires: number }>();
+  useEffect(() => {
+    setApproved(false);
+  }, [selected, mode, scope, kind, model, inputs, connected, access]);
+  useEffect(() => {
+    setAccess(undefined);
+  }, [selected, connected]);
   const intent = useRef<{ body: string; id: string }>();
   const revision = useRef(0);
   const refresh = useCallback(async () => {
@@ -136,7 +167,39 @@ export function MeshPanel({
   const unavailable = selected.filter((id) => !available.some((peer) => peer.peerId === id));
   const discovery = connected && data?.ready && !pollError;
   const disabled = busy || !connected;
+  const allowed =
+    access && access.expires > Date.now() && access.peers === selected
+      ? mode === "private"
+        ? access.allowed.pools
+        : access.allowed.projects
+      : undefined;
+  const canCheck = discovery && !busy && selected.length > 0 && !unavailable.length;
+  async function checkAccess() {
+    setBusy(true);
+    setError("");
+    setAccess(undefined);
+    try {
+      const replies = await Promise.all(
+        selected.map((peerId) => request<MeshAccess>("soapbox.mesh.access", { peerId })),
+      );
+      const shared = (key: keyof MeshAccess) =>
+        replies[0]![key].filter((id) => replies.every((r) => r[key].includes(id)));
+      setAccess({
+        peers: selected,
+        allowed: { pools: shared("pools"), projects: shared("projects") },
+        expires: Date.now() + 60000,
+      });
+    } catch {
+      setError(
+        "Access unconfirmed. Ask each operator to approve your peer ID, then check again. No batch inputs were sent.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   const canSubmit =
+    approved &&
+    allowed?.includes(scope) &&
     discovery &&
     !busy &&
     selected.length > 0 &&
@@ -146,7 +209,8 @@ export function MeshPanel({
     lines.length > 0 &&
     lines.length <= limit &&
     !oversized &&
-    (kind !== "embeddings" || chosen);
+    (kind !== "embeddings" ||
+      (chosen && selectedPeers.every((p) => p.gpuSlots > 0 && p.memoryMib >= 2048)));
   const counts =
     data && discovery
       ? [
@@ -216,7 +280,7 @@ export function MeshPanel({
             </span>
           </div>
           <dl className="grid grid-cols-3 divide-x divide-line rounded-xl border border-line bg-card py-4">
-            {["Accepting work", "GPU slots", "Items completed"].map((label, i) => (
+            {["Reporting capacity", "Reported GPU slots", "Items completed"].map((label, i) => (
               <div
                 key={label}
                 className="flex min-w-0 flex-col-reverse justify-end gap-1 px-3 @lg:px-5"
@@ -227,8 +291,8 @@ export function MeshPanel({
             ))}
           </dl>
           <p className="text-xs text-ink-secondary">
-            Peers report capacity for two minutes at a time. Completed items come from your local
-            batch history.
+            Reports can be two minutes old. Availability and permission are checked separately.
+            Completed items come from local batch history.
           </p>
           {data?.error && (
             <p role="status" className="text-sm">
@@ -294,7 +358,7 @@ export function MeshPanel({
         )}
       </TabsContent>
       <TabsContent value="batches" className="min-w-0 space-y-4">
-        <details className="group rounded-xl border border-line bg-card">
+        <details ref={batchForm} className="group rounded-xl border border-line bg-card">
           <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-brand">
             <Plus size={17} aria-hidden="true" />
             Run a distributed batch
@@ -305,6 +369,11 @@ export function MeshPanel({
             onSubmit={(e) => {
               e.preventDefault();
               if (!canSubmit) return;
+              if (!access || access.expires <= Date.now()) {
+                setAccess(undefined);
+                setError("Check access again before sending.");
+                return;
+              }
               if (selectedPeers.some((p) => p.expiresAt != null && p.expiresAt <= Date.now())) {
                 setError("A peer offer expired. Refresh before sending.");
                 return;
@@ -322,42 +391,33 @@ export function MeshPanel({
               const serialized = JSON.stringify(body);
               if (intent.current?.body !== serialized)
                 intent.current = { body: serialized, id: crypto.randomUUID() };
-              void run(
-                () => request("soapbox.mesh.submit", { ...body, intent: intent.current!.id }),
-                true,
-              );
+              void run(async () => {
+                await request("soapbox.mesh.submit", {
+                  ...body,
+                  intent: intent.current!.id,
+                  inputConsent: true,
+                });
+                setApproved(false);
+                intent.current = undefined;
+              }, true);
             }}
           >
-            <p className="text-sm">
-              Select operators you trust with these inputs. Each must have granted your peer ID the
-              scope below. Inputs are sent over encrypted peer connections.
-            </p>
-            <details className="text-sm [overflow-wrap:anywhere]">
-              <summary className="cursor-pointer">
-                Review destination and limits · {selected.length} peers
-              </summary>
-              <p>
-                {mode === "private" ? "Private pool" : "Collective project"} ·{" "}
-                {scope || "Choose a scope"}. Free distribution. Each operator receives its assigned
-                lines in readable form.
-              </p>
-              <p>
-                Up to {limit} lines and 32 KiB total. Each part requests one CPU thread and{" "}
-                {kind === "embeddings" ? "2,048 MiB with GPU" : "256 MiB"}. The gateway saves the
-                inputs and results for recovery. Remote deletion is unverified.
-              </p>
-              <ul>
-                {selected.map((id) => (
-                  <li key={id}>
-                    {id} · {unavailable.includes(id) ? "Unavailable" : "Selected"}
-                  </li>
-                ))}
-              </ul>
-            </details>
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-secondary">
+              <li>
+                Enable P2P on both gateways. Ask the operator to approve your ID in Peer access.
+              </li>
+              <li>Choose a trusted peer and check your access. This check sends no input text.</li>
+              <li>Choose a shared pool or project. Review the inputs before sending.</li>
+            </ol>
+            {data?.peerId && (
+              <div className="flex flex-wrap gap-2 text-sm">
+                Your peer ID <PeerId id={data.peerId} />
+              </div>
+            )}
             <fieldset disabled={disabled} className="min-w-0 space-y-2">
               <legend className="text-sm">Execution peers</legend>
               {!available.length && (
-                <p className="text-sm text-ink-secondary">No peers are accepting work yet.</p>
+                <p className="text-sm text-ink-secondary">No peers are reporting capacity yet.</p>
               )}
               {unavailable.length > 0 && (
                 <button
@@ -389,6 +449,25 @@ export function MeshPanel({
                 </label>
               ))}
             </fieldset>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!canCheck}
+                onClick={() => void checkAccess()}
+              >
+                Check access
+              </Button>
+              <p className="text-sm text-ink-secondary" role="status">
+                {allowed
+                  ? allowed.length
+                    ? "Shared approvals · " + allowed.join(", ")
+                    : "No shared approval for this mode."
+                  : access
+                    ? "Access check expired. Check again."
+                    : "Access unconfirmed"}
+              </p>
+            </div>
             <div className="grid gap-3 @2xl:grid-cols-3">
               <label className="text-sm">
                 Sharing mode{" "}
@@ -410,12 +489,17 @@ export function MeshPanel({
                 <input
                   className={field}
                   required
-                  pattern="[a-zA-Z0-9_-]{1,64}"
+                  list="compute-approved-scopes"
                   placeholder={mode === "private" ? "Approved pool ID" : "Approved project ID"}
                   value={scope}
                   disabled={disabled}
                   onChange={(e) => setScope(e.target.value)}
                 />
+                <datalist id="compute-approved-scopes">
+                  {allowed?.map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+                </datalist>
               </label>
               <label className="text-sm">
                 Batch workload{" "}
@@ -472,12 +556,41 @@ export function MeshPanel({
                 Reduce this batch to {limit} inputs and 32 KiB or less.
               </p>
             )}
-            <button
-              className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-foreground disabled:opacity-40"
-              disabled={!canSubmit}
-            >
+            {allowed && scope && !allowed.includes(scope) && (
+              <p className="text-sm text-danger" role="status">
+                Choose a scope approved by all selected peers.
+              </p>
+            )}
+            {selected.length > 0 && (
+              <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
+                <p>
+                  {mode === "private" ? "Private pool" : "Collective project"} ·{" "}
+                  {scope || "Choose a scope"} · {selected.length} selected peers · free
+                </p>
+                <p>
+                  Your gateway saves inputs and results. Peer gateways, coordinators and assigned
+                  workers can read their lines. A peer can use multiple workers. Remote deletion is
+                  unverified.
+                </p>
+                <p>
+                  Each part requests one CPU thread and{" "}
+                  {kind === "embeddings" ? "2,048 MiB with GPU" : "256 MiB"}.
+                </p>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={approved}
+                    disabled={disabled || !allowed?.includes(scope) || !lines.length}
+                    onChange={(e) => setApproved(e.target.checked)}
+                  />
+                  I approve sending these inputs to the selected peers and their workers.
+                </label>
+              </div>
+            )}
+            <Button type="submit" disabled={!canSubmit}>
               Run distributed batch
-            </button>
+            </Button>
           </form>
         </details>
         {data && !data.batches.length && (
@@ -528,6 +641,11 @@ export function MeshPanel({
                     Local batch {b.id}. A remote job ID identifies the request. Independent operator
                     attestation is unavailable here.
                   </p>
+                  <p>
+                    Review policy ·{" "}
+                    {b.policyVersion === 1 ? "Approved pool inputs" : "Legacy or unknown"}
+                  </p>
+                  {b.digest && <p>Model digest · {b.digest}</p>}
                   {b.shards.length === 0 ? (
                     <p>No part records available.</p>
                   ) : (
@@ -541,6 +659,12 @@ export function MeshPanel({
                           <p>
                             Operator {part.peerId} · Job {part.jobId ?? "unconfirmed"}
                           </p>
+                          {validTime(part.lastTriedAt) && (
+                            <p>
+                              Last checked <Stamp at={part.lastTriedAt} />
+                            </p>
+                          )}
+                          {part.error && <p>{part.error}</p>}
                           {part.cancelledRemoteStatus && (
                             <p>Cancellation response · {part.cancelledRemoteStatus}</p>
                           )}
@@ -553,6 +677,48 @@ export function MeshPanel({
                       Partial work. Completed parts may remain with their operators. Check
                       outstanding receipts before resubmitting.
                     </p>
+                  )}
+                  {b.cleared ? (
+                    <p>Inputs and results cleared from gateway history.</p>
+                  ) : (
+                    ["succeeded", "cancelled", "failed"].includes(b.status) &&
+                    (clearId === b.id ? (
+                      <div className="my-2 space-y-2">
+                        <p>
+                          Remove inputs and results from this gateway’s history? The receipt stays.
+                          This cannot be undone and leaves remote copies, backups and saved files
+                          intact.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="outline" size="sm" onClick={() => setClearId(undefined)}>
+                            Keep data
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={disabled}
+                            onClick={() =>
+                              void run(async () => {
+                                await request("soapbox.mesh.clear", { id: b.id, confirm: true });
+                                setResult((old) => (old?.id === b.id ? undefined : old));
+                                setClearId(undefined);
+                              })
+                            }
+                          >
+                            Confirm removal
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={disabled}
+                        onClick={() => setClearId(b.id)}
+                      >
+                        Clear inputs and results
+                      </Button>
+                    ))
                   )}
                 </details>
                 <progress
@@ -585,7 +751,20 @@ export function MeshPanel({
                   )}
                 {b.status === "running" && b.shards.some((s) => s.error) && (
                   <p className="text-xs">
-                    Waiting for a peer or its approval. Retrying the same shard safely.
+                    Waiting for a peer or its approval. Retries use the same identifier.
+                  </p>
+                )}
+                <p className="text-xs text-ink-secondary">
+                  {b.scope
+                    ? (b.mode === "private" ? "Pool · " : "Project · ") + b.scope
+                    : "Scope unknown"}{" "}
+                  · Free ·{" "}
+                  {b.kind === "embeddings" ? "GPU model " + (b.model ?? "unknown") : "CPU hashes"}
+                </p>
+                {b.status === "failed" && (
+                  <p role="status" className="text-sm text-danger">
+                    {b.shards.find((part) => part.error)?.error ??
+                      "Batch incomplete. Check the part records before starting another job."}
                   </p>
                 )}
                 <div className="flex gap-2 empty:hidden">
@@ -598,16 +777,29 @@ export function MeshPanel({
                       Cancel batch
                     </button>
                   )}
-                  {b.status === "succeeded" && (
+                  {b.status === "succeeded" && !b.cleared && (
                     <button
                       className="text-sm font-medium text-brand hover:underline disabled:opacity-50"
                       disabled={disabled}
                       onClick={() =>
                         void run(async () => {
-                          const value = await request<{ result: unknown }>("soapbox.mesh.batch", {
+                          const value = await request<{
+                            inputs?: string[];
+                            result: { embeddings?: unknown } | null;
+                          }>("soapbox.mesh.batch", {
                             id: b.id,
                           });
-                          setResult({ id: b.id, text: JSON.stringify(value.result, null, 2) });
+                          setResult({
+                            id: b.id,
+                            text: JSON.stringify(value.result, null, 2),
+                            batch:
+                              b.kind === "embeddings" &&
+                              value.inputs?.length &&
+                              value.inputs.length <= 24 &&
+                              Array.isArray(value.result?.embeddings)
+                                ? { inputs: value.inputs, vectors: value.result.embeddings }
+                                : undefined,
+                          });
                         })
                       }
                     >
@@ -615,8 +807,9 @@ export function MeshPanel({
                     </button>
                   )}
                 </div>
-                {result?.id === b.id && (
+                {result?.id === b.id && !b.cleared && (
                   <div>
+                    {result.batch && <ReadingListButton compact batch={result.batch} />}
                     <button className={button} onClick={() => setResult(undefined)}>
                       Close result
                     </button>

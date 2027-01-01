@@ -2,6 +2,7 @@ import { Search, X, CaseSensitive, Regex, FileCode, Loader2 } from "lucide-react
 import { useState, useCallback, useRef, useEffect } from "react";
 import { cn } from "../../lib/utils";
 import { useWorkspaceStore, type SearchResult } from "../../stores/workspace-store";
+import { ReadingListButton } from "../compute/ReadingList";
 import { getFileIcon } from "./workspace-utils";
 
 export function ContentSearchPanel({ onClose }: { onClose: () => void }) {
@@ -102,6 +103,9 @@ export function ContentSearchPanel({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
+      <div className="px-2 py-1 text-ink-secondary">
+        <ReadingListButton compact />
+      </div>
       {/* Summary */}
       {query.trim() && (
         <div className="flex-shrink-0 px-3 py-1 text-badge text-muted-foreground border-b border-border/20">

@@ -239,6 +239,9 @@ export function CommandPalette() {
               value={`go ${item.id}`}
               keywords={[
                 item.label,
+                ...(item.id === "compute"
+                  ? ["Soapbox", "other computer", "share GPU", "reading list"]
+                  : []),
                 ...(item.section ? [SECTION_LABEL[item.section], "control center"] : []),
               ]}
               onSelect={() => go(item.id)}

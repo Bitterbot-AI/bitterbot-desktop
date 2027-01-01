@@ -1,11 +1,33 @@
 import { createHash } from "node:crypto";
+import type { ComputeDescriptor } from "./mesh-protocol.js";
 import type { ComputeMeshService } from "./mesh-service.js";
 import type { MeshBatch } from "./mesh-store.js";
+import type { MeshAccess } from "./mesh-types.js";
 
 export type BatchRequest = Pick<
   MeshBatch,
   "intent" | "mode" | "scope" | "kind" | "model" | "digest" | "inputs" | "peers"
 >;
+export function parseAccess(value: unknown): MeshAccess {
+  const access = value as Partial<MeshAccess> | null;
+  const scopes = (items: unknown): items is string[] =>
+    Array.isArray(items) &&
+    items.length <= 128 &&
+    items.every((item) => typeof item === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(item));
+  if (!scopes(access?.pools) || !scopes(access?.projects)) throw Error("Invalid access response");
+  return { pools: access.pools, projects: access.projects };
+}
+
+export function supportsBatch(peer: ComputeDescriptor, request: BatchRequest) {
+  if (!peer.accepting || peer.expiresAt <= Date.now() || peer.cpuSlots < 1) return false;
+  if (request.kind === "sha256") return peer.memoryMib >= 256;
+  return (
+    peer.gpuSlots > 0 &&
+    peer.memoryMib >= 2048 &&
+    peer.models.some((m) => m.model === request.model && m.digest === request.digest)
+  );
+}
+
 export function validateBatch(p: BatchRequest): void {
   const fields = new Set(["intent", "mode", "scope", "kind", "model", "digest", "inputs", "peers"]);
   if (!p || typeof p !== "object" || Object.keys(p).some((key) => !fields.has(key)))
@@ -122,18 +144,35 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
         // Retries of active work use the same key. Cancellation never replays a
         // submission: the runtime atomically fences this key instead.
         if (!s.jobId) {
-          const access = await mesh.call<{ pools: string[]; projects: string[] }>(
-            s.peerId,
-            "compute/v1/access",
-            {},
-          );
-          if (!(b.mode === "private" ? access.pools : access.projects).includes(b.scope))
-            throw Error("Peer has not approved this scope");
+          if (Date.now() - b.createdAt >= 20 * 60_000) {
+            if (s.attempts > 0) {
+              await cancelShard(mesh, b, s);
+            }
+            s.status = "failed";
+            s.error = "Batch deadline exceeded. No further submissions.";
+            return;
+          }
+          const access = parseAccess(await mesh.call(s.peerId, "compute/v1/access", {}));
+          if (!(b.mode === "private" ? access.pools : access.projects).includes(b.scope)) {
+            if (!cancellationRequested(mesh, b)) {
+              s.error = "The peer has not approved this pool or project.";
+              return;
+            }
+          }
           // Cancel may have arrived while the access RPC was in flight.
           if (cancellationRequested(mesh, b)) {
             await cancelShard(mesh, b, s);
             return;
           }
+          if (
+            b.policyVersion !== undefined &&
+            (b.policyVersion !== 1 ||
+              !mesh.store.peers().some((p) => p.peerId === s.peerId && supportsBatch(p, b)))
+          ) {
+            s.error = "Waiting for a current offer with matching resources and model.";
+            return;
+          }
+          if (Date.now() - b.createdAt >= 20 * 60_000) throw Error("Batch deadline exceeded");
           s.attempts = Math.max(s.attempts, 1);
           // Persist before sending, so a crash/lost response is never mistaken
           // for work that stayed local. No await between the cancel check and this.
@@ -170,7 +209,15 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
         const job = await mesh.call<RemoteJob>(s.peerId, "compute/v1/job", { id: s.jobId });
         if (job.id !== s.jobId) throw Error("Remote job binding mismatch");
         if (job.status === "succeeded") {
-          s.result = verifyShard(b, s.offset, s.count, job.result);
+          try {
+            s.result = verifyShard(b, s.offset, s.count, job.result);
+          } catch {
+            // A terminal but invalid result cannot improve with more status polls.
+            s.status = "failed";
+            s.error = "Result rejected. The returned data did not match the requested work.";
+            mesh.store.activity(s.peerId, "result_rejected", s.count);
+            return;
+          }
           s.status = "succeeded";
           s.error = undefined;
           if (mesh.store.outcome(`${s.peerId}:${s.jobId}`, s.peerId, true))
@@ -183,9 +230,8 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
           s.status = "running";
           s.failures = 0;
           if (Date.now() - b.createdAt > 20 * 60_000 && !cancellationRequested(mesh, b)) {
-            s.status = "failed";
-            s.error = "Batch deadline exceeded";
-            await mesh.call(s.peerId, "compute/v1/cancel", { id: s.jobId }).catch(() => {});
+            mesh.cancel(b.id);
+            s.error = "Deadline reached. Waiting for cancellation confirmation.";
           }
         }
       } catch {
@@ -200,8 +246,12 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
           : "Peer unavailable, scope refused or result rejected";
         // Free work only. Transport failures are not negative reputation evidence.
         // Do not move ambiguous submissions elsewhere: that could duplicate work.
-        if (Date.now() - b.createdAt > 20 * 60_000 && !cancellationRequested(mesh, b))
-          s.status = "failed";
+        if (Date.now() - b.createdAt >= 20 * 60_000 && !cancellationRequested(mesh, b)) {
+          if (s.attempts > 0) {
+            mesh.cancel(b.id);
+            s.error = "Deadline reached. Waiting for cancellation confirmation.";
+          } else s.status = "failed";
+        }
       }
     }),
   );
