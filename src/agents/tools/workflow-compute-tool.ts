@@ -105,14 +105,19 @@ function parse(params: unknown): Request {
       );
     return { operation, tasks };
   }
-  if (
-    (operation === "group" || operation === "match") &&
-    keys.length === (operation === "match" ? 3 : 2) &&
-    labels(p.items)
-  ) {
-    if (operation === "group") return { operation, items: p.items, targets: [] };
-    if (labels(p.targets) && p.items.length + p.targets.length <= 24)
-      return { operation, items: p.items, targets: p.targets };
+  if ((operation === "group" || operation === "match") && labels(p.items)) {
+    if (operation === "group" && keys.length === 2)
+      return { operation, items: p.items, targets: [] };
+    if (
+      keys.length === 3 &&
+      keys.includes("targets") &&
+      labels(p.targets) &&
+      p.items.length + p.targets.length <= 24
+    ) {
+      // Models sometimes suggest teams when grouping a backlog. Only matching
+      // needs target embeddings. Never send these extra labels for grouping.
+      return { operation, items: p.items, targets: operation === "match" ? p.targets : [] };
+    }
   }
   throw new ToolInputError(
     "Use group with items or match with items and targets. Provide at most 24 short public labels without identifiers, links, secrets or code.",

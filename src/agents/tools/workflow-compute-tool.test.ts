@@ -144,6 +144,9 @@ it("rejects unrelated keys, commands, identifiers, malformed numbers and unbound
     { ...match, items: ["C:/private/data"] },
     { ...match, items: ["execute() ;"] },
     { ...match, items: ["Call 123456789"] },
+    { operation: "group", items: match.items, targets: ["private token"] },
+    { operation: "group", items: match.items, command: "run" },
+    { operation: "group", items: match.items, targets: Array(21).fill("Support") },
     { operation: "eval" },
   ])
     await expect(run(p)).rejects.toThrow();
@@ -227,6 +230,28 @@ it.each(["revoke", "unsupported", "withdraw"])(
     expect(call.mock.calls.every(([, m]) => m === "compute/v1/access")).toBe(true);
   },
 );
+it("groups a backlog without transmitting suggested assignment targets", async () => {
+  const { run, add, next, store } = fixture();
+  add(true);
+  const items = [...match.items, ...match.targets];
+  const result = run({ operation: "group", items, targets: ["Payments team", "Data team"] });
+  const batch = await next();
+  expect(batch.workflow).toBe("group");
+  expect(batch.inputs).toEqual(items);
+  const embeddings = items.map((_, i) =>
+    Array.from({ length: 384 }, (_, j) => Number(j === i % 2)),
+  );
+  store.saveBatch({ ...batch, status: "succeeded", result: { embeddings } });
+  const out = (await result).details;
+  expect(out).toMatchObject({
+    method: "donated_gpu",
+    groups: expect.arrayContaining([
+      expect.arrayContaining([1, 3, 5]),
+      expect.arrayContaining([2, 4, 6]),
+    ]),
+  });
+  expect(JSON.stringify(out)).not.toContain("team");
+});
 it("uses GPU vectors for matching, returning only indices, and cancels a second step on abort", async () => {
   const { run, add, next, store } = fixture();
   add(true);
