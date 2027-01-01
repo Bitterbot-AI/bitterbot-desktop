@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SoapboxSetupStatus } from "../../../../../src/infra/soapbox-setup-types";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { ComputeProfiles } from "./ComputeProfiles";
+import { ContributionChoices, type Contribution } from "./ContributionChoices";
+import { NetworkSharing } from "./NetworkSharing";
 
 const button = "rounded-lg bg-brand px-4 py-2 text-sm text-brand-foreground disabled:opacity-40";
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
@@ -10,9 +12,11 @@ const emptyCredentials = { apiKeyId: "", apiKeySecret: "", walletSecret: "" };
 export function ComputeSetup({
   onClose,
   sharing = false,
+  intent,
 }: {
   onClose: () => void;
   sharing?: boolean;
+  intent?: "donate" | "sell";
 }) {
   const request = useGatewayStore((s) => s.request);
   const connected = useGatewayStore((s) => s.status === "connected");
@@ -38,15 +42,27 @@ export function ComputeSetup({
     }
   }, [connected, activating]);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [remoteOperator, setRemoteOperator] = useState(false);
+  const [choice, setChoice] = useState<Contribution>(intent ?? "private");
+  const remoteOperator = choice === "sell";
+  const [donation, setDonation] = useState<boolean>();
+  const readDonation = useCallback(
+    async (next: SoapboxSetupStatus) => {
+      if (next.configuredRole === "mesh-operator" && !next.addingProfile && sharing) {
+        const mesh = await request<{ networkDonation?: boolean }>("soapbox.mesh.status");
+        setDonation(mesh?.networkDonation);
+      }
+    },
+    [request, sharing],
+  );
   const refresh = useCallback(async () => {
     const next = await request<SoapboxSetupStatus>("soapbox.setup.status");
     setStatus(next);
+    await readDonation(next);
     if (next.enrollment) {
       setRole(next.enrollment.role);
-      setRemoteOperator(next.enrollment.role === "operator");
+      setChoice(next.enrollment.role === "operator" ? "sell" : "private");
     }
-  }, [request]);
+  }, [request, readDonation]);
   useEffect(() => {
     if (!connected) return;
     let disposed = false;
@@ -56,10 +72,11 @@ export function ComputeSetup({
         const next = await request<SoapboxSetupStatus>("soapbox.setup.status");
         if (!disposed) {
           setStatus(next);
+          await readDonation(next);
           setConnectionError("");
           if (next.enrollment) {
             setRole(next.enrollment.role);
-            setRemoteOperator(next.enrollment.role === "operator");
+            setChoice(next.enrollment.role === "operator" ? "sell" : "private");
           }
         }
       } catch (e) {
@@ -73,7 +90,7 @@ export function ComputeSetup({
       disposed = true;
       clearTimeout(timer);
     };
-  }, [request, connected, activating]);
+  }, [request, connected, activating, readDonation]);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -135,8 +152,9 @@ export function ComputeSetup({
       </div>
       {role === "buyer" || remoteOperator ? (
         <p className="text-sm text-muted-foreground">
-          Paid jobs use a separate test wallet on Base Sepolia. Your main wallet stays on its
-          current network.
+          {role === "operator"
+            ? "Selling uses Base Sepolia test USDC only. Ask your coordinator for an operator enrollment with your public payout address. No real earnings."
+            : "Paid jobs use a separate test wallet on Base Sepolia. Your main wallet stays on its current network."}
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -172,9 +190,27 @@ export function ComputeSetup({
               ? "This device is configured as a P2P GPU operator."
               : `Compute is configured on this gateway (${status.configuredRole}).`}
           </p>
+          {sharing &&
+            status.configuredRole === "mesh-operator" &&
+            !remoteOperator &&
+            (donation === undefined ? (
+              <p className="text-sm">Network sharing requires an active P2P gateway.</p>
+            ) : (
+              <NetworkSharing
+                enabled={donation}
+                disabled={locked}
+                onChange={(enabled) =>
+                  void run(async () => {
+                    await request("soapbox.mesh.donate", { enabled });
+                  })
+                }
+                onSell={() => setChoice("sell")}
+              />
+            ))}
           {status.canManageProfiles ? (
             <ComputeProfiles
               status={status}
+              addLabel={sharing && remoteOperator ? "Set up selling for test USDC" : undefined}
               busy={locked}
               add={() =>
                 void run(async () => {
@@ -225,6 +261,9 @@ export function ComputeSetup({
               </label>
             </fieldset>
             {role === "operator" && !status.enrollment && (
+              <ContributionChoices choice={choice} onChange={setChoice} disabled={locked} />
+            )}
+            {role === "operator" && !status.enrollment && !remoteOperator && (
               <div className="rounded-lg border border-border p-4 space-y-3">
                 <h3 className="font-medium">Host a P2P compute pool</h3>
                 <p className="text-sm">
@@ -232,11 +271,19 @@ export function ComputeSetup({
                   Setup checks Docker and NVIDIA support, prepares the model, and verifies
                   execution. Ubuntu 24.04 or WSL2 and 4 GiB free disk are required.
                 </p>
-                <p className="text-sm">
-                  Your pools are <strong>private</strong> and <strong>community</strong>. After
-                  setup, open Peer access to grant selected Bitterbot peers access. No enrollment
-                  file or wallet is needed for these private and collective jobs.
-                </p>
+                {choice === "donate" ? (
+                  <p className="text-sm">
+                    Anyone on the mesh can submit free hash and embedding jobs to the community
+                    pool. Private access still requires your approval. You can stop donating in
+                    Compute.
+                  </p>
+                ) : (
+                  <p className="text-sm">
+                    Your pools are <strong>private</strong> and <strong>community</strong>. After
+                    setup, open Peer access to grant selected Bitterbot peers access. No enrollment
+                    file or wallet is needed for these private and collective jobs.
+                  </p>
+                )}
                 <p className="text-sm text-muted-foreground">
                   Setup enables P2P discovery and downloads a model. Capacity may be advertised to
                   other peers. Pause the worker or enable idle-only contribution in Compute.
@@ -252,11 +299,15 @@ export function ComputeSetup({
                   }
                   onClick={() =>
                     void run(async () => {
-                      await request("soapbox.setup.operator.enable");
+                      if (choice === "donate")
+                        await request("soapbox.setup.operator.enable", { donate: true });
+                      else await request("soapbox.setup.operator.enable");
                     })
                   }
                 >
-                  Enable this GPU operator
+                  {choice === "donate"
+                    ? "Enable GPU and donate to the network"
+                    : "Enable this GPU operator"}
                 </button>
                 {!status.platformSupported && (
                   <p role="alert">This operator requires an Ubuntu x64 or WSL2 gateway.</p>
@@ -281,15 +332,6 @@ export function ComputeSetup({
                     value={status.progress.percent}
                   />
                 </div>
-                <label className="block text-sm">
-                  <input
-                    type="checkbox"
-                    checked={remoteOperator}
-                    disabled={locked || Boolean(status.enrollment)}
-                    onChange={(e) => setRemoteOperator(e.target.checked)}
-                  />{" "}
-                  Connect to an existing coordinator for paid Base Sepolia jobs instead
-                </label>
               </div>
             )}
             {role === "buyer" && (

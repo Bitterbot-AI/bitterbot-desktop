@@ -24,7 +24,11 @@ import {
 } from "./mesh-work.js";
 import { privateDevice, chooseDevice, sameDevice, type Candidate } from "./placement.js";
 
-export type MeshBackend = { admin: SoapboxClient; client(token: string): SoapboxClient };
+export type MeshBackend = {
+  networkProfile?: string;
+  admin: SoapboxClient;
+  client(token: string): SoapboxClient;
+};
 type RpcReply = { ok: boolean; result?: unknown; error?: string };
 export class ComputeMeshService {
   private timer?: ReturnType<typeof setInterval>;
@@ -175,7 +179,9 @@ export class ComputeMeshService {
     }
   }
   status(): ComputeMeshSnapshot {
+    const profile = this.backend()?.networkProfile;
     return {
+      ...(profile && this.enabled ? { networkDonation: this.store.donating(profile) } : {}),
       enabled: this.enabled,
       ready: this.ready,
       error: this.store.pendingRevocations().length
@@ -225,7 +231,42 @@ export class ComputeMeshService {
       });
     return access;
   }
+  async setDonation(enabled: boolean): Promise<void> {
+    await this.mutate(async () => {
+      const backend = this.backend();
+      if (!backend?.networkProfile || (enabled && !this.enabled))
+        throw Error("Local operator required");
+      if (enabled) {
+        const status = await backend.admin.status(3000);
+        if (
+          !status.capabilities?.mesh_admissions ||
+          status.host?.version !== 1 ||
+          !status.principal?.roles.includes("admin") ||
+          !status.principal.projects.includes("community")
+        )
+          throw Error("Managed community operator required");
+      }
+      this.store.setDonation(backend.networkProfile, enabled);
+    });
+    if (!enabled) await this.reconcileRevocations();
+  }
+  private canDonate(profile: string | undefined, peerId: string): boolean {
+    return Boolean(
+      profile &&
+      this.store.donating(profile) &&
+      !this.store.excluded(peerId) &&
+      this.store.peers().some((p) => p.peerId === peerId),
+    );
+  }
   async grant(peerId: string, pools: string[], projects: string[]): Promise<void> {
+    await this.issueGrant(peerId, pools, projects, false);
+  }
+  private async issueGrant(
+    peerId: string,
+    pools: string[],
+    projects: string[],
+    donation: boolean,
+  ): Promise<MeshGrant> {
     if (!this.enabled) throw Error("Compute is disabled");
     return this.mutate(async () => {
       const peer = this.store.peers().find((p) => p.peerId === peerId);
@@ -238,10 +279,19 @@ export class ComputeMeshService {
       if (!valid(pools) || !valid(projects) || pools.length + projects.length === 0)
         throw Error("Choose at least one pool or project");
       const old = this.store.grant(peerId);
+      if (donation) {
+        if (!this.canDonate(backend.networkProfile, peerId)) throw Error("Donation unavailable");
+        if (old?.enabled && old.donationProfile && old.donationProfile === backend.networkProfile)
+          return old;
+        if (old) throw Error("Peer already managed");
+      }
+      if (old?.donationProfile && old.donationProfile !== backend.networkProfile)
+        throw Error("Switch back to the owning operator first");
       // Finish an earlier revoke before re-admission, so a stale retry cannot
       // remove a new grant and old queued work cannot be revived by re-granting.
       if (old && !old.enabled) await this.finishRevocation(old, backend);
       const grant: MeshGrant = {
+        ...(donation ? { donationProfile: backend.networkProfile } : {}),
         peerId,
         pubkey: peer.pubkey,
         principal: `mesh_${Buffer.from(peer.pubkey, "base64").toString("hex")}`,
@@ -261,17 +311,20 @@ export class ComputeMeshService {
       });
       grant.enabled = true;
       this.store.saveGrant(grant);
+      if (!donation) this.store.exclude(peerId, false);
       this.store.activity(peerId, "access_granted");
+      return grant;
     });
   }
   async revoke(peerId: string): Promise<void> {
     return this.mutate(async () => {
       const grant = this.store.grant(peerId);
+      this.store.exclude(peerId, true);
       if (!grant) return;
       grant.enabled = false;
       this.store.saveGrant(grant);
       const backend = this.backend();
-      if (!backend)
+      if (!backend || (grant.donationProfile && grant.donationProfile !== backend.networkProfile))
         throw Error("Access disabled; revocation will retry when the coordinator returns");
       await this.finishRevocation(grant, backend);
     });
@@ -288,8 +341,10 @@ export class ComputeMeshService {
   }
   private reconcileRevocations(): Promise<void> {
     return this.mutate(async () => {
-      const pending = this.store.pendingRevocations();
       const backend = this.backend();
+      const pending = this.store
+        .pendingRevocations()
+        .filter((g) => !g.donationProfile || g.donationProfile === backend?.networkProfile);
       if (!backend || pending.length === 0) return;
       // Bound each cycle and rotate failures so one peer cannot starve others.
       const start = this.revocationCursor % pending.length;
@@ -318,11 +373,16 @@ export class ComputeMeshService {
   }
   private async handleRequest(peerId: string, method: string, params: unknown): Promise<RpcReply> {
     if (!COMPUTE_METHODS.has(method)) return { ok: false, error: "method not allowed" };
-    const grant = this.store.grant(peerId);
+    let grant = this.store.grant(peerId);
     const cancellation = method === "compute/v1/cancel-intent";
     if (!this.enabled && !cancellation && method !== "compute/v1/cancel")
       return { ok: false, error: "Compute disabled" };
-    if (!cancellation && !grant?.enabled) return { ok: false, error: "Operator approval required" };
+    if (
+      !cancellation &&
+      !grant?.enabled &&
+      (grant || (method !== "compute/v1/access" && method !== "compute/v1/submit"))
+    )
+      return { ok: false, error: "Operator approval required" };
     const now = Date.now();
     for (const [key, r] of this.rates)
       if (now - r.at > 60_000 && r.active === 0) this.rates.delete(key);
@@ -357,9 +417,25 @@ export class ComputeMeshService {
         this.store.activity(peerId, "cancellation_acknowledged");
         return { ok: true, result };
       }
-      if (!grant?.enabled) throw Error("Operator approval required");
-      const client = backend.client(grant.token);
+      // A discovery probe never provisions credentials. Only an authenticated,
+      // current peer submitting a valid community job can receive a scoped grant.
+      if (!grant || grant.donationProfile) {
+        const profile = backend.networkProfile;
+        if (
+          !profile ||
+          (grant && grant.donationProfile !== profile) ||
+          !this.store.donating(profile) ||
+          this.store.excluded(peerId)
+        )
+          throw Error("Operator approval required");
+        if (method === "compute/v1/access" || method === "compute/v1/submit") {
+          if (!this.canDonate(profile, peerId)) throw Error("Current peer required");
+          if (method === "compute/v1/access")
+            return { ok: true, result: { pools: [], projects: ["community"], donated: true } };
+        }
+      }
       if (method === "compute/v1/access") {
+        if (!grant?.enabled) throw Error("Operator approval required");
         const device = grant.pools.length
           ? privateDevice(await backend.admin.status(3000))
           : undefined;
@@ -385,17 +461,39 @@ export class ComputeMeshService {
           (spec.workload.kind === "embeddings" && inputs.length !== 1)
         )
           throw Error("Invalid batch size");
-        const job = await client.request<SoapboxJob>("POST", "/v1/jobs", spec);
+        if (!grant || grant.donationProfile) {
+          if (
+            spec.mode.kind !== "collective" ||
+            spec.mode.project_id !== "community" ||
+            spec.target !== undefined ||
+            !["sha256", "embeddings"].includes(spec.workload.kind) ||
+            !inputs.length ||
+            !inputs.every((x) => typeof x === "string")
+          )
+            throw Error("Only community jobs allowed");
+          grant ??= await this.issueGrant(peerId, [], ["community"], true);
+          if (
+            !grant.enabled ||
+            !grant.donationProfile ||
+            grant.donationProfile !== backend.networkProfile ||
+            !this.store.donating(grant.donationProfile)
+          )
+            throw Error("Donation stopped");
+        }
+        const job = await backend.client(grant.token).request<SoapboxJob>("POST", "/v1/jobs", spec);
         this.store.remoteJob(job.id, peerId, job.status, inputs.length);
         // Never put workload inputs, runtime tokens or wallet configuration on gossip.
         return { ok: true, result: this.publicJob(job) };
       }
       if (typeof p.id !== "string" || !/^[a-f0-9-]{36}$/.test(p.id)) throw Error("Invalid job id");
-      const job = await client.request<SoapboxJob>(
-        method.endsWith("/cancel") ? "POST" : "GET",
-        `/v1/jobs/${p.id}${method.endsWith("/cancel") ? "/cancel" : ""}`,
-        method.endsWith("/cancel") ? {} : undefined,
-      );
+      if (!grant?.enabled) throw Error("Operator approval required");
+      const job = await backend
+        .client(grant.token)
+        .request<SoapboxJob>(
+          method.endsWith("/cancel") ? "POST" : "GET",
+          `/v1/jobs/${p.id}${method.endsWith("/cancel") ? "/cancel" : ""}`,
+          method.endsWith("/cancel") ? {} : undefined,
+        );
       this.store.remoteJob(job.id, peerId, job.status, job.spec.workload.texts.length);
       return { ok: true, result: this.publicJob(job) };
     } catch {

@@ -142,3 +142,26 @@ it("prepares the bundled runtime without asking the operator to download another
     (screen.getByRole("button", { name: "Activate operator" }) as HTMLButtonElement).disabled,
   ).toBe(true);
 });
+
+it("preselects donation but waits for explicit activation before sharing", async () => {
+  status.bundledRuntimeAvailable = true;
+  render(<ComputeSetup sharing intent="donate" onClose={() => {}} />);
+  const button = await screen.findByRole("button", {
+    name: "Enable GPU and donate to the network",
+  });
+  expect(
+    (screen.getByRole("radio", { name: "Donate to the network" }) as HTMLInputElement).checked,
+  ).toBe(true);
+  expect(fake.request.mock.calls.every(([m]) => m === "soapbox.setup.status")).toBe(true);
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(fake.request).toHaveBeenCalledWith("soapbox.setup.operator.enable", { donate: true }),
+  );
+});
+it("keeps selling in the separate test coordinator enrollment flow", async () => {
+  render(<ComputeSetup sharing intent="sell" onClose={() => {}} />);
+  expect(await screen.findByLabelText("Enrollment file")).toBeTruthy();
+  expect(screen.getByText(/Selling uses Base Sepolia test USDC only/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Enable GPU/ })).toBeNull();
+  expect(fake.request.mock.calls.every(([m]) => m === "soapbox.setup.status")).toBe(true);
+});

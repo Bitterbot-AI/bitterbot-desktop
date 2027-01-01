@@ -17,9 +17,15 @@ export type MeshDevice = Omit<DeviceTarget, "expires"> & {
   cpuThreads: number;
   model?: { model: string; digest: string };
 };
-export type MeshAccess = { pools: string[]; projects: string[]; device?: MeshDevice };
+export type MeshAccess = {
+  pools: string[];
+  projects: string[];
+  device?: MeshDevice;
+  donated?: true;
+};
 /** Browser-safe wire types. Keep runtime/SQLite dependencies out of the desktop bundle. */
 export type ComputeMeshSnapshot = {
+  networkDonation?: boolean;
   enabled: boolean;
   ready: boolean;
   error: string | null;

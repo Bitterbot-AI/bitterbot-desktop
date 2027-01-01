@@ -5,6 +5,7 @@ import type { ComputeDescriptor } from "./mesh-protocol.js";
 import type { DevicePlacement } from "./mesh-types.js";
 
 export type MeshGrant = {
+  donationProfile?: string;
   peerId: string;
   pubkey: string;
   principal: string;
@@ -56,6 +57,8 @@ export class ComputeMeshStore {
     if (file !== ":memory:") chmodSync(file, 0o600);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS mesh_peers(peer TEXT PRIMARY KEY,issued INTEGER NOT NULL,expires INTEGER NOT NULL,data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS mesh_donation(profile TEXT PRIMARY KEY,enabled INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS mesh_exclusions(peer TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS mesh_grants(peer TEXT PRIMARY KEY,data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS mesh_batches(id TEXT PRIMARY KEY,intent TEXT UNIQUE NOT NULL,data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS mesh_activity(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,peer TEXT,kind TEXT NOT NULL,items INTEGER NOT NULL);
@@ -80,6 +83,43 @@ export class ComputeMeshStore {
       .prepare("SELECT data FROM mesh_peers ORDER BY peer")
       .all()
       .map((r) => JSON.parse(String(r.data)) as ComputeDescriptor);
+  }
+  donating(profile: string): boolean {
+    return (
+      this.db.prepare("SELECT enabled FROM mesh_donation WHERE profile=?").get(profile)?.enabled ===
+      1
+    );
+  }
+  setDonation(profile: string, enabled: boolean): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare("INSERT OR REPLACE INTO mesh_donation VALUES(?,?)")
+        .run(profile, Number(enabled));
+      // Close access and journal outstanding coordinator revocations in one commit.
+      if (!enabled)
+        this.db
+          .prepare(
+            "UPDATE mesh_grants SET data=json_set(data,'$.enabled',json('false')) WHERE json_extract(data,'$.donationProfile')=?",
+          )
+          .run(profile);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  excluded(peer: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM mesh_exclusions WHERE peer=?").get(peer));
+  }
+  exclude(peer: string, blocked: boolean): void {
+    this.db
+      .prepare(
+        blocked
+          ? "INSERT OR IGNORE INTO mesh_exclusions VALUES(?)"
+          : "DELETE FROM mesh_exclusions WHERE peer=?",
+      )
+      .run(peer);
   }
   grant(peer: string): MeshGrant | undefined {
     const row = this.db.prepare("SELECT data FROM mesh_grants WHERE peer=?").get(peer);

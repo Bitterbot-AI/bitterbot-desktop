@@ -35,7 +35,12 @@ export function parseAccess(value: unknown): MeshAccess {
           !/^[a-f0-9]{64}$/.test(d.model.digest))))
   )
     throw Error("Invalid device");
-  return { pools: access.pools, projects: access.projects, ...(d ? { device: d } : {}) };
+  return {
+    pools: access.pools,
+    projects: access.projects,
+    ...(access.donated === true && access.projects.includes("community") ? { donated: true } : {}),
+    ...(d ? { device: d } : {}),
+  };
 }
 
 export function supportsBatch(peer: ComputeDescriptor, request: BatchRequest) {

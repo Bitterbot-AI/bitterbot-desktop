@@ -16,6 +16,29 @@ Mainnet settlement and paid P2P batches are not available in this beta.
 Opening Compute does not start a worker or fund a job. Operator activation,
 peer access and each payment require deliberate actions in the UI.
 
+## Choose how to share
+
+The browser onboarding wizard offers three choices at the end of setup.
+**Keep private** skips sharing. **Donate to the network** and **Sell compute**
+open the corresponding form in Compute. Review the settings and confirm there.
+Opening a form leaves existing settings unchanged.
+
+- **Donate to the network** adds the gateway computer to the free `community`
+  pool. Any discovered mesh peer can request supported isolated jobs without
+  an invitation. No wallet is required. Existing local operators can use
+  **Compute → Overview → Donate to the network** or **Stop donating**.
+  Individual permissions and exclusions still apply.
+- **Sell compute** requires an enrollment from a paid coordinator.
+  Payouts use Base Sepolia test USDC with no real earnings. Only one profile
+  can be active at a time.
+- For invitation-only sharing, choose **Share this computer → Selected peers**,
+  then use **Peer access** to grant individual permissions.
+
+To use free capacity, open **Use another computer → Find donated compute**.
+Check the recipients and inputs before approving the batch. Discovery sends
+no workload text. Operators can read the data they process, so use public inputs.
+Availability depends on the donors' worker limits and idle settings.
+
 ## Find the right screen
 
 - **P2P Network** shows this node's connections, peer ID, uptime and skill sharing.
@@ -261,8 +284,8 @@ This release never migrates or transfers mainnet funds.
 
 ## Earn test USDC through an existing coordinator
 
-In the GPU operator wizard, select **Connect to an existing coordinator for
-paid Base Sepolia jobs instead**. Import the scoped operator enrollment,
+In **Share this computer**, select **Sell compute**. If a local profile is
+active, choose **Set up selling for test USDC** to add a profile. Import the scoped operator enrollment,
 review the payout address, click **Prepare GPU runtime**, then activate after
 verification. This enrollment cannot access the buyer wallet or submit jobs.
 No buyer signing key is required on the operator.

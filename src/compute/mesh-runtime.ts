@@ -36,6 +36,7 @@ export async function startComputeMesh(
         )
           return null;
         return {
+          networkProfile: config.stateDirectory,
           admin: new SoapboxClient(local.url, local.admin),
           client: (token) => new SoapboxClient(local.url, token),
         };

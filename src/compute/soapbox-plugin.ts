@@ -24,6 +24,7 @@ export function registerSoapboxPlugin(api: BitterbotPluginApi) {
     : undefined;
   const setup = new SoapboxSetup({
     root: path.join(resolveStateDir(), "compute/setup"),
+    meshFile: path.join(resolveStateDir(), "compute/mesh.sqlite"),
     configPath: resolveConfigPath(),
     mainWallet: api.config.tools?.wallet,
     bundledRuntimeArchive:

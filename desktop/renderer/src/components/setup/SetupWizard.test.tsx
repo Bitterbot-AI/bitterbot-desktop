@@ -312,6 +312,17 @@ describe("SetupWizard (the /setup page)", () => {
     expect(screen.getByRole("link", { name: "Open the Control UI" }).getAttribute("href")).toBe(
       "/bb/",
     );
+    expect((screen.getByRole("radio", { name: "Keep private" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Donate to the network" }));
+    expect(screen.getByRole("link", { name: "Continue to Compute" }).getAttribute("href")).toBe(
+      "/bb/#compute-donate",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Sell compute" }));
+    expect(screen.getByRole("link", { name: "Continue to Compute" }).getAttribute("href")).toBe(
+      "/bb/#compute-sell",
+    );
   });
 
   it("Done says when the background service still runs another install", async () => {

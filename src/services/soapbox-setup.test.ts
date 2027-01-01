@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { ComputeMeshStore } from "../compute/mesh-store.js";
 import { createSoapboxSetupHandlers } from "../gateway/server-methods/soapbox-setup.js";
 import type { GatewayRequestHandlerOptions } from "../gateway/server-methods/types.js";
 import { SoapboxClient, type SoapboxStatus } from "../infra/soapbox-client.js";
@@ -120,39 +121,53 @@ describe("Compute onboarding", () => {
     expect(await readFile(configPath, "utf8")).toBe(before);
     await expect(setup.switchProfile("../bad")).rejects.toThrow("profile ID");
   });
-  it("creates a verified local operator without enrollment and preserves wallet settings", async () => {
-    const original = JSON.parse(await readFile(configPath, "utf8"));
-    const archive = path.join(directory, "runtime.tar.gz");
-    await writeFile(archive, Buffer.alloc(SOAPBOX_SETUP_RELEASE.bytes));
-    const local = new SoapboxSetup({ root: directory, configPath, bundledRuntimeArchive: archive });
-    const worker = path.join(directory, "verified-worker.json");
-    await writeFile(
-      worker,
-      JSON.stringify({ sandbox: { image: "verified" }, allow_unsafe_host: false }),
-    );
-    vi.spyOn(local.runtime, "begin").mockResolvedValue({ id: "test", offset: 0 });
-    vi.spyOn(local.runtime, "chunk").mockResolvedValue({ offset: 0 });
-    vi.spyOn(local.runtime, "prepare").mockImplementation(async () => {
-      local.runtime.ready = { binary: path.join(directory, "soapbox"), worker };
-      local.runtime.progress = { state: "ready", message: "verified", percent: 100 };
-    });
-    vi.spyOn(LocalOperatorService.prototype, "start").mockResolvedValue();
-    vi.spyOn(LocalOperatorService.prototype, "waitForGpu").mockResolvedValue();
-    vi.spyOn(LocalOperatorService.prototype, "stop").mockResolvedValue();
-    await local.mutate(() => local.enableLocalOperator());
-    await expect(local.mutate(() => local.enableLocalOperator())).rejects.toThrow("in progress");
-    await local.waitForLocalSetup();
-    const config = JSON.parse(await readFile(configPath, "utf8"));
-    expect(config.tools).toEqual(original.tools);
-    expect(config.channels).toEqual(original.channels);
-    expect(config.p2p.enabled).toBe(true);
-    expect(config.plugins.entries["soapbox-compute"]).toMatchObject({
-      enabled: true,
-      config: { mode: "mesh-operator" },
-    });
-    expect((await local.status()).configuredRole).toBe("mesh-operator");
-    await local.stop();
-  });
+  it.each([false, true])(
+    "verifies the local operator and preserves wallet settings with donation %s",
+    async (donate) => {
+      const original = JSON.parse(await readFile(configPath, "utf8"));
+      const archive = path.join(directory, "runtime.tar.gz");
+      await writeFile(archive, Buffer.alloc(SOAPBOX_SETUP_RELEASE.bytes));
+      const meshFile = path.join(directory, "mesh.sqlite");
+      const local = new SoapboxSetup({
+        root: directory,
+        configPath,
+        meshFile,
+        bundledRuntimeArchive: archive,
+      });
+      const worker = path.join(directory, "verified-worker.json");
+      await writeFile(
+        worker,
+        JSON.stringify({ sandbox: { image: "verified" }, allow_unsafe_host: false }),
+      );
+      vi.spyOn(local.runtime, "begin").mockResolvedValue({ id: "test", offset: 0 });
+      vi.spyOn(local.runtime, "chunk").mockResolvedValue({ offset: 0 });
+      vi.spyOn(local.runtime, "prepare").mockImplementation(async () => {
+        local.runtime.ready = { binary: path.join(directory, "soapbox"), worker };
+        local.runtime.progress = { state: "ready", message: "verified", percent: 100 };
+      });
+      vi.spyOn(LocalOperatorService.prototype, "start").mockResolvedValue();
+      vi.spyOn(LocalOperatorService.prototype, "waitForGpu").mockResolvedValue();
+      vi.spyOn(LocalOperatorService.prototype, "stop").mockResolvedValue();
+      await local.mutate(() => local.enableLocalOperator(donate));
+      await expect(local.mutate(() => local.enableLocalOperator())).rejects.toThrow("in progress");
+      await local.waitForLocalSetup();
+      const config = JSON.parse(await readFile(configPath, "utf8"));
+      expect(config.tools).toEqual(original.tools);
+      expect(config.channels).toEqual(original.channels);
+      expect(config.p2p.enabled).toBe(true);
+      expect(config.plugins.entries["soapbox-compute"]).toMatchObject({
+        enabled: true,
+        config: { mode: "mesh-operator" },
+      });
+      expect((await local.status()).configuredRole).toBe("mesh-operator");
+      const store = new ComputeMeshStore(meshFile);
+      expect(store.donating(config.plugins.entries["soapbox-compute"].config.stateDirectory)).toBe(
+        donate,
+      );
+      store.close();
+      await local.stop();
+    },
+  );
   it("keeps configuration intact when one-click runtime verification fails", async () => {
     const before = await readFile(configPath, "utf8");
     const archive = path.join(directory, "damaged.tar.gz");

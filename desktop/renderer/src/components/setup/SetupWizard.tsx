@@ -23,6 +23,7 @@ import {
   setupGatewayWsUrl,
   takeSetupToken,
 } from "../../lib/setup-route";
+import { ContributionChoices, type Contribution } from "../compute/ContributionChoices";
 import { ReportSample } from "../sample/ReportSample";
 import { Button } from "../ui/button";
 import { type SetupStep, SetupStepView } from "./SetupStepView";
@@ -340,6 +341,7 @@ export function SetupWizard({
     setPhase("cancelled");
   }, []);
 
+  const [contribution, setContribution] = useState<Contribution>("private");
   const controlUiHref = `${basePath}/`;
   const waitingForLocalGateway = Boolean(doneInfo.localModel && doneInfo.restart && !onReturn);
   useEffect(() => {
@@ -491,11 +493,28 @@ export function SetupWizard({
               </div>
             ) : (
               !onReturn && (
-                <Button asChild>
-                  <a href={controlUiHref}>
-                    {doneInfo.localModel ? "Open Chat" : "Open the Control UI"}
-                  </a>
-                </Button>
+                <>
+                  <ContributionChoices
+                    onboarding
+                    choice={contribution}
+                    onChange={setContribution}
+                  />
+                  <Button asChild>
+                    <a
+                      href={
+                        contribution === "private"
+                          ? controlUiHref
+                          : controlUiHref + "#compute-" + contribution
+                      }
+                    >
+                      {contribution !== "private"
+                        ? "Continue to Compute"
+                        : doneInfo.localModel
+                          ? "Open Chat"
+                          : "Open the Control UI"}
+                    </a>
+                  </Button>
+                </>
               )
             )}
           </div>

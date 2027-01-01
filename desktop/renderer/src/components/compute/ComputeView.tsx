@@ -5,6 +5,7 @@ import type {
   SoapboxMode,
   SoapboxStatus,
 } from "../../../../../src/infra/soapbox-client";
+import { computeIntent } from "../../lib/compute-intent";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { Button } from "../ui/button";
 import { ArtifactPanel } from "./ArtifactPanel";
@@ -34,7 +35,17 @@ export function ComputeView() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [jobError, setJobError] = useState("");
   const [pollError, setPollError] = useState("");
-  const [setup, setSetup] = useState<"share" | "advanced">();
+  const [setup, setSetup] = useState<"share" | "advanced" | "donate" | "sell" | undefined>(
+    computeIntent,
+  );
+  useEffect(() => {
+    if (computeIntent())
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.search,
+      );
+  }, []);
   const setupOpen = !!setup;
   const [batchKey, setBatchKey] = useState(0);
   const trigger = useRef<HTMLElement | null>(null);
@@ -333,7 +344,8 @@ export function ComputeView() {
       )}
       {setupOpen && (
         <ComputeSetup
-          sharing={setup === "share"}
+          sharing={setup !== "advanced"}
+          intent={setup === "sell" || setup === "donate" ? setup : undefined}
           onClose={() => {
             setSetup(undefined);
             requestAnimationFrame(() => trigger.current?.focus());
@@ -343,7 +355,7 @@ export function ComputeView() {
         />
       )}
       <div hidden={setupOpen}>
-        <MeshPanel refreshKey={refreshKey} batchKey={batchKey}>
+        <MeshPanel onSell={() => setSetup("sell")} refreshKey={refreshKey} batchKey={batchKey}>
           <section
             className="grid min-w-0 gap-3 @2xl:grid-cols-2"
             aria-label="Get started with Compute"
@@ -365,8 +377,7 @@ export function ComputeView() {
                 Use another computer
               </Button>
               <p className="text-sm text-ink-secondary">
-                Run a free batch through a pool or project. Its operator must approve your peer ID
-                first.
+                Use the free community pool or ask a trusted peer for private access.
               </p>
             </div>
             <div className="space-y-2 rounded-xl border border-line p-4">
@@ -382,8 +393,7 @@ export function ComputeView() {
                 Share this computer
               </Button>
               <p className="text-sm text-ink-secondary">
-                Check gateway requirements and choose who can submit work. No wallet required for
-                free sharing.
+                Donate to the network, share with selected peers or sell compute for test USDC.
               </p>
             </div>
           </section>

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { computeIntent } from "../lib/compute-intent";
 // PLAN-41 p0-13: the nav manifest is the single source of truth for TabId.
 // Re-exported here so the many existing `from "../stores/ui-store"` imports
 // keep working.
@@ -145,10 +146,10 @@ export const useUIStore = create<UIState>((set) => ({
       /* in-memory only */
     }
   },
-  activeTab: "chat",
+  activeTab: computeIntent() ? "compute" : "chat",
   sidebarOpen: loadSidebarOpen(),
   drawerOpen: false,
-  controlTab: loadControlTab(),
+  controlTab: computeIntent() ? "compute" : loadControlTab(),
   paletteOpen: false,
   toolPanelOpen: false,
   toolPanelWidth: loadSavedToolPanelWidth(),

@@ -18,8 +18,9 @@ export function createSoapboxSetupHandlers(
       return setup.status();
     },
     "profile.switch": (p) => setup.switchProfile(p.id),
-    "operator.enable": async () => {
-      await setup.enableLocalOperator();
+    "operator.enable": async (p) => {
+      if (p.donate === true) await setup.enableLocalOperator(true);
+      else await setup.enableLocalOperator();
       return setup.status();
     },
     wallet: (p) => setup.wallet(p.credentials),
@@ -62,6 +63,14 @@ export function createSoapboxSetupHandlers(
           return;
         }
         try {
+          if (
+            action === "operator.enable" &&
+            Object.keys(params).length &&
+            (client.connect.client?.mode !== "ui" ||
+              params.donate !== true ||
+              Object.keys(params).length !== 1)
+          )
+            throw Error("Confirm donation in Compute.");
           if (!computeEnabled && action !== "status" && action !== "profile.cancel")
             throw Error("Enable Compute in gateway settings before setup.");
           respond(

@@ -4,11 +4,13 @@ export function ComputeProfiles({
   status,
   busy,
   add,
+  addLabel,
   select,
 }: {
   status: SoapboxSetupStatus;
   busy: boolean;
   add: () => void;
+  addLabel?: string;
   select: (id: string) => void;
 }) {
   return (
@@ -44,7 +46,7 @@ export function ComputeProfiles({
         disabled={busy}
         onClick={add}
       >
-        Add buyer or operator profile
+        {addLabel ?? "Add buyer or operator profile"}
       </button>
     </div>
   );

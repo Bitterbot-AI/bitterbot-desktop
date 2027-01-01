@@ -18,6 +18,7 @@ const BASE_METHODS = [
   "soapbox.mesh.status",
   "soapbox.mesh.access",
   "soapbox.mesh.clear",
+  "soapbox.mesh.donate",
   "soapbox.mesh.grant",
   "soapbox.mesh.revoke",
   "soapbox.mesh.submit",

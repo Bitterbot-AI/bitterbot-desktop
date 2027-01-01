@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { MeshPanel, formatDuration, formatStamp } from "./MeshPanel";
+import { formatDuration, formatStamp } from "./BatchRecords";
+import { MeshPanel } from "./MeshPanel";
 const fake = vi.hoisted(() => ({ status: "connected", request: vi.fn() }));
 vi.mock("../../stores/gateway-store", () => ({
   useGatewayStore: (select: (s: typeof fake) => unknown) => select(fake),
@@ -399,3 +400,60 @@ it.each(["auto", "named"])(
     );
   },
 );
+
+it("finds community donors without sending inputs or selecting other operators", async () => {
+  const other = "12D3KooW" + "B".repeat(44);
+  fake.request.mockImplementation(async (method: string, params?: { peerId: string }) => {
+    if (method === "soapbox.mesh.access") {
+      if (params?.peerId === other) throw Error("private");
+      return { donated: true, pools: [], projects: ["community"] };
+    }
+    return { ...snapshot, peers: [...snapshot.peers, { ...snapshot.peers[0], peerId: other }] };
+  });
+  openMesh();
+  await screen.findByText("Discovery active");
+  fireEvent.click(screen.getByText("Run a distributed batch"));
+  fireEvent.change(screen.getByLabelText("Batch inputs, one per line"), {
+    target: { value: "public data" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Find donated compute" }));
+  await waitFor(() =>
+    expect((screen.getByLabelText("Pool or project") as HTMLSelectElement).value).toBe("community"),
+  );
+  expect(JSON.stringify(fake.request.mock.calls)).not.toContain("public data");
+  const button = screen.getByRole("button", { name: "Run distributed batch" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/I approve sending/));
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(fake.request).toHaveBeenCalledWith(
+      "soapbox.mesh.submit",
+      expect.objectContaining({
+        mode: "collective",
+        scope: "community",
+        peers: [peer],
+        inputs: ["public data"],
+        inputConsent: true,
+      }),
+    ),
+  );
+});
+it("lets an existing local operator start and stop donations", async () => {
+  let networkDonation = false;
+  fake.request.mockImplementation(async (method: string, p?: { enabled: boolean }) => {
+    if (method === "soapbox.mesh.donate") networkDonation = Boolean(p?.enabled);
+    return { ...snapshot, networkDonation };
+  });
+  render(
+    <MeshPanel>
+      <p>Overview</p>
+    </MeshPanel>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Donate to the network" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Stop donating" }));
+  await screen.findByRole("button", { name: "Donate to the network" });
+  expect(fake.request.mock.calls.filter(([m]) => m === "soapbox.mesh.donate")).toEqual([
+    ["soapbox.mesh.donate", { enabled: true }],
+    ["soapbox.mesh.donate", { enabled: false }],
+  ]);
+});

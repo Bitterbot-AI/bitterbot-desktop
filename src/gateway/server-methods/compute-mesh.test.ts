@@ -16,7 +16,13 @@ it("requires local admin scope before exposing inputs or changing peer access", 
   expect(grant).not.toHaveBeenCalled();
 });
 it("accepts metadata alone for access and strips UI consent from approved batch specs", async () => {
-  const mesh = { checkAccess: vi.fn(), submit: vi.fn(), store: { clearPayload: vi.fn() } };
+  const mesh = {
+    setDonation: vi.fn(),
+    status: vi.fn(),
+    checkAccess: vi.fn(),
+    submit: vi.fn(),
+    store: { clearPayload: vi.fn() },
+  };
   async function call(action: string, params: Record<string, unknown>, mode = "ui") {
     const respond = vi.fn();
     await computeMeshHandlers["soapbox.mesh." + action]!({
@@ -27,6 +33,12 @@ it("accepts metadata alone for access and strips UI consent from approved batch 
     } as unknown as GatewayRequestHandlerOptions);
     return respond.mock.calls[0]![0];
   }
+  expect(await call("donate", { enabled: true }, "backend")).toBe(false);
+  expect(await call("donate", { enabled: true, via: "agent" })).toBe(false);
+  expect(await call("donate", { enabled: "true" })).toBe(false);
+  expect(mesh.setDonation).not.toHaveBeenCalled();
+  expect(await call("donate", { enabled: true })).toBe(true);
+  expect(mesh.setDonation).toHaveBeenCalledWith(true);
   expect(await call("access", { peerId: "peer", inputs: ["sensitive"] })).toBe(false);
   expect(mesh.checkAccess).not.toHaveBeenCalled();
   expect(await call("access", { peerId: "peer" })).toBe(true);

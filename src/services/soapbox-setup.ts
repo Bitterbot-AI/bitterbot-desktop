@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import JSON5 from "json5";
+import { ComputeMeshStore } from "../compute/mesh-store.js";
 import type { BitterbotConfig } from "../config/types.js";
 import type { WalletConfig } from "../config/types.wallet.js";
 import { SoapboxClient } from "../infra/soapbox-client.js";
@@ -37,6 +38,7 @@ export class SoapboxSetup {
   constructor(
     private options: {
       root: string;
+      meshFile?: string;
       configPath: string;
       mainWallet?: WalletConfig;
       configuredRole?: string;
@@ -227,7 +229,7 @@ export class SoapboxSetup {
     await this.runtime.prepare(id);
   }
 
-  async enableLocalOperator(): Promise<void> {
+  async enableLocalOperator(donate = false): Promise<void> {
     if (this.enrollment)
       throw new Error("Clear enrollment by reopening setup before choosing a local pool");
     if (!this.options.bundledRuntimeArchive)
@@ -238,7 +240,7 @@ export class SoapboxSetup {
       message: "Checking the included runtime",
       percent: 0,
     };
-    this.localSetup = this.finishLocalOperator()
+    this.localSetup = this.finishLocalOperator(donate)
       .catch((error: unknown) => {
         this.runtime.progress = {
           state: "failed",
@@ -251,7 +253,7 @@ export class SoapboxSetup {
       });
   }
 
-  private async finishLocalOperator(): Promise<void> {
+  private async finishLocalOperator(donate: boolean): Promise<void> {
     await this.prepareArchive();
     await this.runtime.waitUntilReady();
     if (this.stopping) return;
@@ -284,6 +286,15 @@ export class SoapboxSetup {
       this.localService = undefined;
     }
     if (this.stopping) return;
+    if (donate) {
+      if (!this.options.meshFile) throw Error("Network donation is unavailable");
+      const store = new ComputeMeshStore(this.options.meshFile);
+      try {
+        store.setDonation(directory, true);
+      } finally {
+        store.close();
+      }
+    }
     config.plugins ??= {};
     config.plugins.entries ??= {};
     config.plugins.entries["soapbox-compute"] = {

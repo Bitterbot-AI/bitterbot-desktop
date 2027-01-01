@@ -6,7 +6,9 @@ import { useGatewayStore } from "../../stores/gateway-store";
 import { PeerId } from "../p2p/PeerId";
 import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
+import { BatchRecords, Stamp } from "./BatchRecords";
 import { JobStatus } from "./JobStatus";
+import { NetworkSharing } from "./NetworkSharing";
 import { PeerAccess } from "./PeerAccess";
 import { ReadingListButton } from "./ReadingList";
 
@@ -19,34 +21,14 @@ const field =
   "mt-1 block w-full min-w-0 rounded-lg border border-control bg-background px-3 py-2 text-sm";
 const button =
   "rounded-lg border border-control px-3 py-2 text-sm font-medium hover:bg-hover disabled:opacity-40";
-const stampFormat = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
-});
-const validTime = (at: unknown): at is number =>
-  typeof at === "number" && Number.isFinite(at) && at > 0;
-export function formatStamp(at: number): string {
-  return stampFormat.format(new Date(at));
-}
-export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  if (total < 60) return `${total}s`;
-  const minutes = Math.floor(total / 60);
-  if (minutes < 60) return `${minutes}m ${total % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-function Stamp({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{formatStamp(at)}</time>;
-}
 export function MeshPanel({
   children,
+  onSell,
   refreshKey = 0,
   batchKey = 0,
 }: {
   children: ReactNode;
+  onSell?: () => void;
   refreshKey?: number;
   batchKey?: number;
 }) {
@@ -95,7 +77,7 @@ export function MeshPanel({
     setApproved(false);
   }, [selected, mode, scope, kind, model, inputs, connected, access, destination]);
   useEffect(() => {
-    setAccess(undefined);
+    setAccess((previous) => (connected && previous?.peers === selected ? previous : undefined));
   }, [selected, connected]);
   const intent = useRef<{ body: string; id: string; expires: number }>();
   const revision = useRef(0);
@@ -203,6 +185,50 @@ export function MeshPanel({
         : access.allowed.projects
       : undefined;
   const canCheck = discovery && !busy && selected.length > 0 && !unavailable.length;
+  async function findDonors() {
+    setBusy(true);
+    setError("");
+    setAccess(undefined);
+    setApproved(false);
+    try {
+      const ids: string[] = [];
+      const eligible = available.filter(
+        (p) => kind !== "embeddings" || (p.gpuSlots > 0 && p.memoryMib >= 2048),
+      );
+      // Only probe metadata. Cap parallel requests and the number of destinations for review.
+      for (let i = 0; i < eligible.length && ids.length < 16; i += 8) {
+        const group = eligible.slice(i, i + 8);
+        const replies = await Promise.allSettled(
+          group.map(({ peerId }) => request<MeshAccess>("soapbox.mesh.access", { peerId })),
+        );
+        replies.forEach((reply, j) => {
+          if (
+            ids.length < 16 &&
+            reply.status === "fulfilled" &&
+            reply.value.donated &&
+            reply.value.projects.includes("community")
+          )
+            ids.push(group[j]!.peerId);
+        });
+      }
+      if (!ids.length) {
+        setError("No donors are available for this workload right now. No inputs were sent.");
+        return;
+      }
+      setSelected(ids);
+      setMode("collective");
+      setScope("community");
+      setDestination("pool");
+      setAccess({
+        peers: ids,
+        devices: [],
+        allowed: { pools: [], projects: ["community"], donated: true },
+        expires: Date.now() + 60000,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
   async function checkAccess() {
     setBusy(true);
     setError("");
@@ -284,6 +310,19 @@ export function MeshPanel({
         hidden={tab !== "overview"}
         className="min-w-0 space-y-4"
       >
+        {data?.networkDonation !== undefined && (
+          <NetworkSharing
+            enabled={data.networkDonation}
+            disabled={disabled}
+            onChange={(enabled) => void run(() => request("soapbox.mesh.donate", { enabled }))}
+            onSell={onSell}
+          />
+        )}
+        {tab === "overview" && error && (
+          <p className="text-sm text-danger" role="alert">
+            {error}
+          </p>
+        )}
         {children}
       </TabsContent>
       {tab !== "overview" && (
@@ -468,12 +507,24 @@ export function MeshPanel({
             }}
           >
             <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-secondary">
-              <li>
-                Enable P2P on both gateways. Ask the operator to approve your ID in Peer access.
-              </li>
-              <li>Choose a trusted peer and check your access. This check sends no input text.</li>
+              <li>Find free donors or ask a private operator to approve your peer ID.</li>
+              <li>Check access for selected peers. No input text is sent during discovery.</li>
               <li>Choose a shared pool or project. Review the inputs before sending.</li>
             </ol>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!discovery || disabled || !available.length}
+                onClick={() => void findDonors()}
+              >
+                Find donated compute
+              </Button>
+              <p className="text-sm text-ink-secondary">
+                Donors can read the inputs they process. Only send public data to the community
+                pool.
+              </p>
+            </div>
             {data?.peerId && (
               <div className="flex flex-wrap gap-2 text-sm">
                 Your peer ID <PeerId id={data.peerId} />
@@ -526,8 +577,11 @@ export function MeshPanel({
               <p className="text-sm text-ink-secondary" role="status">
                 {allowed
                   ? allowed.length
-                    ? (targeted ? "Device approvals · " : "Shared approvals · ") +
-                      allowed.join(", ")
+                    ? (access?.allowed.donated
+                        ? selected.length + (selected.length === 1 ? " donor · " : " donors · ")
+                        : targeted
+                          ? "Device approvals · "
+                          : "Shared approvals · ") + allowed.join(", ")
                     : "No shared approval for this mode."
                   : access
                     ? "Access check expired. Check again."
@@ -743,74 +797,7 @@ export function MeshPanel({
                     {b.placement.target.device}
                   </p>
                 )}
-                {validTime(b.createdAt) && (
-                  <p className="text-xs text-muted-foreground">
-                    Submitted <Stamp at={b.createdAt} />
-                    {validTime(b.finishedAt) ? (
-                      <>
-                        {" · "}
-                        {b.status === "succeeded"
-                          ? "Completed"
-                          : b.status === "cancelled"
-                            ? "Cancelled"
-                            : "Failed"}{" "}
-                        <Stamp at={b.finishedAt} />
-                        {" · took "}
-                        {formatDuration(b.finishedAt - b.createdAt)}
-                      </>
-                    ) : b.status === "running" || b.status === "cancelling" ? (
-                      <>
-                        {" · running for "}
-                        {formatDuration(Date.now() - b.createdAt)}
-                      </>
-                    ) : null}
-                  </p>
-                )}
-                <details className="text-xs [overflow-wrap:anywhere]">
-                  <summary className="cursor-pointer py-1">
-                    Operator records · {b.shards.length} parts
-                  </summary>
-                  <p>
-                    Local batch {b.id}. A remote job ID identifies the request. Independent operator
-                    attestation is unavailable here.
-                  </p>
-                  <p>
-                    Review policy ·{" "}
-                    {b.policyVersion === 1 ? "Approved pool inputs" : "Legacy or unknown"}
-                  </p>
-                  {b.digest && <p>Model digest · {b.digest}</p>}
-                  {b.shards.length === 0 ? (
-                    <p>No part records available.</p>
-                  ) : (
-                    <ol>
-                      {b.shards.map((part, i) => (
-                        <li key={i} className="my-2">
-                          <p>
-                            Part {i + 1} · {part.status} · {part.count ?? "Unknown"} inputs ·{" "}
-                            {part.attempts ?? "Unknown"} attempts
-                          </p>
-                          <p>
-                            Operator {part.peerId} · Job {part.jobId ?? "unconfirmed"}
-                          </p>
-                          {validTime(part.lastTriedAt) && (
-                            <p>
-                              Last checked <Stamp at={part.lastTriedAt} />
-                            </p>
-                          )}
-                          {part.error && <p>{part.error}</p>}
-                          {part.cancelledRemoteStatus && (
-                            <p>Cancellation response · {part.cancelledRemoteStatus}</p>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  {b.status !== "succeeded" && b.shards.some((s) => s.status === "succeeded") && (
-                    <p>
-                      Partial work. Completed parts may remain with their operators. Check
-                      outstanding receipts before resubmitting.
-                    </p>
-                  )}
+                <BatchRecords batch={b}>
                   {b.cleared ? (
                     <p>Inputs and results cleared from gateway history.</p>
                   ) : (
@@ -853,7 +840,7 @@ export function MeshPanel({
                       </Button>
                     ))
                   )}
-                </details>
+                </BatchRecords>
                 <progress
                   aria-label={`Progress ${b.id}`}
                   max={b.shards.length || 1}

@@ -1,7 +1,7 @@
 # Soapbox Compute over the Bitterbot mesh
 
-Compute discovery requires P2P and an enabled Compute service. Sharing execution capacity requires an
-operator to grant a peer access to an existing private pool or collective project.
+Compute discovery requires P2P and an enabled Compute service. Operators can donate to the
+community pool or approve individual peers for private pools and collective projects.
 Open **P2P Network** to check connectivity and copy your peer ID. **Compute → Peer access**
 shows advertised compute capacity, permissions and recent activity. GPU slots here
 belong to remote peers. Check **Overview** for your local worker.
@@ -13,7 +13,10 @@ finished before this was recorded show only the submitted time.
 
 ## Before sending a batch
 
-**Use another computer** opens the free batch form. Select peers and click
+**Use another computer** opens the free batch form. **Find donated compute**
+checks active offers and selects up to 16 donors for the `community` project.
+Review the selected operators before sending public inputs. For private work,
+select trusted peers and click
 **Check access** to see the pools and projects they have all approved for your
 peer ID. The check sends no workload text. Shared permissions are shown for one
 minute. The gateway checks access again before sending each part and verifies
@@ -84,6 +87,12 @@ machinery; there is no second DHT, blockchain, wallet or publicly exposed coordi
   Discovery retains at most 512 peers locally. This pilot topic is not an 85,000-node
   capacity index; regional/scoped discovery and relay load testing are required at fleet scale.
 - An advertisement is a self-report. It is not a benchmark certificate or proof of GPU ownership.
+- Network donation is off by default and scoped to a managed local operator profile.
+  A discovery query returns only the free project for an eligible new peer. The gateway
+  checks the authenticated requester against current signed announcements and creates
+  a community-only admission on the first valid submission. Existing explicit grants
+  take precedence. Stopping donations disables automatic admissions and queues their
+  revocation. Manually revoked peers stay excluded until explicitly approved.
 - The operator grants selected pools/projects in the UI. The gateway creates a durable,
   peer-specific Rust submitter principal. The runtime stores only a token hash. The raw
   credential stays in the operator gateway's protected local SQLite database.
