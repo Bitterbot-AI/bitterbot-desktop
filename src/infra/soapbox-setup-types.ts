@@ -1,3 +1,8 @@
+export type SoapboxReadiness = {
+  checks: { label: string; ok: boolean; fix: string }[];
+  ready: boolean;
+  installer?: "terminal" | "manual";
+};
 export type SoapboxSetupProfile = {
   id: string;
   role: "buyer" | "operator" | "mesh-operator";

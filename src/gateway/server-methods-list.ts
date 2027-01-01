@@ -10,6 +10,8 @@ const BASE_METHODS = [
   ...PACKAGE_WRITE_METHODS,
   ...PACKAGE_APPROVAL_METHODS,
   "soapbox.setup.status",
+  "soapbox.setup.readiness",
+  "soapbox.setup.prerequisites",
   "soapbox.setup.profile.new",
   "soapbox.setup.profile.cancel",
   "soapbox.setup.profile.switch",

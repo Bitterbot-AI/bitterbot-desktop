@@ -9,6 +9,17 @@ function sha(data: Buffer) {
   return createHash("sha256").update(data).digest("hex");
 }
 
+/** Existing enrolled profiles have the original wizard extraction path.
+ * Only replace those binaries. Preserve explicit operator-supplied executables. */
+export function participantBinary(directory: string, binary: string, archive?: string) {
+  const relative = path
+    .relative(path.resolve(directory, "../runtime"), binary)
+    .split(path.sep)
+    .join("/");
+  const managed = /^[a-f0-9-]{36}\/soapbox-runtime-[\w.-]+-linux-x64\/bin\/soapbox$/.test(relative);
+  return archive && managed ? managedBinary(directory, archive) : Promise.resolve(binary);
+}
+
 /** Upgrade only the managed coordinator and worker. Retain the operator's
  * isolated image, credentials, approvals and explicitly configured binary. */
 export async function managedBinary(directory: string, archive: string) {

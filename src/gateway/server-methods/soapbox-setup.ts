@@ -1,3 +1,4 @@
+import { computeReadiness, openComputeInstaller } from "../../services/soapbox-readiness.js";
 import type { SoapboxSetup } from "../../services/soapbox-setup.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -9,6 +10,8 @@ export function createSoapboxSetupHandlers(
 ): GatewayRequestHandlers {
   const actions: Record<string, (params: Record<string, unknown>) => Promise<unknown>> = {
     status: () => setup.status(),
+    readiness: computeReadiness,
+    prerequisites: openComputeInstaller,
     "profile.new": async () => {
       await setup.newProfile();
       return setup.status();
@@ -63,6 +66,24 @@ export function createSoapboxSetupHandlers(
           return;
         }
         try {
+          if (action === "readiness") {
+            const status = await computeReadiness();
+            respond(
+              true,
+              client.localControlUi || !status.installer
+                ? status
+                : { ...status, installer: "manual" },
+            );
+            return;
+          }
+          if (
+            action === "prerequisites" &&
+            (!client.localControlUi ||
+              client.connect.client.mode !== "ui" ||
+              params.confirm !== true ||
+              Object.keys(params).length !== 1)
+          )
+            throw Error("Confirm installation in the local Control UI on the gateway computer.");
           if (
             action === "operator.enable" &&
             Object.keys(params).length &&

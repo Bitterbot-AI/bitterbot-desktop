@@ -249,6 +249,7 @@ describe("SetupWizard (the /setup page)", () => {
         data: {
           kind: "done",
           channelsNext: true,
+          readiness: { ready: true, checks: [{ label: "NVIDIA GPU", ok: true, fix: "" }] },
           restart: true,
           service: { state: "installed", label: "systemd user service" },
         },
@@ -314,6 +315,11 @@ describe("SetupWizard (the /setup page)", () => {
     );
     expect((screen.getByRole("radio", { name: "Keep private" }) as HTMLInputElement).checked).toBe(
       true,
+    );
+    expect(screen.getByText(/GPU hosting prerequisites detected/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Use donated compute" }));
+    expect(screen.getByRole("link", { name: "Continue to Compute" }).getAttribute("href")).toBe(
+      "/bb/#compute-use",
     );
     fireEvent.click(screen.getByRole("radio", { name: "Donate to the network" }));
     expect(screen.getByRole("link", { name: "Continue to Compute" }).getAttribute("href")).toBe(

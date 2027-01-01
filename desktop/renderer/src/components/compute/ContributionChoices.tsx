@@ -1,19 +1,20 @@
-import { Globe, LockKeyhole, Wallet } from "lucide-react";
+import { Globe, LockKeyhole, Wallet, Cpu } from "lucide-react";
 import { useId } from "react";
 
 export type Contribution = "private" | "donate" | "sell";
 
+export type OnboardingChoice = Contribution | "use";
 export function ContributionChoices({
   choice,
   onChange,
   onboarding = false,
   disabled = false,
 }: {
-  choice: Contribution;
-  onChange: (choice: Contribution) => void;
-  onboarding?: boolean;
   disabled?: boolean;
-}) {
+} & (
+  | { onboarding: true; choice: OnboardingChoice; onChange: (choice: OnboardingChoice) => void }
+  | { onboarding?: false; choice: Contribution; onChange: (choice: Contribution) => void }
+)) {
   const name = useId();
   const options = [
     {
@@ -24,6 +25,17 @@ export function ContributionChoices({
         ? "Skip sharing. You can decide later in Compute."
         : "Only people you approve can use this computer.",
     },
+    ...(onboarding
+      ? ([
+          {
+            id: "use",
+            icon: Cpu,
+            title: "Use donated compute",
+            detail:
+              "Use free community CPUs and GPUs. Choose what your agent may send, without sharing this computer.",
+          },
+        ] as const)
+      : []),
     {
       id: "donate",
       icon: Globe,
@@ -41,10 +53,10 @@ export function ContributionChoices({
     <fieldset disabled={disabled} className="space-y-2">
       <legend className="font-medium text-sm">
         {onboarding
-          ? "Share this computer’s spare capacity? (Optional)"
+          ? "How would you like to use Soapbox? (Optional)"
           : "Who can use this computer?"}
       </legend>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className={onboarding ? "grid gap-2 sm:grid-cols-2" : "grid gap-2 sm:grid-cols-3"}>
         {options.map(({ id, icon: Icon, title, detail }) => (
           <label
             key={id}
@@ -62,7 +74,10 @@ export function ContributionChoices({
                 aria-describedby={name + id}
                 value={id}
                 checked={choice === id}
-                onChange={() => onChange(id)}
+                onChange={() => {
+                  if (id !== "use") onChange(id);
+                  else if (onboarding) (onChange as (choice: OnboardingChoice) => void)(id);
+                }}
               />
             </span>
             <span className="font-medium">{title}</span>

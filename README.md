@@ -248,7 +248,7 @@ There is no public feed or follower count. Expense tracking records a shared tab
 
 **Can we finish the demo in 11 minutes?** Give your agent a range of whole minutes for each stage. If those durations are independent and equally likely within each range, it can use donated CPUs to simulate a million schedules and explain how much time to reserve. For a public backlog, it can use donated GPUs to group related tasks or match them to team specialties.
 
-Open **Control Center → Settings → Compute**. Both options start off and require P2P and Compute.
+Choose **Use donated compute** during setup or in **Control Center → Compute**. Review what the agent may send before enabling P2P. Both automatic permissions start off and stay editable in **Settings → Compute**.
 
 - **Use donated compute for complex workflows** lets the agent choose budget optimization, simulations, grouping or matching during your chat.
 - **Automatically use donated compute** lets it group public search results during research.

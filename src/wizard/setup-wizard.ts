@@ -366,7 +366,11 @@ export async function runSetupWizard(
     service = { state: "unavailable" };
   }
 
+  const readiness = await import("../services/soapbox-readiness.js")
+    .then(({ computeReadiness }) => computeReadiness())
+    .catch(() => undefined);
   const doneData = {
+    readiness,
     kind: "done",
     channelsNext: draft.channelsNext,
     restart: deferInstall || deferredKeys.length > 0 || service.state === "installed",
@@ -395,6 +399,9 @@ export async function runSetupWizard(
           LOCAL_RUNTIMES[draft.local.candidate.runtime].name +
           ". Finish to apply your local model settings. If the gateway restarts, reconnect before sending a message."
         : "Setup is complete.",
+      readiness?.ready
+        ? "Soapbox detected GPU hosting prerequisites. Review sharing in Compute."
+        : "Use donated compute without a GPU. Review hosting requirements in Compute.",
       deferInstall ? "Finish will also install the background service." : describeService(service),
       draft.channelsNext
         ? "Next: connect a chat channel from the Channels page."

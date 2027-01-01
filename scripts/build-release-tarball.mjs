@@ -519,6 +519,10 @@ async function main() {
     const destination = path.join(stage, "resources", "soapbox");
     fs.mkdirSync(destination, { recursive: true });
     fs.writeFileSync(path.join(destination, pin.filename), archive);
+    fs.copyFileSync(
+      path.join(ROOT, "scripts/soapbox-prepare-host.sh"),
+      path.join(destination, "prepare-host.sh"),
+    );
     log(`bundled verified Compute runtime ${pin.filename}`);
   }
 

@@ -24,10 +24,13 @@ your computer and [set idle limits](#device-name-and-idle-contribution).
 
 ## Choose how to share
 
-The browser onboarding wizard offers three choices at the end of setup.
-**Keep private** skips sharing. **Donate to the network** and **Sell compute**
-open the corresponding form in Compute. Review the settings and confirm there.
-Opening a form leaves existing settings unchanged.
+At the end of browser setup, Bitterbot checks the gateway computer and offers
+four choices. Opening a form leaves existing settings unchanged.
+
+- **Keep private** skips Compute setup. It preserves existing settings on a rerun.
+- **Use donated compute** opens a review of the free community options. Confirm
+  **Enable P2P and save** to join. Leave both automatic permissions off to
+  review batches yourself. You can receive help without hosting.
 
 - **Donate to the network** adds the gateway computer to the free `community`
   pool. Any discovered mesh peer can request supported isolated jobs without
@@ -108,9 +111,12 @@ compatible GPU operators can still serve embedding requests. The earlier
 rc.10 release added [revocation recovery](#permission-changes-and-revocation)
 and rc.11 introduced named devices and idle limits.
 
-Existing installs upgrade with `bitterbot update` or the in-app update; the
-previous app version is retained for rollback. The native Tauri installer is
-not part of this release.
+Existing installs upgrade with `bitterbot update` or the in-app update.
+At startup managed local and enrolled operators select the checksum-verified
+binary bundled with that release. Returning to a previous release selects its
+matching binary. Enrollments, custom executables and installed model data are
+preserved. No separate Soapbox checkout or updater is needed. The native Tauri
+installer is not part of this release.
 
 ### Windows with WSL2
 
@@ -188,6 +194,28 @@ model. A cold GPU probe can take several minutes. **Paused by operator** means
 you selected Pause new work; use Resume new work when ready. Failed GPU checks
 keep GPU capacity unavailable and display the reason. Actual paid job execution
 limits are unchanged by the longer cold-readiness budget.
+
+## Check hosting prerequisites
+
+The wizard checks the gateway's platform, runtime, free disk, NVIDIA GPU,
+Docker access, Buildx, GPU runtime and memory isolation. Open **Compute →
+Share this computer** to check again. This initial check runs without
+downloading a model or advertising capacity. The activation test verifies
+real GPU execution.
+
+On Ubuntu 24.04 x64, **Install prerequisites** opens a local terminal when
+available. Review the proposed packages and Docker restart before agreeing.
+The helper uses Ubuntu packages and, when necessary, NVIDIA's signed
+Container Toolkit repository. It may restart Docker and interrupt existing
+containers. It never grants Docker group membership. Ask your administrator
+for Docker access if needed. Use Windows to install WSL2 and the NVIDIA
+driver, and enable integration yourself if using Docker Desktop.
+
+On a headless gateway or from a remote browser, run
+`bash ~/.bitterbot/app/current/resources/soapbox/prepare-host.sh` in the
+gateway terminal. To review during installation pass `--with-compute` to
+`install.sh` or `-WithCompute` to `install.ps1`. Unattended installs skip
+package changes. After any required restart, select **Check again**.
 
 ## Host a P2P GPU operator
 

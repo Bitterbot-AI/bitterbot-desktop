@@ -957,6 +957,9 @@ export function attachGatewayWsMessageHandler(params: {
           connId,
           presenceKey,
           clientIp: reportedClientIp,
+          localControlUi:
+            isLocalClient &&
+            (isControlUi || connectParams.client.id === GATEWAY_CLIENT_IDS.DESKTOP_APP),
         };
         setClient(nextClient);
         setHandshakeState("connected");

@@ -63,6 +63,7 @@ Usage: install.sh [options]
                          release) and its background service alone
   -y, --yes              Never ask: replace a foreign bitterbot link and switch
                          a running older Bitterbot without a question
+      --with-compute     Ubuntu 24.04 x64: review GPU prerequisites in this terminal
       --with-browser     Linux: also download Playwright's Chromium (~170 MB)
                          into ~/.bitterbot/browsers for the browser tool
       --require-signature
@@ -625,7 +626,7 @@ main() {
   local base_url="https://github.com/${REPO}/releases"
   local pubkey=$PINNED_PUBKEY
 
-  local version="" install_dir="${HOME}/.bitterbot/app" onboard=1 with_browser=0
+  local version="" install_dir="${HOME}/.bitterbot/app" onboard=1 with_browser=0 with_compute=0
   local require_signature=0 allow_root=0 switch=1 modify_path=1
   BB_YES=0
   BB_TEST_MODE=0
@@ -655,6 +656,10 @@ main() {
         ;;
       -y | --yes)
         BB_YES=1
+        shift
+        ;;
+      --with-compute)
+        with_compute=1
         shift
         ;;
       --with-browser)
@@ -810,6 +815,9 @@ main() {
   else
     bb_say "  Switch:    if an older Bitterbot is running, you are asked whether to switch it to the new version"
     bb_say "             and keep it running in the background (a snapshot of your data is taken first)"
+  fi
+  if [ "$with_compute" = "1" ]; then
+    bb_say "  Compute:   review optional Ubuntu GPU prerequisites before onboarding"
   fi
   if [ "$onboard" = "1" ]; then
     bb_say "  Then:      bitterbot onboard"
@@ -1074,6 +1082,14 @@ main() {
       return 0
       ;;
   esac
+  if [ "$with_compute" = "1" ]; then
+    local helper="$install_dir/current/resources/soapbox/prepare-host.sh"
+    if [ -f "$helper" ] && [ "$sig_tool" != none ] && { : </dev/tty; } 2>/dev/null; then
+      /bin/bash "$helper" </dev/tty || bb_warn "Compute setup incomplete. Retry from Compute."
+    else
+      bb_warn "Compute prerequisites need a signed Linux x64 release and an interactive terminal. Review them in Compute."
+    fi
+  fi
   if [ "$onboard" = "1" ]; then
     if { : </dev/tty; } 2>/dev/null; then
       # Set up already: one line with the link (and the browser opens it).

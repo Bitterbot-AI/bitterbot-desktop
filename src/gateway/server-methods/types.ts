@@ -18,6 +18,7 @@ type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 export type GatewayClient = {
   connect: ConnectParams;
   connId?: string;
+  localControlUi?: boolean;
   /** Setup-token connections only (PLAN-56 Phase 4); never sent to a client. */
   setupToken?: string;
 };

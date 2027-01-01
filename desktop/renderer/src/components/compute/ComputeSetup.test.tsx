@@ -152,7 +152,12 @@ it("preselects donation but waits for explicit activation before sharing", async
   expect(
     (screen.getByRole("radio", { name: "Donate to the network" }) as HTMLInputElement).checked,
   ).toBe(true);
-  expect(fake.request.mock.calls.every(([m]) => m === "soapbox.setup.status")).toBe(true);
+  expect(
+    fake.request.mock.calls.every(([m]) =>
+      ["soapbox.setup.status", "soapbox.setup.readiness"].includes(m),
+    ),
+  ).toBe(true);
+  expect(fake.request).toHaveBeenCalledWith("soapbox.setup.readiness");
   fireEvent.click(button);
   await waitFor(() =>
     expect(fake.request).toHaveBeenCalledWith("soapbox.setup.operator.enable", { donate: true }),
@@ -163,5 +168,10 @@ it("keeps selling in the separate test coordinator enrollment flow", async () =>
   expect(await screen.findByLabelText("Enrollment file")).toBeTruthy();
   expect(screen.getByText(/Selling uses Base Sepolia test USDC only/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Enable GPU/ })).toBeNull();
-  expect(fake.request.mock.calls.every(([m]) => m === "soapbox.setup.status")).toBe(true);
+  expect(
+    fake.request.mock.calls.every(([m]) =>
+      ["soapbox.setup.status", "soapbox.setup.readiness"].includes(m),
+    ),
+  ).toBe(true);
+  expect(fake.request).toHaveBeenCalledWith("soapbox.setup.readiness");
 });

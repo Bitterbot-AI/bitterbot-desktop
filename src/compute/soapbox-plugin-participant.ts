@@ -9,9 +9,10 @@ import {
   verifySoapboxConnection,
 } from "../infra/soapbox-connection.js";
 import type { BitterbotPluginApi } from "../plugins/types.js";
+import { participantBinary } from "../services/soapbox-managed-runtime.js";
 import { attachComputeAwareness } from "./soapbox-backend.js";
 
-export function registerParticipant(api: BitterbotPluginApi, directory: string) {
+export function registerParticipant(api: BitterbotPluginApi, directory: string, archive?: string) {
   const connection = parseSoapboxConnection(
     JSON.parse(readFileSync(path.join(directory, "connection.json"), "utf8")),
   );
@@ -46,9 +47,11 @@ export function registerParticipant(api: BitterbotPluginApi, directory: string) 
     try {
       verifySoapboxConnection(connection, await client.status());
       if (stopped) return;
+      const executable = await participantBinary(directory, binary, archive);
+      if (stopped) return;
       const log = openSync(path.join(directory, "worker.log"), "a", 0o600);
       try {
-        child = spawn(binary, ["worker", "--config", config, "--coordinator", connection.url], {
+        child = spawn(executable, ["worker", "--config", config, "--coordinator", connection.url], {
           env: soapboxOperatorEnvironment(connection.token, process.env),
           stdio: ["ignore", log, log],
         });

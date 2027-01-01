@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SoapboxReadiness } from "../../../../../src/infra/soapbox-setup-types";
 import { GatewayClient, GatewayRequestError } from "../../lib/gateway-client";
 import { readStoredGatewayToken } from "../../lib/gateway-origin";
 import {
@@ -23,7 +24,8 @@ import {
   setupGatewayWsUrl,
   takeSetupToken,
 } from "../../lib/setup-route";
-import { ContributionChoices, type Contribution } from "../compute/ContributionChoices";
+import { ContributionChoices, type OnboardingChoice } from "../compute/ContributionChoices";
+import { ReadinessSummary } from "../compute/HostReadiness";
 import { ReportSample } from "../sample/ReportSample";
 import { Button } from "../ui/button";
 import { type SetupStep, SetupStepView } from "./SetupStepView";
@@ -47,6 +49,7 @@ type ServiceInfo = {
 };
 
 type DoneInfo = {
+  readiness?: SoapboxReadiness;
   channelsNext?: boolean;
   restart?: boolean;
   service?: ServiceInfo;
@@ -341,7 +344,7 @@ export function SetupWizard({
     setPhase("cancelled");
   }, []);
 
-  const [contribution, setContribution] = useState<Contribution>("private");
+  const [contribution, setContribution] = useState<OnboardingChoice>("private");
   const controlUiHref = `${basePath}/`;
   const waitingForLocalGateway = Boolean(doneInfo.localModel && doneInfo.restart && !onReturn);
   useEffect(() => {
@@ -494,6 +497,7 @@ export function SetupWizard({
             ) : (
               !onReturn && (
                 <>
+                  {doneInfo.readiness && <ReadinessSummary report={doneInfo.readiness} />}
                   <ContributionChoices
                     onboarding
                     choice={contribution}

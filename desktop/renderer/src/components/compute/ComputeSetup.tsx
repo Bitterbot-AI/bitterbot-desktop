@@ -3,6 +3,7 @@ import type { SoapboxSetupStatus } from "../../../../../src/infra/soapbox-setup-
 import { useGatewayStore } from "../../stores/gateway-store";
 import { ComputeProfiles } from "./ComputeProfiles";
 import { ContributionChoices, type Contribution } from "./ContributionChoices";
+import { HostReadiness } from "./HostReadiness";
 import { NetworkSharing } from "./NetworkSharing";
 
 const button = "rounded-lg bg-brand px-4 py-2 text-sm text-brand-foreground disabled:opacity-40";
@@ -263,6 +264,7 @@ export function ComputeSetup({
             {role === "operator" && !status.enrollment && (
               <ContributionChoices choice={choice} onChange={setChoice} disabled={locked} />
             )}
+            {role === "operator" && <HostReadiness locked={locked} />}
             {role === "operator" && !status.enrollment && !remoteOperator && (
               <div className="rounded-lg border border-border p-4 space-y-3">
                 <h3 className="font-medium">Host a P2P compute pool</h3>
@@ -321,7 +323,7 @@ export function ComputeSetup({
                   <p className="text-sm">
                     {status.progress.state === "idle"
                       ? status.platformSupported && status.bundledRuntimeAvailable
-                        ? "Hardware checks run during setup."
+                        ? "Setup verifies GPU execution before sharing starts."
                         : "Setup unavailable. You can still request work in Batches."
                       : status.progress.message}
                   </p>

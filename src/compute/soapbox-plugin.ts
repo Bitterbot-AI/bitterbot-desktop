@@ -22,6 +22,13 @@ export function registerSoapboxPlugin(api: BitterbotPluginApi) {
   const bundledArchive = packageRoot
     ? path.join(packageRoot, "resources", "soapbox", SOAPBOX_SETUP_RELEASE.filename)
     : undefined;
+  const managedArchive =
+    process.platform === "linux" &&
+    process.arch === "x64" &&
+    bundledArchive &&
+    existsSync(bundledArchive)
+      ? bundledArchive
+      : undefined;
   const setup = new SoapboxSetup({
     root: path.join(resolveStateDir(), "compute/setup"),
     meshFile: path.join(resolveStateDir(), "compute/mesh.sqlite"),
@@ -58,22 +65,13 @@ export function registerSoapboxPlugin(api: BitterbotPluginApi) {
   if (api.pluginConfig?.mode === "mesh-operator") {
     if (typeof directory !== "string" || !path.isAbsolute(directory))
       throw new Error("Absolute stateDirectory required");
-    registerLocalOperator(
-      api,
-      directory,
-      process.platform === "linux" &&
-        process.arch === "x64" &&
-        bundledArchive &&
-        existsSync(bundledArchive)
-        ? bundledArchive
-        : undefined,
-    );
+    registerLocalOperator(api, directory, managedArchive);
     return;
   }
   if (api.pluginConfig?.mode === "participant") {
     if (typeof directory !== "string" || !path.isAbsolute(directory))
       throw new Error("Absolute stateDirectory required");
-    registerParticipant(api, directory);
+    registerParticipant(api, directory, managedArchive);
     return;
   }
   if (

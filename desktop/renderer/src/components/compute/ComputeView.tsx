@@ -16,6 +16,7 @@ import { JobStatus } from "./JobStatus";
 import { MeshPanel } from "./MeshPanel";
 import { ReadingListButton } from "./ReadingList";
 import { SoapboxLogo } from "./SoapboxLogo";
+import { UseDonated } from "./UseDonated";
 import { WorkerPanel } from "./WorkerPanel";
 
 const field =
@@ -35,7 +36,7 @@ export function ComputeView() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [jobError, setJobError] = useState("");
   const [pollError, setPollError] = useState("");
-  const [setup, setSetup] = useState<"share" | "advanced" | "donate" | "sell" | undefined>(
+  const [setup, setSetup] = useState<"share" | "advanced" | "donate" | "sell" | "use" | undefined>(
     computeIntent,
   );
   useEffect(() => {
@@ -342,7 +343,8 @@ export function ComputeView() {
           {error}
         </p>
       )}
-      {setupOpen && (
+      {setup === "use" && <UseDonated onClose={() => setSetup(undefined)} />}
+      {setupOpen && setup !== "use" && (
         <ComputeSetup
           sharing={setup !== "advanced"}
           intent={setup === "sell" || setup === "donate" ? setup : undefined}
@@ -379,6 +381,13 @@ export function ComputeView() {
               <p className="text-sm text-ink-secondary">
                 Use the free community pool or ask a trusted peer for private access.
               </p>
+              <button
+                className="text-sm underline"
+                disabled={!connected || busy}
+                onClick={() => setSetup("use")}
+              >
+                Use donated compute
+              </button>
             </div>
             <div className="space-y-2 rounded-xl border border-line p-4">
               <Button

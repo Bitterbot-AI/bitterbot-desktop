@@ -41,6 +41,10 @@
 .PARAMETER Distro
   Use this WSL distribution instead of the default one.
 
+.PARAMETER WithCompute
+  Review GPU prerequisites in the selected Ubuntu distribution. Package
+  installation always requires separate interactive consent.
+
 .PARAMETER NoOnboard
   Do not run `bitterbot onboard` after installing.
 
@@ -58,6 +62,7 @@
 param(
   [string]$Version = '',
   [string]$Distro = '',
+  [switch]$WithCompute,
   [switch]$NoOnboard,
   [switch]$Yes,
   [switch]$NoSwitch
@@ -72,6 +77,7 @@ param(
   param(
     [string]$ReleaseVersion,
     [string]$DistroName,
+    [bool]$ReviewCompute,
     [bool]$SkipOnboard,
     [bool]$AssumeYes,
     [bool]$SkipSwitch,
@@ -216,6 +222,7 @@ param(
   function Get-BbInstallCommand {
     param(
       [string]$Pin,
+      [bool]$ComputeFlag,
       [bool]$NoOnboardFlag,
       [bool]$YesFlag,
       [bool]$NoSwitchFlag
@@ -230,6 +237,7 @@ param(
       $flags += @('--version', $release)
       $url = "https://github.com/Bitterbot-AI/bitterbot-desktop/releases/download/v$release/install.sh"
     }
+    if ($ComputeFlag) { $flags += '--with-compute' }
     if ($NoOnboardFlag) { $flags += '--no-onboard' }
     if ($NoSwitchFlag) { $flags += '--no-switch' }
     if ($YesFlag) { $flags += '--yes' }
@@ -280,7 +288,7 @@ param(
 
   $exitCode = 1
   try {
-    $command = Get-BbInstallCommand -Pin $ReleaseVersion -NoOnboardFlag $SkipOnboard -YesFlag $AssumeYes -NoSwitchFlag $SkipSwitch
+    $command = Get-BbInstallCommand -Pin $ReleaseVersion -ComputeFlag $ReviewCompute -NoOnboardFlag $SkipOnboard -YesFlag $AssumeYes -NoSwitchFlag $SkipSwitch
     $plan = Get-BbInstallPlan -Wanted $DistroName -Command $command
     $exitCode = $plan.Code
     if ($plan.Code -eq 0) {
@@ -325,7 +333,7 @@ param(
     Write-BbLine "(installer finished with code $exitCode)"
   }
   $global:LASTEXITCODE = $exitCode
-} -ReleaseVersion $Version -DistroName $Distro -SkipOnboard $NoOnboard.IsPresent -AssumeYes $Yes.IsPresent -SkipSwitch $NoSwitch.IsPresent `
+} -ReleaseVersion $Version -DistroName $Distro -ReviewCompute $WithCompute.IsPresent -SkipOnboard $NoOnboard.IsPresent -AssumeYes $Yes.IsPresent -SkipSwitch $NoSwitch.IsPresent `
   -DryRun ([bool]$WhatIfPreference -or ($env:BITTERBOT_INSTALL_DRY_RUN -eq '1')) `
   -Cmdlet (Get-Variable -Name PSCmdlet -ValueOnly -ErrorAction SilentlyContinue) `
   -RunAsFile ([bool](({ }).File))
