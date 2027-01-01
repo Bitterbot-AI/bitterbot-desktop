@@ -165,8 +165,10 @@ export async function fundSoapboxEscrow(options: {
     if (
       main &&
       ((await client.getChainId()) !== quote.chain_id ||
-        (await client.readContract({ address, abi: soapboxEscrowAbi, functionName: "paused" })) !==
-          false)
+        !Object.is(
+          await client.readContract({ address, abi: soapboxEscrowAbi, functionName: "paused" }),
+          false,
+        ))
     )
       throw Error("Base funding unavailable");
   };
