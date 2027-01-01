@@ -224,6 +224,33 @@ describe("resolveHotSetConfig", () => {
 });
 
 describe("applyHotSetExposure", () => {
+  it("keeps both approved compute tools and all default chat tools visible on the first turn", () => {
+    const compute = { autoUseWorkflows: true, autoUseDonated: true };
+    const tools = [
+      ...registry,
+      stub("recall_range"),
+      stub("workflow_compute"),
+      stub("donated_compute"),
+    ];
+    const previous = resolveHotSetExposure({ tools, lane: "chat" });
+    for (const nativeToolSearch of [false, true]) {
+      const exposure = resolveHotSetExposure({
+        tools,
+        lane: "chat",
+        config: { compute },
+        nativeToolSearch,
+      });
+      expect(exposure.hot).toEqual(
+        [...previous.hot, "donated_compute", "workflow_compute"].toSorted(),
+      );
+    }
+    const custom = resolveHotSetConfig({
+      config: { compute, tools: { hotSet: { max: 2, perLane: { chat: ["read"] } } } },
+    });
+    expect(custom.perLane.chat).toEqual(["read"]);
+    expect(custom.max).toBe(2);
+  });
+
   it("exposes hot tools + list_tools + use_tool, sorted by name, byte-stable across calls", () => {
     const first = applyHotSetExposure({ tools: registry, lane: "chat" });
     const second = applyHotSetExposure({ tools: [...registry].toReversed(), lane: "chat" });

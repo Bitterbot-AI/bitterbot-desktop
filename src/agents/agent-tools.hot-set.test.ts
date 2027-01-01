@@ -12,6 +12,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
+import { registerAgentMesh, unregisterAgentMesh } from "../compute/donated-runtime.js";
+import type { MeshBridge } from "../compute/mesh-protocol.js";
+import { ComputeMeshService } from "../compute/mesh-service.js";
+import { ComputeMeshStore } from "../compute/mesh-store.js";
 import type { BitterbotConfig } from "../config/config.js";
 import { isToolWrappedWithBeforeToolCallHook } from "./agent-tools.before-tool-call.js";
 import { createBitterbotCodingTools } from "./agent-tools.js";
@@ -48,6 +52,38 @@ function build(extra: Parameters<typeof createBitterbotCodingTools>[0] = {}) {
 const names = (tools: Array<{ name: string }>) => tools.map((tool) => tool.name);
 
 describe("createBitterbotCodingTools hot-set exposure", () => {
+  it("offers workflow compute directly to opted-in owner chats without search or a tool lookup", () => {
+    const store = new ComputeMeshStore(":memory:");
+    const mesh = new ComputeMeshService(
+      {} as MeshBridge,
+      store,
+      () => null,
+      true,
+      () => false,
+      () => true,
+    );
+    registerAgentMesh(mesh);
+    try {
+      const config = { compute: { autoUseWorkflows: true } };
+      const owner = { config, senderIsOwner: true };
+      const exposed = names(build(owner));
+      expect(exposed).toContain("workflow_compute");
+      expect(exposed).not.toContain("web_search");
+      expect(exposed).not.toContain("donated_compute");
+      expect(names(build({ config, senderIsOwner: false }))).not.toContain("workflow_compute");
+      // Check the entire registry, including anything reachable via use_tool.
+      const background = build({
+        ...owner,
+        config: { ...config, tools: { hotSet: { enabled: false } } },
+        isHeartbeat: true,
+      });
+      expect(names(background)).not.toContain("workflow_compute");
+    } finally {
+      unregisterAgentMesh(mesh);
+      store.close();
+    }
+  });
+
   it("keeps package trials within the metered registry even when tools are configured as deferred", async () => {
     const resolved = resolveSandboxConfigForAgent({}, "main");
     const trial = {

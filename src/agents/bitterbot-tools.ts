@@ -138,6 +138,8 @@ export function createBitterbotTools(options?: {
   agentSessionFile?: string;
   /** Same semantics as applyOwnerOnlyToolPolicy: only `true` is an owner. */
   senderIsOwner?: boolean;
+  /** Automatic community compute is only for interactive owner requests. */
+  backgroundRun?: boolean;
   /**
    * PLAN-53 G2: a non-owner person is driving this turn (not a heartbeat or
    * cron run). Memory recall is limited to what a guest may see.
@@ -198,8 +200,10 @@ export function createBitterbotTools(options?: {
     config: options?.config,
     sandboxed: options?.sandboxed,
   });
-  const workflow = createWorkflowCompute(options ?? {});
-  const research = createDonatedResearch(options ?? {}, webSearchTool);
+  const workflow = options?.backgroundRun ? undefined : createWorkflowCompute(options ?? {});
+  const research = options?.backgroundRun
+    ? undefined
+    : createDonatedResearch(options ?? {}, webSearchTool);
   const webFetchTool = createWebFetchTool({
     config: options?.config,
     sandboxed: options?.sandboxed,

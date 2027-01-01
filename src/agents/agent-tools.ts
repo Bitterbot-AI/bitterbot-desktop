@@ -541,6 +541,11 @@ export function createBitterbotCodingTools(options?: {
   // Same rule as the run's guest turn (agents/guest-face.ts isGuestTurn): an
   // external channel with no owner flag is a guest even without a sender id.
   const guestProvider = options?.messageProvider?.trim().toLowerCase() ?? "";
+  const lane = resolveToolLane({
+    sessionKey: options?.sessionKey,
+    isHeartbeat: options?.isHeartbeat,
+    lane: options?.toolLane,
+  });
   const memoryGuest =
     options?.senderIsOwner !== true &&
     options?.isHeartbeat !== true &&
@@ -597,6 +602,7 @@ export function createBitterbotCodingTools(options?: {
               agentSessionId: options?.sessionId,
               agentSessionFile: options?.sessionFile,
               senderIsOwner: options?.senderIsOwner === true,
+              backgroundRun: lane !== "chat" || options?.isHeartbeat === true,
               memoryGuest,
               guestSender: memoryGuest
                 ? {
@@ -751,11 +757,7 @@ export function createBitterbotCodingTools(options?: {
   if (fullLocal) options?.onLocalToolCatalog?.(trialTools);
   return applyHotSetExposure({
     tools: trialTools,
-    lane: resolveToolLane({
-      sessionKey: options?.sessionKey,
-      isHeartbeat: options?.isHeartbeat,
-      lane: options?.toolLane,
-    }),
+    lane,
     config: options?.config,
     agentId,
     nativeToolSearch: isNativeToolSearchActive({

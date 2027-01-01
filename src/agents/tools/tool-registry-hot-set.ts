@@ -25,6 +25,10 @@
  */
 
 import type { BitterbotConfig } from "../../config/config.js";
+import {
+  automaticDonationsEnabled,
+  automaticWorkflowsEnabled,
+} from "../../config/feature-switches.js";
 import type { ToolHotSetConfig, ToolHotSetLane } from "../../config/types.tools.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isSubagentSessionKey } from "../../routing/session-key.js";
@@ -178,13 +182,24 @@ export function resolveHotSetConfig(params: {
   const compaction = resolveAgentCompaction(params.config, params.agentId);
   const recallHot = compaction.policy === "offload" || compaction.offload.toolOutputStubs !== false;
   const perLane = {} as Record<ToolHotSetLane, string[]>;
+  // The prompt can only recommend compute tools the model sees on the first
+  // turn. Reserve chat slots for opted-in tools without displacing other defaults.
+  const compute = params.config?.compute;
+  const computeTools: string[] = [];
+  if (automaticWorkflowsEnabled(compute)) computeTools.push("workflow_compute");
+  if (automaticDonationsEnabled(compute)) computeTools.push("donated_compute");
+  let extraSlots = 0;
   for (const lane of ["chat", "heartbeat", "cron", "subagent"] as const) {
     const explicit = cleanNames(agent?.perLane?.[lane]) ?? cleanNames(global?.perLane?.[lane]);
     perLane[lane] = explicit ?? defaultLaneTools(lane, recallHot);
+    if (lane === "chat" && !explicit) {
+      perLane.chat.push(...computeTools);
+      extraSlots = computeTools.length;
+    }
   }
   return {
     enabled: agent?.enabled ?? global?.enabled ?? true,
-    max: maxRaw === undefined && recallHot ? max + 1 : max,
+    max: maxRaw === undefined ? max + Number(recallHot) + extraSlots : max,
     always,
     perLane,
   };
