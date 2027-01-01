@@ -230,6 +230,10 @@ export async function runSetupWizard(
     env,
     service: deps.service,
   };
+  // Overlap independent read-only checks with the interactive steps.
+  const readinessTask = import("../services/soapbox-readiness.js")
+    .then(({ computeReadiness }) => computeReadiness())
+    .catch(() => undefined);
   const draft = createSetupDraft(base);
   await runSetupSteps({ ctx, draft, prompter });
 
@@ -366,9 +370,7 @@ export async function runSetupWizard(
     service = { state: "unavailable" };
   }
 
-  const readiness = await import("../services/soapbox-readiness.js")
-    .then(({ computeReadiness }) => computeReadiness())
-    .catch(() => undefined);
+  const readiness = await readinessTask;
   const doneData = {
     readiness,
     kind: "done",

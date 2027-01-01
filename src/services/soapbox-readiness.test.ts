@@ -35,6 +35,18 @@ describe("Compute readiness", () => {
     expect(report.installer).toBe("terminal");
     expect(report.ready).toBe(false);
   });
+  it("does not offer to reinstall slow dependencies", async () => {
+    const report = await probeComputeHost(async (file, args) => {
+      if (file === "docker") throw new DOMException("slow", "TimeoutError");
+      return probe()(file, args);
+    }, host);
+    expect(report.ready).toBe(false);
+    expect(report.installer).toBeUndefined();
+    expect(report.checks.filter((c) => !c.ok).map((c) => c.fix)).toEqual([
+      expect.stringContaining("timed out"),
+      expect.stringContaining("timed out"),
+    ]);
+  });
   it("keeps buyers on unsupported platforms out of hardware setup", async () => {
     const run = probe();
     expect((await probeComputeHost(run, { ...host, supported: false })).ready).toBe(false);

@@ -64,7 +64,11 @@ export async function probeComputeHost(
   const check = (label: string, ok: boolean, fix: string) => checks.push({ label, ok, fix });
   check("Linux x64", host.supported, "Hosting needs an Ubuntu 24.04 x64 gateway, including WSL2.");
   if (host.supported) {
-    const read = (cmd: string, args: string[]) => probe(cmd, args).catch(() => "");
+    const read = (cmd: string, args: string[]) =>
+      probe(cmd, args).catch((error: unknown) =>
+        error instanceof Error && error.name === "TimeoutError" ? null : "",
+      );
+    const timedOut = "The check timed out. Select Check again in Compute once startup finishes.";
     const [gpu, info, buildx] = await Promise.all([
       read(
         host.wsl && existsSync("/usr/lib/wsl/lib/nvidia-smi")
@@ -79,7 +83,7 @@ export async function probeComputeHost(
       ]),
       read("docker", ["buildx", "version"]),
     ]);
-    const name = gpu.split("\n")[0]?.trim().slice(0, 80);
+    const name = gpu?.split("\n")[0]?.trim().slice(0, 80);
     check(
       "Bundled Soapbox runtime",
       host.bundled,
@@ -89,12 +93,18 @@ export async function probeComputeHost(
     check(
       name || "NVIDIA GPU",
       Boolean(name),
-      host.wsl
-        ? "Install the Windows NVIDIA driver and restart WSL2."
-        : "Connect an NVIDIA GPU and install its driver.",
+      gpu === null
+        ? timedOut
+        : host.wsl
+          ? "Install the Windows NVIDIA driver and restart WSL2."
+          : "Connect an NVIDIA GPU and install its driver.",
     );
-    check("Docker engine", Boolean(info), "Start Docker and check this account’s access to it.");
-    check("Docker Buildx", Boolean(buildx), "Install Docker Buildx.");
+    check(
+      "Docker engine",
+      Boolean(info),
+      info === null ? timedOut : "Start Docker and check this account’s access to it.",
+    );
+    check("Docker Buildx", Boolean(buildx), buildx === null ? timedOut : "Install Docker Buildx.");
     if (info) {
       check(
         "Memory isolation",
@@ -110,7 +120,14 @@ export async function probeComputeHost(
     const missingDeps =
       !info || !buildx || !/ gpu |Docker Desktop/i.test(info) || (!name && !host.wsl);
     const installer =
-      host.bundled && host.ubuntu && missingDeps && !/Docker Desktop/i.test(info) && host.disk;
+      gpu !== null &&
+      info !== null &&
+      buildx !== null &&
+      host.bundled &&
+      host.ubuntu &&
+      missingDeps &&
+      !/Docker Desktop/i.test(info) &&
+      host.disk;
     return {
       checks,
       ready: checks.every((c) => c.ok),
@@ -130,14 +147,27 @@ export function computeReadiness() {
     const dir = resources();
     const os = supported ? await readFile("/etc/os-release", "utf8").catch(() => "") : "";
     const fs = supported ? await statfs(homedir()).catch(() => null) : null;
-    return probeComputeHost((file, args) => runSetupCommand(file, args, undefined, 4500), {
-      supported,
-      wsl: /microsoft/i.test(release()),
-      ubuntu: /^ID=ubuntu$/m.test(os) && /^VERSION_ID="?24\.04"?$/m.test(os),
-      disk: Boolean(fs && fs.bavail * fs.bsize >= 4 * 1024 ** 3),
-      bundled: Boolean(dir && existsSync(path.join(dir, SOAPBOX_SETUP_RELEASE.filename))),
-      terminal: supported && Boolean(localTerminal()),
-    });
+    return probeComputeHost(
+      async (file, args) => {
+        // Cold Docker clients on WSL can take tens of seconds under I/O pressure.
+        // Keep the overall check below the default 30-second gateway RPC timeout.
+        const signal = AbortSignal.timeout(25000);
+        try {
+          return await runSetupCommand(file, args, signal, 26000);
+        } catch (error) {
+          if (signal.aborted) throw new DOMException("Host check timed out", "TimeoutError");
+          throw error;
+        }
+      },
+      {
+        supported,
+        wsl: /microsoft/i.test(release()),
+        ubuntu: /^ID=ubuntu$/m.test(os) && /^VERSION_ID="?24\.04"?$/m.test(os),
+        disk: Boolean(fs && fs.bavail * fs.bsize >= 4 * 1024 ** 3),
+        bundled: Boolean(dir && existsSync(path.join(dir, SOAPBOX_SETUP_RELEASE.filename))),
+        terminal: supported && Boolean(localTerminal()),
+      },
+    );
   })().finally(() => {
     inFlight = undefined;
   });

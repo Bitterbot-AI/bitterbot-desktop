@@ -49,52 +49,60 @@ afterEach(() => {
 });
 
 describe("local setup", () => {
-  it("opens chat automatically after a slow local gateway restart without repeating setup", async () => {
-    const { factory, calls } = makeClientFactory((method) =>
-      method === "wizard.start"
-        ? {
-            sessionId: "local",
-            step: {
-              id: "last",
-              type: "note",
-              title: "Done",
-              message: "Ready to save.",
-              data: { kind: "done", restart: true, localModel: { id: "qwen", runtime: "Ollama" } },
-            },
-          }
-        : { done: true, status: "done" },
-    );
-    render(
-      <SetupWizard
-        createClient={factory}
-        location={fakeLocation("http://localhost/bb/setup?token=abc")}
-      />,
-    );
-    const finish = await screen.findByRole("button", { name: "Finish" });
-    const probe = vi.fn().mockRejectedValue(new Error("starting"));
-    vi.stubGlobal("fetch", probe);
-    vi.useFakeTimers();
-    try {
-      await act(async () => {
-        fireEvent.click(finish);
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(125_000);
-      });
-      expect(screen.getByRole("status").textContent).toContain("keep checking");
-      expect(screen.queryByRole("link", { name: "Open Chat" })).toBeNull();
-      probe.mockResolvedValue({ ok: true });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(6000);
-      });
-      expect(screen.getByRole("link", { name: "Open Chat" }).getAttribute("href")).toBe("/bb/");
-      expect(probe).toHaveBeenLastCalledWith("/bb/", expect.objectContaining({ method: "HEAD" }));
-      expect(calls.map((call) => call.method)).toEqual(["wizard.start", "wizard.next"]);
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    }
-  });
+  it.each([true, false])(
+    "waits through a slow gateway restart without repeating setup (local model %s)",
+    async (local) => {
+      const label = local ? "Open Chat" : "Open the Control UI";
+      const { factory, calls } = makeClientFactory((method) =>
+        method === "wizard.start"
+          ? {
+              sessionId: "local",
+              step: {
+                id: "last",
+                type: "note",
+                title: "Done",
+                message: "Ready to save.",
+                data: {
+                  kind: "done",
+                  restart: true,
+                  localModel: local ? { id: "qwen", runtime: "Ollama" } : undefined,
+                },
+              },
+            }
+          : { done: true, status: "done" },
+      );
+      render(
+        <SetupWizard
+          createClient={factory}
+          location={fakeLocation("http://localhost/bb/setup?token=abc")}
+        />,
+      );
+      const finish = await screen.findByRole("button", { name: "Finish" });
+      const probe = vi.fn().mockRejectedValue(new Error("starting"));
+      vi.stubGlobal("fetch", probe);
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          fireEvent.click(finish);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(125_000);
+        });
+        expect(screen.getByRole("status").textContent).toContain("keep checking");
+        expect(screen.queryByRole("link", { name: label })).toBeNull();
+        probe.mockResolvedValue({ ok: true });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe("/bb/");
+        expect(probe).toHaveBeenLastCalledWith("/bb/", expect.objectContaining({ method: "HEAD" }));
+        expect(calls.map((call) => call.method)).toEqual(["wizard.start", "wizard.next"]);
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("keeps hosted defaults out of the local choice and shows them before hosted consent", () => {
     render(
@@ -250,7 +258,7 @@ describe("SetupWizard (the /setup page)", () => {
           kind: "done",
           channelsNext: true,
           readiness: { ready: true, checks: [{ label: "NVIDIA GPU", ok: true, fix: "" }] },
-          restart: true,
+          restart: false,
           service: { state: "installed", label: "systemd user service" },
         },
       },
