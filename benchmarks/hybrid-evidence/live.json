@@ -15,10 +15,7 @@
       "age": 60,
       "arm": "direct",
       "at": "2026-12-29T01:06:09.760Z",
-      "statuses": [
-        200,
-        200
-      ],
+      "statuses": [200, 200],
       "ms": 547,
       "reads": 2,
       "outcome": "flag",
@@ -28,10 +25,7 @@
       "age": 60,
       "arm": "hybrid",
       "at": "2026-12-29T01:06:10.184Z",
-      "statuses": [
-        200,
-        200
-      ],
+      "statuses": [200, 200],
       "ms": 424,
       "reads": 3,
       "outcome": "flag",
@@ -51,10 +45,7 @@
       "age": 5,
       "arm": "direct",
       "at": "2026-12-29T01:06:10.462Z",
-      "statuses": [
-        200,
-        200
-      ],
+      "statuses": [200, 200],
       "ms": 272,
       "reads": 2,
       "outcome": "flag",

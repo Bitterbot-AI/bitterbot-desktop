@@ -6,12 +6,12 @@
 
 On December 29, 2026, the loopback WSL gateway ran the existing system (`57aec63c`) and then the candidate on the same port. Each ran authenticated `memory_pin acquire` against the same two configured GitHub checks, PR #488 merged and issue #463 open in Bitterbot-AI/bitterbot-desktop. GitHub GraphQL read the reference state before and after each block. GitHub REST supplied the service observations. All reference pairs stayed unchanged, with the PR unmerged and the issue open.
 
-| System | Correct | Service reads | Local answers | Live audits | Manual refreshes | Total | Median block | Median check |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Existing, reports left to expire | 72/72 | 144 | 0 | 0 | 0 | 54.710 s | 8.899 s | 743 ms |
-| Existing, manual refresh per block | 72/72 | 48 | 48 | 12 | 6 | 34.116 s | 2.362 s | 19 ms |
-| Automatic, once trained | 72/72 | 48 | 48 | 12 | 0 | 18.617 s | 3.063 s | 13 ms |
-| Automatic, after restart | 72/72 | 48 | 48 | 12 | 0 | 19.873 s | 3.108 s | 14 ms |
+| System                             | Correct | Service reads | Local answers | Live audits | Manual refreshes |    Total | Median block | Median check |
+| ---------------------------------- | ------: | ------------: | ------------: | ----------: | ---------------: | -------: | -----------: | -----------: |
+| Existing, reports left to expire   |   72/72 |           144 |             0 |           0 |                0 | 54.710 s |      8.899 s |       743 ms |
+| Existing, manual refresh per block |   72/72 |            48 |            48 |          12 |                6 | 34.116 s |      2.362 s |        19 ms |
+| Automatic, once trained            |   72/72 |            48 |            48 |          12 |                0 | 18.617 s |      3.063 s |        13 ms |
+| Automatic, after restart           |   72/72 |            48 |            48 |          12 |                0 | 19.873 s |      3.108 s |        14 ms |
 
 - Each arm used six blocks of 12 serial checks. The first source alternated by block. Each source was checked six times per block. Blocks were separated by 11 seconds to exceed the ten-second cap. Block time includes the manual GraphQL publication when requested. It excludes reference queries and inter-block waits. Individual check timings exclude publication. Service reads count REST observations, including verification. Each manual refresh was one additional GraphQL query.
 - A separate cold run of 54 checks took 42.938 seconds, returned 54 correct results, made 100 service reads and served four local answers. Each source required an initial publication and 24 later comparisons. No counters were seeded. The main timing table excludes warm-up. A user asking once per day with this cap should expect live reads every time.
@@ -23,11 +23,11 @@ On December 29, 2026, the loopback WSL gateway ran the existing system (`57aec63
 
 A dedicated evaluation agent received three phrasings of the same PR #495 merge question across three private sessions. Before approval the questions used normal model dispatch on the candidate. One offer appeared after the third question. The same three phrasings were then asked after approval. GitHub GraphQL plus authenticated and anonymous REST agreed the PR had merged before the test.
 
-| Question | Ordinary final result | Assistant model messages | Saved result | Assistant model messages |
-| --- | --- | ---: | --- | ---: |
-| Has … PR #495 merged? | Incorrect, reported open | 2 | Correct, live GitHub | 0 |
-| Is PR #495 in … merged? | Correct after two transient errors | 6 | Correct, live GitHub | 0 |
-| Did … pull request #495 merge? | Correct | 7 | Correct, live GitHub | 0 |
+| Question                       | Ordinary final result              | Assistant model messages | Saved result         | Assistant model messages |
+| ------------------------------ | ---------------------------------- | -----------------------: | -------------------- | -----------------------: |
+| Has … PR #495 merged?          | Incorrect, reported open           |                        2 | Correct, live GitHub |                        0 |
+| Is PR #495 in … merged?        | Correct after two transient errors |                        6 | Correct, live GitHub |                        0 |
+| Did … pull request #495 merge? | Correct                            |                        7 | Correct, live GitHub |                        0 |
 
 The ordinary turns produced ten tool-use messages and two intermediate errors across 15 model messages. The saved route gave three correct, timestamped answers without inference. These questions share one target. This is a functional comparison of the ordinary and saved routes on the same gateway, not a separate three-question trial on the old binary. CLI startup and history polling distort elapsed chat times, so the table makes no claim about end-user chat latency.
 
@@ -39,12 +39,12 @@ An earlier test exposed a closed SQLite handle after reindex. The ledger and dep
 
 The paired replay in [decision-publications.test.ts](../../src/memory/decision-publications.test.ts) uses the production acquisition code with a simulated clock and a deterministic service. The control is the same engine without automatic publication and without an operator file. Both arms receive the same 100 observations per scenario. The control made 200 service reads and answered correctly 100 times in every scenario.
 
-| Scenario | Automatic service reads | Automatic correct |
-| --- | ---: | ---: |
-| Stable every 750 ms | 80 | 100/100 |
-| Stable every 11 seconds | 200 | 100/100 |
-| Alternating every 750 ms | 200 | 100/100 |
-| Flip immediately after check 25 | 118 | 96/100 |
+| Scenario                        | Automatic service reads | Automatic correct |
+| ------------------------------- | ----------------------: | ----------------: |
+| Stable every 750 ms             |                      80 |           100/100 |
+| Stable every 11 seconds         |                     200 |           100/100 |
+| Alternating every 750 ms        |                     200 |           100/100 |
+| Flip immediately after check 25 |                     118 |            96/100 |
 
 In the last case, checks 26–29 used the previous value. Check 30 audited live, corrected the result and revoked trust. A ten-second cap limits age, not correctness. For important or fast-changing facts, set `trustSeconds` to zero.
 

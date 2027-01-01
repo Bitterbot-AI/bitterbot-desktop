@@ -2,10 +2,7 @@
   [
     {
       "arm": "smoke",
-      "ref": [
-        false,
-        true
-      ],
+      "ref": [false, true],
       "connected": true
     },
     {
@@ -71,10 +68,7 @@
   [
     {
       "arm": "smoke",
-      "ref": [
-        false,
-        true
-      ],
+      "ref": [false, true],
       "connected": true
     },
     {

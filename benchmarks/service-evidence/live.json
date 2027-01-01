@@ -11,10 +11,7 @@
     },
     "expected": "flag",
     "at": "2026-12-29T00:17:06.105Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": null,
@@ -31,9 +28,7 @@
       {
         "sourceId": "issue",
         "status": "used",
-        "signals": [
-          "closed"
-        ],
+        "signals": ["closed"],
         "observedAt": 1798503425987
       }
     ],
@@ -51,10 +46,7 @@
     },
     "expected": "flag",
     "at": "2026-12-29T00:17:06.482Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": null,
@@ -71,9 +63,7 @@
       {
         "sourceId": "pr",
         "status": "used",
-        "signals": [
-          "merged"
-        ],
+        "signals": ["merged"],
         "observedAt": 1798503426352
       }
     ],
@@ -90,10 +80,7 @@
     },
     "expected": "flag",
     "at": "2026-12-29T00:17:06.583Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": "251",
@@ -110,9 +97,7 @@
       {
         "sourceId": "package",
         "status": "used",
-        "signals": [
-          "published"
-        ],
+        "signals": ["published"],
         "observedAt": 1798503175539
       }
     ],
@@ -129,10 +114,7 @@
     },
     "expected": "clear",
     "at": "2026-12-29T00:17:06.688Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": "143",
@@ -149,9 +131,7 @@
       {
         "sourceId": "older",
         "status": "used",
-        "signals": [
-          "previous"
-        ],
+        "signals": ["previous"],
         "observedAt": 1798503283643
       }
     ],

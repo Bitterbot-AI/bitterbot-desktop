@@ -12,11 +12,11 @@ Each trial sent 13 pairs of questions with a five-second offset between targets.
 
 ## Live results
 
-| Trial | Correct | Median, all 26 | Median, 16 regular | Local answers | Total wait |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Existing gateway | 26/26 | 1,381.5 ms | 1,381.5 ms | 0 | 40.570 s |
-| Candidate, prefetch enabled | 26/26 | 1,149 ms | 682 ms | 12 | 25.677 s |
-| Candidate, prefetch off | 25/26 | 1,391.5 ms | 1,407 ms | 2 | 56.820 s |
+| Trial                       | Correct | Median, all 26 | Median, 16 regular | Local answers | Total wait |
+| --------------------------- | ------: | -------------: | -----------------: | ------------: | ---------: |
+| Existing gateway            |   26/26 |     1,381.5 ms |         1,381.5 ms |             0 |   40.570 s |
+| Candidate, prefetch enabled |   26/26 |       1,149 ms |             682 ms |            12 |   25.677 s |
+| Candidate, prefetch off     |   25/26 |     1,391.5 ms |           1,407 ms |             2 |   56.820 s |
 
 The candidate prepared 18 observations, nine for each source. It used 12 for local answers. Four requests required live audits and two late arrivals required fresh service reads. The candidate therefore spent 36 background REST reads and 28 foreground REST reads compared with 52 foreground reads on the existing build. These totals are derived from the two-read verification protocol for every successful live result and preparation. They exclude independent reference queries. **Total REST reads increased by 23.1%.** The candidate shifted work out of the foreground. It did not reduce overall traffic.
 
@@ -41,14 +41,14 @@ Both trials removed the temporary check. These two observations show that even p
 
 The [gateway replay tests](../../src/gateway/server-methods/decision-prefetch.test.ts) use the real approval, acquisition, SQLite, timer-claim and trust code with a simulated clock and a controlled npm response. Each scenario sends 12 questions through the ordinary and predictive paths. Intervals are one minute unless noted. Except for the cold case, the test first earns trust through 25 ordinary checks. The control makes 24 service reads and gives 12 correct answers except during the outage, when it makes 23 reads, gives 11 correct answers and returns unknown once.
 
-| Controlled workload | Correct with prediction | Local answers | Total service reads |
-| --- | ---: | ---: | ---: |
-| Regular, stable | 12/12 | 7 | 26 |
-| Cold, stable | 12/12 | 0 | 40 |
-| Alternating gaps of 60 and 76 seconds | 12/12 | 0 | 24 |
-| One change after preparation | 11/12 | 7 | 26 |
-| Change after every preparation | 8/12 | 4 | 32 |
-| Outage at the fifth question after successful preparation | 12/12 | 7 | 26 |
+| Controlled workload                                       | Correct with prediction | Local answers | Total service reads |
+| --------------------------------------------------------- | ----------------------: | ------------: | ------------------: |
+| Regular, stable                                           |                   12/12 |             7 |                  26 |
+| Cold, stable                                              |                   12/12 |             0 |                  40 |
+| Alternating gaps of 60 and 76 seconds                     |                   12/12 |             0 |                  24 |
+| One change after preparation                              |                   11/12 |             7 |                  26 |
+| Change after every preparation                            |                    8/12 |             4 |                  32 |
+| Outage at the fifth question after successful preparation |                   12/12 |             7 |                  26 |
 
 The single-change test produced one stale answer before the next preparation corrected it. In the repeated-change test, the first four local answers after the pattern formed were stale. The next live audit disagreed and revoked trust. The outage test shows the narrower capability benefit. An answer can survive a brief outage if the already prepared observation remains trusted and fresh.
 

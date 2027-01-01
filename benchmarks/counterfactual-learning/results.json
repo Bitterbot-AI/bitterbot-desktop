@@ -93,10 +93,7 @@
       "provedClear": 5,
       "withheld": 3,
       "explicitAbstentions": 0,
-      "best": [
-        "completed_drop_10pct",
-        "paused"
-      ],
+      "best": ["completed_drop_10pct", "paused"],
       "minBoth": 1,
       "maxBoth": 1,
       "vsFixed": {
@@ -196,11 +193,7 @@
       "provedClear": 19,
       "withheld": 7,
       "explicitAbstentions": 0,
-      "best": [
-        "gap_below_45min",
-        "cancelled",
-        "ask_flexible"
-      ],
+      "best": ["gap_below_45min", "cancelled", "ask_flexible"],
       "minBoth": 1,
       "maxBoth": 1,
       "vsFixed": {
@@ -300,12 +293,7 @@
       "provedClear": 25,
       "withheld": 39,
       "explicitAbstentions": 0,
-      "best": [
-        "incompatible",
-        "pinned",
-        "critical",
-        "exposed"
-      ],
+      "best": ["incompatible", "pinned", "critical", "exposed"],
       "minBoth": 0.78125,
       "maxBoth": 0.78125,
       "vsFixed": {
@@ -405,12 +393,7 @@
       "provedClear": 37,
       "withheld": 33,
       "explicitAbstentions": 0,
-      "best": [
-        "resolved",
-        "lost",
-        "late",
-        "ask_expedite"
-      ],
+      "best": ["resolved", "lost", "late", "ask_expedite"],
       "minBoth": 0.78125,
       "maxBoth": 0.78125,
       "vsFixed": {
@@ -510,13 +493,7 @@
       "provedClear": 115,
       "withheld": 109,
       "explicitAbstentions": 1,
-      "best": [
-        "regional",
-        "local",
-        "ask_priority",
-        "upstream",
-        "urgent"
-      ],
+      "best": ["regional", "local", "ask_priority", "upstream", "urgent"],
       "minBoth": 1,
       "maxBoth": 1,
       "vsFixed": {
@@ -616,13 +593,7 @@
       "provedClear": 139,
       "withheld": 85,
       "explicitAbstentions": 0,
-      "best": [
-        "abroad",
-        "offline",
-        "device",
-        "account",
-        "exhausted"
-      ],
+      "best": ["abroad", "offline", "device", "account", "exhausted"],
       "minBoth": 0.8,
       "maxBoth": 0.8,
       "vsFixed": {
@@ -722,12 +693,7 @@
       "provedClear": 21,
       "withheld": 39,
       "explicitAbstentions": 0,
-      "best": [
-        "ready",
-        "deployed",
-        "planned",
-        "blocked"
-      ],
+      "best": ["ready", "deployed", "planned", "blocked"],
       "minBoth": 1,
       "maxBoth": 1,
       "vsFixed": {
@@ -827,14 +793,7 @@
       "provedClear": 245,
       "withheld": 363,
       "explicitAbstentions": 0,
-      "best": [
-        "closed",
-        "urgent",
-        "assigned",
-        "blocked",
-        "snoozed",
-        "ask_priority"
-      ],
+      "best": ["closed", "urgent", "assigned", "blocked", "snoozed", "ask_priority"],
       "minBoth": 0.6458333333333334,
       "maxBoth": 0.6458333333333334,
       "vsFixed": {

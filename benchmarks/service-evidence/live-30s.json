@@ -11,10 +11,7 @@
     },
     "expected": "flag",
     "at": "2026-12-29T00:15:03.319Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": null,
@@ -31,9 +28,7 @@
       {
         "sourceId": "issue",
         "status": "used",
-        "signals": [
-          "closed"
-        ],
+        "signals": ["closed"],
         "observedAt": 1798503303206
       }
     ],
@@ -51,10 +46,7 @@
     },
     "expected": "flag",
     "at": "2026-12-29T00:15:03.588Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": null,
@@ -71,9 +63,7 @@
       {
         "sourceId": "pr",
         "status": "used",
-        "signals": [
-          "merged"
-        ],
+        "signals": ["merged"],
         "observedAt": 1798503303483
       }
     ],
@@ -89,9 +79,7 @@
     },
     "expected": "flag",
     "at": "2026-12-29T00:15:03.677Z",
-    "httpStatus": [
-      200
-    ],
+    "httpStatus": [200],
     "cache": [
       {
         "age": "128",
@@ -119,10 +107,7 @@
     },
     "expected": "clear",
     "at": "2026-12-29T00:15:03.829Z",
-    "httpStatus": [
-      200,
-      200
-    ],
+    "httpStatus": [200, 200],
     "cache": [
       {
         "age": "20",
@@ -139,9 +124,7 @@
       {
         "sourceId": "older",
         "status": "used",
-        "signals": [
-          "previous"
-        ],
+        "signals": ["previous"],
         "observedAt": 1798503303754
       }
     ],

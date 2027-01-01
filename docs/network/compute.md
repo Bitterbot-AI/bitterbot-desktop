@@ -145,6 +145,6 @@ Settings form.
 | `compute.embeddings.timeoutMs`           | `60000`     | How long one pool batch may take before it falls back to local.                                |
 | `compute.embeddings.modelDigest`         | unset       | Override the local model digest for parity checks (remote embedding APIs only).                |
 | `compute.egress.transcriptsDefaultClass` | `personal`  | Governance class for transcript chunks with no higher tag.                                     |
-| `compute.paid.enabled`                   | `false`     | Enable eligible payment approvals. Soapbox requires manual input review.                             |
+| `compute.paid.enabled`                   | `false`     | Enable eligible payment approvals. Soapbox requires manual input review.                       |
 | `compute.paid.maxUsdcPerJob`             | `5`         | Most USDC one job may be funded for.                                                           |
 | `compute.paid.maxUsdcPerDay`             | `20`        | Most USDC compute funding may total in a rolling 24 hours.                                     |

@@ -2,10 +2,7 @@
   "baseline": [
     {
       "arm": "baseline",
-      "ref": [
-        false,
-        true
-      ],
+      "ref": [false, true],
       "connected": true
     },
     {
@@ -253,10 +250,7 @@
   "candidate": [
     {
       "arm": "candidate",
-      "ref": [
-        false,
-        true
-      ],
+      "ref": [false, true],
       "connected": true
     },
     {
@@ -520,10 +514,7 @@
   "control": [
     {
       "arm": "control",
-      "ref": [
-        false,
-        true
-      ],
+      "ref": [false, true],
       "connected": true
     },
     {
