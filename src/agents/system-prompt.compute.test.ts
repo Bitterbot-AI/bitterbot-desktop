@@ -42,6 +42,10 @@ describe("compute section in the system prompt", () => {
     const toolNames = ["workflow_compute"];
     const p = buildAgentSystemPrompt({ ...base, toolNames });
     expect(p).toContain("Proactively use workflow_compute");
+    // Small models can copy worked example values instead of the user's inputs.
+    const workflow = p.split("## Automatic workflow compute")[1]!.split("\n## ")[0]!;
+    expect(workflow).toContain("Extract every stage from the current request");
+    expect(workflow).not.toMatch(/\[\s*\d/);
     expect(p).not.toContain("Automatic public research");
     expect(buildAgentSystemPrompt({ ...base, toolNames, promptMode: "minimal" })).not.toContain(
       "Automatic workflow compute",
