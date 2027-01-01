@@ -38,7 +38,8 @@ describe("memory manager sync failures", () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "bitterbot-mem-"));
     indexPath = path.join(workspaceDir, "index.sqlite");
     await fs.mkdir(path.join(workspaceDir, "memory"));
-    await fs.writeFile(path.join(workspaceDir, "MEMORY.md"), "Hello");
+    // The scheduler is invoked directly. Seeding MEMORY.md would start an
+    // unrelated asynchronous backup that can race workspace cleanup.
   });
 
   afterEach(async () => {
@@ -87,7 +88,7 @@ describe("memory manager sync failures", () => {
 
     // Wait for the debounce setTimeout(0) to fire and the spy to capture the sync promise.
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(syncSpy).toHaveBeenCalled();
+    expect(syncSpy).toHaveBeenCalledWith({ reason: "watch" });
     const syncPromise = syncSpy.mock.results[0]?.value as Promise<void> | undefined;
     expect(syncPromise).toBeDefined();
     await syncPromise?.catch(() => undefined);
