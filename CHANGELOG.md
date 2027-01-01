@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.20.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.19.0...v1.20.0) (2027-01-01)
+
+
+### Features
+
+* **compute:** check Soapbox readiness, offer consent-based setup and update managed sellers with Bitterbot ([cd6f84a](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/cd6f84a60047683a4d5e6f4926de8fb8332cb62d))
+* **compute:** isolate Base funding, check offline plans and enforce the audit lock ([7d01c32](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/7d01c3230b5012cc109c71403eb117d7bc2a945a))
+
+
+### Bug Fixes
+
+* **compute:** allow the isolated GPU runner to read new model mounts under a private umask ([5aaf8e5](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/5aaf8e54d6ef1e1103b630ff2220f434a82e79ea))
+* **compute:** require explicit unpaused escrow state before sending ([2126b11](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/2126b119b317ba94a37e2e90031625fb082bb6b4))
+* **deps:** pin patched versions of vulnerable transitive packages ([#490](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/490)) ([0d950f7](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/0d950f7cecb24a940cb7bf5db88872fe684dd5a0))
+* **install:** preserve Unix line endings for WSL setup scripts in Windows archives ([09957bb](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/09957bb86fb7746f00642b8f720bff57014df3b2))
+* **models:** move built-in defaults off retired gpt-5-mini and claude-sonnet-4-5 ([#487](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/487)) ([c55232c](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/c55232c600e8075d4c6e2f7b405d5136bbb6a990))
+* **orchestrator:** update lockfile to patched rustls, quinn, tokio and related crates ([#491](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/491)) ([c6c7f39](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/c6c7f398574f8c82ede33dc7a258e0062c1f34fb))
+* **setup:** distinguish slow Docker probes from missing tools and wait for gateway handoff ([6ca3f28](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/6ca3f28ad36f8b82187ac2accb609ec5df530aa0))
+* **skills:** move openai-image-gen to active GPT image models ([#489](https://github.com/Bitterbot-AI/bitterbot-desktop/issues/489)) ([1bb2d7a](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/1bb2d7a930caf003c3c5d24df6904cdda2eb4d7f))
+
 ## [1.19.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.18.0...v1.19.0) (2026-12-23)
 
 
