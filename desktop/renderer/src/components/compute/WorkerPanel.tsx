@@ -1,6 +1,7 @@
 import { Cpu, Pause, Play, Server } from "lucide-react";
 import type { SoapboxStatus } from "../../../../../src/infra/soapbox-client";
 import { Button } from "../ui/button";
+import { HostPolicyForm } from "./HostPolicyForm";
 
 type Worker = NonNullable<SoapboxStatus["nodes"]>[number];
 
@@ -48,9 +49,18 @@ export function WorkerPanel({
           </span>
         )}
       </header>
+      {snapshot.local_operator && snapshot.host?.version === 1 && (
+        <HostPolicyForm
+          key={snapshot.host.device + JSON.stringify(snapshot.host.policy)}
+          host={snapshot.host}
+          disabled={busy || !!snapshot.work_disabled}
+        />
+      )}
       {operator && (
         <p className="px-4 py-3 text-xs text-ink-secondary">
-          Pausing blocks new work. Running jobs may finish. Check recent jobs for activity.
+          {snapshot.host
+            ? "Pausing stops current work and blocks new jobs."
+            : "Pausing blocks new work. Running jobs may finish. Check recent jobs for activity."}
         </p>
       )}
       {!nodes.length && (
@@ -62,7 +72,8 @@ export function WorkerPanel({
       )}
       {nodes.map((node) => {
         const { offer } = node;
-        const status = readiness(node);
+        const status =
+          snapshot.host?.reason && !node.operator_paused ? "Contribution on hold" : readiness(node);
         const ready = status === "Reporting capacity";
         const checking = offer.gpu_unavailable_reason === "Checking sandbox and runtime readiness";
         const canPause =
@@ -92,7 +103,13 @@ export function WorkerPanel({
                   ) : (
                     <Pause aria-hidden="true" />
                   )}
-                  {node.operator_paused ? "Resume new work" : "Pause new work"}
+                  {snapshot.host
+                    ? node.operator_paused
+                      ? "Resume"
+                      : "Pause"
+                    : node.operator_paused
+                      ? "Resume new work"
+                      : "Pause new work"}
                 </Button>
               )}
             </div>

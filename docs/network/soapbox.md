@@ -155,7 +155,7 @@ act as buyers; they cannot run this beta's NVIDIA operator runtime.
 4. Enable Bitterbot P2P and grant the intended buyer's peer ID access in
    **Compute → Peer access**. The default private pool is `private`. The collective
    project is `community`. Circle membership alone does not grant execution.
-5. Use **Pause new work** when you want to stop accepting allocations.
+5. Use **Pause** on a managed worker to stop jobs and block new allocations.
 
 If setup fails, read its prerequisite/progress message, correct the underlying
 Docker, GPU or disk issue and retry. Setup does not change Docker permissions
@@ -167,12 +167,47 @@ mesh panel counts other discovered operators, not this machine's own worker.
 See [sidecar troubleshooting](./soapbox-compute-mesh.md#p2p-is-connected-but-compute-discovery-is-unavailable)
 if P2P connects but Compute discovery does not.
 
-This release pins rc10 for newly prepared operators. An already configured operator
-keeps its existing runtime directory and pinned image; upgrading the app alone
-does not replace those files. Upgrade the coordinator, worker and runner image
-together using the [rc10 runtime release instructions](https://github.com/Bitterbot-AI/soapbox/releases/tag/v0.3.0-rc.10),
-retaining enrollment, database, model cache and GPU lock. Its optional WSL Docker
-service must be explicitly installed; the app does not change host Docker setup.
+### Device name and idle contribution
+
+On a managed Linux x64 operator, open **Compute → Overview → This device**.
+Pick a name you are comfortable sharing with approved private peers. Check
+**Contribute only while idle and plugged in**, choose an inactivity period
+and daily minute budget, then save. Idle-only starts off. Saving changes
+invalidates previously reviewed device choices and can stop jobs.
+
+The local monitor reads elapsed inactivity and AC power only while enabled.
+It uses the active Windows console under WSL2 or a local X11 session with
+xprintidle and an AC mains sensor. Missing, stale or unavailable readings
+block work. Activity or battery power stops work after sampling, permit checks
+and container cleanup. A signal expires after eight seconds. Jobs reserve
+five-second blocks against the UTC daily budget. Model checks and warmup
+are subject to the idle gate but do not count toward job minutes.
+
+The bundled rc.11 coordinator and worker use the existing operator directory,
+credentials, model, GPU lock and isolated image. Back up the operator database
+before upgrading. Managed databases migrate to schema 3 and require a backup
+restore for older coordinators. Docker service installation remains separate.
+
+### Choose where a private batch runs
+
+Select trusted execution peers in **Compute → Batches** and use **Check access**.
+This exchanges permissions and available device metadata without batch inputs.
+Choose a private pool and an execution destination.
+
+- **Pool** distributes parts across the checked peers as before.
+- **Named device** targets one operator installation. Verify the peer ID and
+  device ID even if the displayed name looks familiar.
+- **Automatic** filters the checked devices by access, availability, queue,
+  memory and exact GPU model digest when needed. With three or more successful
+  comparable batches per device in the last 30 days, the lowest median time
+  per input wins. Otherwise it uses reported memory and CPU capacity.
+
+Review the selected device before sending. The gateway verifies the selection
+and the coordinator checks the worker on every lease. The batch stays on that
+device, including retries, for up to 20 minutes. A changed policy or missing
+device requires another review. No other operator receives those inputs.
+Identity and execution are operator-reported. Device names are private to
+authorized peers and never appear in public capacity announcements.
 
 ## Submit private or collective work
 

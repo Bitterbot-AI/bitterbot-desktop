@@ -1,4 +1,6 @@
+import { validDeviceName } from "../../compute/placement.js";
 import type { WalletConfig } from "../../config/types.wallet.js";
+import type { SoapboxHost } from "../../infra/soapbox-client.js";
 import {
   soapboxClientFromEnv,
   type SoapboxJob,
@@ -53,6 +55,7 @@ export function createSoapboxHandlers(
   options?: {
     client: SoapboxClient;
     role: "buyer" | "operator";
+    setIdleOnly?: (enabled: boolean) => void;
   },
   computeEnabled = true,
 ): GatewayRequestHandlers {
@@ -65,6 +68,46 @@ export function createSoapboxHandlers(
       throw new Error("Operator setup cannot access or spend a buyer wallet");
   };
   return {
+    "soapbox.host.policy": async ({ params, respond, client }) => {
+      try {
+        requireEnabled();
+        if (
+          options?.role !== "operator" ||
+          !options.setIdleOnly ||
+          client?.connect.role !== "operator" ||
+          !client.connect.scopes?.includes("operator.admin") ||
+          client.connect.client?.mode !== "ui"
+        )
+          throw Error("Change device settings from the local operator dashboard");
+        const { name, idle_only, idle_minutes, daily_minutes } = params;
+        if (
+          Object.keys(params).length !== 4 ||
+          !validDeviceName(name) ||
+          typeof idle_only !== "boolean" ||
+          typeof idle_minutes !== "number" ||
+          !Number.isInteger(idle_minutes) ||
+          idle_minutes < 1 ||
+          idle_minutes > 120 ||
+          typeof daily_minutes !== "number" ||
+          !Number.isInteger(daily_minutes) ||
+          daily_minutes < 1 ||
+          daily_minutes > 1440
+        )
+          throw Error("Invalid device settings");
+        const host = await options.client.request<SoapboxHost>("POST", "/v1/host/policy", {
+          name: name.trim(),
+          idle_only,
+          idle_minutes,
+          daily_minutes,
+        });
+        if (host?.version !== 1 || host.policy.idle_only !== idle_only)
+          throw Error("Device settings unconfirmed");
+        options.setIdleOnly(idle_only);
+        respond(true, host);
+      } catch (error) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(error)));
+      }
+    },
     "soapbox.wallet": async ({ respond }) => {
       try {
         requireBuyer();

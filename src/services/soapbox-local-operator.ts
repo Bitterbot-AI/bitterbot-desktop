@@ -7,6 +7,8 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { SoapboxClient } from "../infra/soapbox-client.js";
 import { soapboxOperatorEnvironment } from "../infra/soapbox-connection.js";
+import { HostActivity } from "./soapbox-activity.js";
+import { managedBinary } from "./soapbox-managed-runtime.js";
 
 /** The worker principal the local operator runs on this machine; its pools are `local` trust (PLAN-57). */
 export const LOCAL_OPERATOR_WORKER_ID = "local-worker";
@@ -102,6 +104,10 @@ export async function prepareLocalOperator(
 
 /** Own only these child processes; restart the pair together if either exits. */
 export class LocalOperatorService {
+  private activity?: HostActivity;
+  setIdleOnly(enabled: boolean) {
+    this.activity?.setEnabled(enabled && this.workerEnabled && !this.stopped);
+  }
   private children: ChildProcess[] = [];
   private stopped = true;
   private restarting = false;
@@ -112,6 +118,7 @@ export class LocalOperatorService {
     private binary: string,
     private log: (message: string) => void = () => {},
     private workerEnabled = true,
+    private archive?: string,
   ) {}
 
   async start(): Promise<void> {
@@ -130,11 +137,13 @@ export class LocalOperatorService {
   private async launch(): Promise<void> {
     const settings = await readLocalOperator(this.directory);
     if (this.stopped) return;
+    const binary = this.archive ? await managedBinary(this.directory, this.archive) : this.binary;
+    if (this.stopped) return;
     const spawnOne = (args: string[], env: NodeJS.ProcessEnv) => {
       const fd = openSync(path.join(this.directory, "operator.log"), "a", 0o600);
       let child: ChildProcess;
       try {
-        child = spawn(this.binary, args, { env, stdio: ["ignore", fd, fd], windowsHide: true });
+        child = spawn(binary, args, { env, stdio: ["ignore", fd, fd], windowsHide: true });
       } finally {
         closeSync(fd);
       }
@@ -142,7 +151,10 @@ export class LocalOperatorService {
       child.on("error", () => this.log("Compute process could not start; check operator.log"));
       return child;
     };
-    const env = soapboxOperatorEnvironment(settings.worker, process.env);
+    const env = {
+      ...soapboxOperatorEnvironment(settings.worker, process.env),
+      SOAPBOX_MANAGED_OPERATOR: "1",
+    };
     const coordinator = spawnOne(
       [
         "serve",
@@ -161,6 +173,12 @@ export class LocalOperatorService {
       if (coordinator.exitCode !== null || coordinator.signalCode !== null) break;
       const status = await client.status(500).catch(() => null);
       if (status?.principal?.id === "local-admin" && status.capabilities?.mesh_admissions) {
+        if (this.archive && status.host?.version !== 1)
+          throw Error("Managed worker policy unavailable");
+        if (status.host?.version === 1) {
+          this.activity = new HostActivity(client);
+          this.setIdleOnly(status.host.policy.idle_only);
+        }
         ready = true;
         break;
       }
@@ -227,12 +245,14 @@ export class LocalOperatorService {
   }
 
   private async stopChildren(): Promise<void> {
+    this.activity?.setEnabled(false);
+    this.activity = undefined;
     const children = this.children.splice(0);
     await Promise.all(
       children.map(async (child) => {
         if (child.exitCode !== null || child.signalCode !== null) return;
         const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
-        child.kill("SIGTERM");
+        child.kill(child.spawnargs.includes("worker") ? "SIGINT" : "SIGTERM");
         const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
         await exited;
         clearTimeout(timer);

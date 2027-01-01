@@ -57,7 +57,16 @@ export function registerSoapboxPlugin(api: BitterbotPluginApi) {
   if (api.pluginConfig?.mode === "mesh-operator") {
     if (typeof directory !== "string" || !path.isAbsolute(directory))
       throw new Error("Absolute stateDirectory required");
-    registerLocalOperator(api, directory);
+    registerLocalOperator(
+      api,
+      directory,
+      process.platform === "linux" &&
+        process.arch === "x64" &&
+        bundledArchive &&
+        existsSync(bundledArchive)
+        ? bundledArchive
+        : undefined,
+    );
     return;
   }
   if (api.pluginConfig?.mode === "participant") {

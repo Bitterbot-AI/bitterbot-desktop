@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import type { ComputeDescriptor } from "./mesh-protocol.js";
 import type { ComputeMeshService } from "./mesh-service.js";
 import type { MeshBatch } from "./mesh-store.js";
-import type { MeshAccess } from "./mesh-types.js";
+import type { DeviceTarget, MeshAccess } from "./mesh-types.js";
+import { validIdentity, validDeviceName, sameDevice, fitsDevice } from "./placement.js";
 
 export type BatchRequest = Pick<
   MeshBatch,
-  "intent" | "mode" | "scope" | "kind" | "model" | "digest" | "inputs" | "peers"
+  "intent" | "mode" | "scope" | "kind" | "model" | "digest" | "inputs" | "peers" | "placement"
 >;
 export function parseAccess(value: unknown): MeshAccess {
   const access = value as Partial<MeshAccess> | null;
@@ -15,7 +16,26 @@ export function parseAccess(value: unknown): MeshAccess {
     items.length <= 128 &&
     items.every((item) => typeof item === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(item));
   if (!scopes(access?.pools) || !scopes(access?.projects)) throw Error("Invalid access response");
-  return { pools: access.pools, projects: access.projects };
+  const { device: d } = access;
+  if (
+    d !== undefined &&
+    (!validIdentity(d) ||
+      !validDeviceName(d.name) ||
+      typeof d.busy !== "boolean" ||
+      !Number.isSafeInteger(d.memoryMib) ||
+      !Number.isSafeInteger(d.cpuThreads) ||
+      d.memoryMib < 1 ||
+      d.cpuThreads < 1 ||
+      (d.model !== undefined &&
+        (!d.model ||
+          typeof d.model.model !== "string" ||
+          !d.model.model ||
+          d.model.model.length > 128 ||
+          typeof d.model.digest !== "string" ||
+          !/^[a-f0-9]{64}$/.test(d.model.digest))))
+  )
+    throw Error("Invalid device");
+  return { pools: access.pools, projects: access.projects, ...(d ? { device: d } : {}) };
 }
 
 export function supportsBatch(peer: ComputeDescriptor, request: BatchRequest) {
@@ -29,9 +49,42 @@ export function supportsBatch(peer: ComputeDescriptor, request: BatchRequest) {
 }
 
 export function validateBatch(p: BatchRequest): void {
-  const fields = new Set(["intent", "mode", "scope", "kind", "model", "digest", "inputs", "peers"]);
+  const fields = new Set([
+    "intent",
+    "mode",
+    "scope",
+    "kind",
+    "model",
+    "digest",
+    "inputs",
+    "peers",
+    "placement",
+  ]);
   if (!p || typeof p !== "object" || Object.keys(p).some((key) => !fields.has(key)))
     throw Error("Unknown batch fields");
+  if (p.placement !== undefined) {
+    const x = p.placement;
+    if (
+      !x ||
+      (x.kind !== "named" && x.kind !== "automatic") ||
+      Object.keys(x).length !== 4 ||
+      !Array.isArray(x.candidates) ||
+      x.candidates.length > 16 ||
+      (x.kind === "named" && x.candidates.length !== 1) ||
+      new Set(x.candidates).size !== x.candidates.length ||
+      !x.candidates.includes(p.peers?.[0] ?? "") ||
+      x.candidates.some(
+        (peer) => typeof peer !== "string" || !/^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/.test(peer),
+      ) ||
+      !validDeviceName(x.name) ||
+      !validIdentity(x.target) ||
+      Object.keys(x.target).length !== 4 ||
+      !Number.isSafeInteger(x.target.expires) ||
+      p.mode !== "private" ||
+      p.peers?.length !== 1
+    )
+      throw Error("Invalid device placement");
+  }
   if (p.kind === "sha256" && (p.model !== undefined || p.digest !== undefined))
     throw Error("CPU batches do not select a model");
   if (
@@ -66,7 +119,13 @@ export function validateBatch(p: BatchRequest): void {
   )
     throw Error("Choose a pinned model and up to 32 GPU inputs");
 }
-type RemoteJob = { id: string; status: string; result: unknown };
+type RemoteJob = {
+  target?: DeviceTarget;
+  worker?: string;
+  id: string;
+  status: string;
+  result: unknown;
+};
 export function verifyShard(
   batch: MeshBatch,
   offset: number,
@@ -153,6 +212,21 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
             return;
           }
           const access = parseAccess(await mesh.call(s.peerId, "compute/v1/access", {}));
+          const placement = b.placement;
+          if (
+            placement &&
+            (!access.pools.includes(b.scope) ||
+              !access.device ||
+              access.device.name !== placement.name ||
+              !sameDevice(placement.target, access.device) ||
+              !fitsDevice(access.device, b) ||
+              placement.target.expires <= Date.now() / 1000)
+          ) {
+            mesh.cancel(b.id);
+            await cancelShard(mesh, b, s);
+            s.error = "Device or approval changed. Review again before sending.";
+            return;
+          }
           if (!(b.mode === "private" ? access.pools : access.projects).includes(b.scope)) {
             if (!cancellationRequested(mesh, b)) {
               s.error = "The peer has not approved this pool or project.";
@@ -179,6 +253,7 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
           mesh.store.saveBatch(b);
           const job = await mesh.call<RemoteJob>(s.peerId, "compute/v1/submit", {
             spec: {
+              ...(b.placement ? { target: b.placement.target } : {}),
               idempotency_key: `mesh-${b.id}-${s.index}`,
               mode:
                 b.mode === "private"
@@ -210,6 +285,14 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
         if (job.id !== s.jobId) throw Error("Remote job binding mismatch");
         if (job.status === "succeeded") {
           try {
+            const target = b.placement?.target;
+            if (
+              target &&
+              (!sameDevice(target, job.target) ||
+                job.target?.expires !== target.expires ||
+                job.worker !== target.worker)
+            )
+              throw Error("Executor mismatch");
             s.result = verifyShard(b, s.offset, s.count, job.result);
           } catch {
             // A terminal but invalid result cannot improve with more status polls.

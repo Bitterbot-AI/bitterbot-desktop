@@ -507,7 +507,7 @@ async function main() {
     const pin = JSON.parse(
       fs.readFileSync(path.join(ROOT, "src/compute/soapbox-runtime-release.json"), "utf8"),
     );
-    const url = `${pin.url.replace("/tag/", "/download/")}/${pin.filename}`;
+    const url = pin.downloadUrl ?? `${pin.url.replace("/tag/", "/download/")}/${pin.filename}`;
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Compute runtime download failed: ${response.status}`);
     const archive = Buffer.from(await response.arrayBuffer());

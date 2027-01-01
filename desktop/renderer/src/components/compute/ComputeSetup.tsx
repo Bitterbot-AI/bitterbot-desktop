@@ -239,7 +239,7 @@ export function ComputeSetup({
                 </p>
                 <p className="text-sm text-muted-foreground">
                   Setup enables P2P discovery and downloads a model. Capacity may be advertised to
-                  other peers. Pause new work in Compute. Running jobs may finish.
+                  other peers. Pause the worker or enable idle-only contribution in Compute.
                 </p>
                 <button
                   className={button}

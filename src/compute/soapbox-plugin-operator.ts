@@ -9,7 +9,11 @@ import {
 } from "../services/soapbox-local-operator.js";
 import { attachComputeAwareness } from "./soapbox-backend.js";
 
-export function registerLocalOperator(api: BitterbotPluginApi, directory: string) {
+export function registerLocalOperator(
+  api: BitterbotPluginApi,
+  directory: string,
+  archive?: string,
+) {
   const binary = api.pluginConfig?.binary;
   if (typeof binary !== "string" || !path.isAbsolute(binary))
     throw new Error("Absolute operator binary required");
@@ -21,10 +25,17 @@ export function registerLocalOperator(api: BitterbotPluginApi, directory: string
   )
     throw new Error("Invalid local operator");
   const client = new SoapboxClient(settings.url, settings.admin);
+  const service = new LocalOperatorService(
+    directory,
+    binary,
+    (message) => api.logger.warn(message),
+    api.config.compute?.enabled !== false,
+    archive,
+  );
   for (const [method, handler] of Object.entries(
     createSoapboxHandlers(
       undefined,
-      { client, role: "operator" },
+      { client, role: "operator", setIdleOnly: (enabled) => service.setIdleOnly(enabled) },
       api.config.compute?.enabled !== false,
     ),
   )) {
@@ -55,12 +66,6 @@ export function registerLocalOperator(api: BitterbotPluginApi, directory: string
     role: "operator",
     localWorkerIds: [LOCAL_OPERATOR_WORKER_ID],
   });
-  const service = new LocalOperatorService(
-    directory,
-    binary,
-    (message) => api.logger.warn(message),
-    api.config.compute?.enabled !== false,
-  );
   api.registerService({
     id: "soapbox-local-operator",
     start: () => service.start(),

@@ -1,4 +1,23 @@
-export type MeshAccess = { pools: string[]; projects: string[] };
+export type DeviceTarget = {
+  device: string;
+  worker: "local-worker";
+  epoch: number;
+  expires: number;
+};
+export type DevicePlacement = {
+  kind: "named" | "automatic";
+  name: string;
+  candidates: string[];
+  target: DeviceTarget;
+};
+export type MeshDevice = Omit<DeviceTarget, "expires"> & {
+  name: string;
+  busy: boolean;
+  memoryMib: number;
+  cpuThreads: number;
+  model?: { model: string; digest: string };
+};
+export type MeshAccess = { pools: string[]; projects: string[]; device?: MeshDevice };
 /** Browser-safe wire types. Keep runtime/SQLite dependencies out of the desktop bundle. */
 export type ComputeMeshSnapshot = {
   enabled: boolean;
@@ -29,6 +48,7 @@ export type ComputeMeshSnapshot = {
     items: number;
     cleared?: { at: number; items: number };
     policyVersion?: number;
+    placement?: DevicePlacement;
     mode?: "private" | "collective";
     scope?: string;
     model?: string;

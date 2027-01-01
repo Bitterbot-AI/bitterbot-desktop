@@ -1,6 +1,7 @@
 import { ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { MeshAccess, ComputeMeshSnapshot } from "../../../../../src/compute/mesh-types";
+import { chooseDevice, type Candidate } from "../../../../../src/compute/placement";
 import { useGatewayStore } from "../../stores/gateway-store";
 import { PeerId } from "../p2p/PeerId";
 import { Button } from "../ui/button";
@@ -81,15 +82,22 @@ export function MeshPanel({
     text: string;
     batch?: { inputs: string[]; vectors: unknown };
   }>();
+  const [destination, setDestination] = useState("pool");
+  const targeted = mode === "private" && destination !== "pool";
   const [approved, setApproved] = useState(false);
-  const [access, setAccess] = useState<{ peers: string[]; allowed: MeshAccess; expires: number }>();
+  const [access, setAccess] = useState<{
+    peers: string[];
+    devices: Candidate[];
+    allowed: MeshAccess;
+    expires: number;
+  }>();
   useEffect(() => {
     setApproved(false);
-  }, [selected, mode, scope, kind, model, inputs, connected, access]);
+  }, [selected, mode, scope, kind, model, inputs, connected, access, destination]);
   useEffect(() => {
     setAccess(undefined);
   }, [selected, connected]);
-  const intent = useRef<{ body: string; id: string }>();
+  const intent = useRef<{ body: string; id: string; expires: number }>();
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const current = ++revision.current;
@@ -153,12 +161,31 @@ export function MeshPanel({
   );
   const expired = (data?.peers.length ?? 0) - peers.length;
   const selectedPeers = peers.filter((p) => selected.includes(p.peerId));
-  const models = (selectedPeers[0]?.models ?? []).filter((m) =>
-    selectedPeers.every((p) =>
-      p.models.some((other) => other.digest === m.digest && other.model === m.model),
-    ),
+  const devices =
+    access && access.expires > Date.now() && access.peers === selected ? access.devices : [];
+  const candidates = devices.filter(
+    (c) => destination === "auto" || destination === c.peerId + ":" + c.device.device,
   );
+  const models = targeted
+    ? candidates
+        .flatMap((c) => (c.device.model ? [c.device.model] : []))
+        .filter((m, i, a) => a.findIndex((n) => n.model === m.model && n.digest === m.digest) === i)
+    : (selectedPeers[0]?.models ?? []).filter((m) =>
+        selectedPeers.every((p) =>
+          p.models.some((other) => other.digest === m.digest && other.model === m.model),
+        ),
+      );
   const chosen = models.find((m) => `${m.model}@${m.digest}` === model);
+  const route = targeted
+    ? chooseDevice(
+        candidates,
+        peers,
+        data?.batches ?? [],
+        { kind, scope, ...(kind === "embeddings" ? chosen : {}) },
+        Date.now(),
+      )
+    : undefined;
+  useEffect(() => setApproved(false), [route?.peerId, route?.device.device, route?.device.epoch]);
   const completed = (data?.batches ?? []).filter((b) => b.status === "succeeded");
   const available = peers.filter((p) => p.accepting);
   const lines = inputs.split("\n").filter((line) => line.trim().length > 0);
@@ -170,7 +197,9 @@ export function MeshPanel({
   const allowed =
     access && access.expires > Date.now() && access.peers === selected
       ? mode === "private"
-        ? access.allowed.pools
+        ? targeted
+          ? [...new Set(candidates.flatMap((c) => c.pools))]
+          : access.allowed.pools
         : access.allowed.projects
       : undefined;
   const canCheck = discovery && !busy && selected.length > 0 && !unavailable.length;
@@ -182,10 +211,13 @@ export function MeshPanel({
       const replies = await Promise.all(
         selected.map((peerId) => request<MeshAccess>("soapbox.mesh.access", { peerId })),
       );
-      const shared = (key: keyof MeshAccess) =>
+      const shared = (key: "pools" | "projects") =>
         replies[0]![key].filter((id) => replies.every((r) => r[key].includes(id)));
       setAccess({
         peers: selected,
+        devices: replies.flatMap((reply, i) =>
+          reply.device ? [{ device: reply.device, peerId: selected[i]!, pools: reply.pools }] : [],
+        ),
         allowed: { pools: shared("pools"), projects: shared("projects") },
         expires: Date.now() + 60000,
       });
@@ -204,13 +236,13 @@ export function MeshPanel({
     !busy &&
     selected.length > 0 &&
     selected.length <= 16 &&
-    !unavailable.length &&
+    (targeted ? !!route : !unavailable.length) &&
     /^[a-zA-Z0-9_-]{1,64}$/.test(scope) &&
     lines.length > 0 &&
     lines.length <= limit &&
     !oversized &&
     (kind !== "embeddings" ||
-      (chosen && selectedPeers.every((p) => p.gpuSlots > 0 && p.memoryMib >= 2048)));
+      (chosen && (targeted || selectedPeers.every((p) => p.gpuSlots > 0 && p.memoryMib >= 2048))));
   const counts =
     data && discovery
       ? [
@@ -374,7 +406,14 @@ export function MeshPanel({
                 setError("Check access again before sending.");
                 return;
               }
-              if (selectedPeers.some((p) => p.expiresAt != null && p.expiresAt <= Date.now())) {
+              if (
+                selectedPeers.some(
+                  (p) =>
+                    (!route || p.peerId === route.peerId) &&
+                    p.expiresAt != null &&
+                    p.expiresAt <= Date.now(),
+                )
+              ) {
                 setError("A peer offer expired. Refresh before sending.");
                 return;
               }
@@ -383,17 +422,43 @@ export function MeshPanel({
                 scope,
                 kind,
                 inputs: lines,
-                peers: selected,
+                peers: route ? [route.peerId] : selected,
+                ...(route
+                  ? {
+                      placement: {
+                        kind: destination === "auto" ? "automatic" : "named",
+                        candidates: candidates.map((c) => c.peerId),
+                        name: route.device.name,
+                        target: {
+                          device: route.device.device,
+                          worker: route.device.worker,
+                          epoch: route.device.epoch,
+                        },
+                      },
+                    }
+                  : {}),
                 ...(chosen && kind === "embeddings"
                   ? { model: chosen.model, digest: chosen.digest }
                   : {}),
               };
               const serialized = JSON.stringify(body);
               if (intent.current?.body !== serialized)
-                intent.current = { body: serialized, id: crypto.randomUUID() };
+                intent.current = {
+                  body: serialized,
+                  id: crypto.randomUUID(),
+                  expires: Math.floor(Date.now() / 1000) + 1200,
+                };
               void run(async () => {
                 await request("soapbox.mesh.submit", {
                   ...body,
+                  ...(body.placement
+                    ? {
+                        placement: {
+                          ...body.placement,
+                          target: { ...body.placement.target, expires: intent.current!.expires },
+                        },
+                      }
+                    : {}),
                   intent: intent.current!.id,
                   inputConsent: true,
                 });
@@ -461,13 +526,52 @@ export function MeshPanel({
               <p className="text-sm text-ink-secondary" role="status">
                 {allowed
                   ? allowed.length
-                    ? "Shared approvals · " + allowed.join(", ")
+                    ? (targeted ? "Device approvals · " : "Shared approvals · ") +
+                      allowed.join(", ")
                     : "No shared approval for this mode."
                   : access
                     ? "Access check expired. Check again."
                     : "Access unconfirmed"}
               </p>
             </div>
+            {mode === "private" && (
+              <div className="space-y-2 text-sm">
+                <label className="block">
+                  Execution destination
+                  <select
+                    className={field}
+                    disabled={disabled}
+                    value={destination}
+                    onChange={(e) => setDestination(e.target.value)}
+                  >
+                    <option value="pool">Pool · distribute across selected peers</option>
+                    <option value="auto">Automatic · choose one eligible device</option>
+                    {devices.map((c) => (
+                      <option key={c.peerId} value={c.peerId + ":" + c.device.device}>
+                        Named device · {c.device.name} · {c.peerId.slice(-8)}
+                        {c.device.busy ? " (busy)" : ""}
+                      </option>
+                    ))}
+                    {targeted && destination !== "auto" && !candidates.length && (
+                      <option disabled value={destination}>
+                        Device unavailable
+                      </option>
+                    )}
+                  </select>
+                </label>
+                {targeted && !route && (
+                  <p className="text-ink-secondary">
+                    Check access and choose an approved pool and compatible workload. Devices must
+                    be available, have no queued work and support device selection.
+                  </p>
+                )}
+                {!targeted && !devices.length && (
+                  <p className="text-ink-secondary">
+                    Check access to see named devices on supported operators.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="grid gap-3 @2xl:grid-cols-3">
               <label className="text-sm">
                 Sharing mode{" "}
@@ -478,6 +582,7 @@ export function MeshPanel({
                   onChange={(e) => {
                     setMode(e.target.value as typeof mode);
                     setScope("");
+                    setDestination("pool");
                   }}
                 >
                   <option value="private">Private pool</option>
@@ -526,7 +631,7 @@ export function MeshPanel({
                 >
                   <option value="">Select a common model</option>
                   {models.map((m) => (
-                    <option key={m.digest} value={`${m.model}@${m.digest}`}>
+                    <option key={m.model + m.digest} value={`${m.model}@${m.digest}`}>
                       {m.model} · {m.digest}
                     </option>
                   ))}
@@ -565,13 +670,30 @@ export function MeshPanel({
               <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
                 <p>
                   {mode === "private" ? "Private pool" : "Collective project"} ·{" "}
-                  {scope || "Choose a scope"} · {selected.length} selected peers · free
+                  {scope || "Choose a scope"} ·{" "}
+                  {route ? "One device" : selected.length + " selected peers"} · free
                 </p>
-                <p>
-                  Your gateway saves inputs and results. Peer gateways, coordinators and assigned
-                  workers can read their lines. A peer can use multiple workers. Remote deletion is
-                  unverified.
-                </p>
+                {route ? (
+                  <div className="space-y-1 break-all">
+                    <p className="font-medium">
+                      {route.device.name} · {destination === "auto" ? "Automatic" : "Named device"}
+                    </p>
+                    <p>Peer {route.peerId}</p>
+                    <p>Device {route.device.device}</p>
+                    {destination === "auto" && <p>{route.reason}</p>}
+                    <p>
+                      Your gateway saves inputs and results. This peer and its worker can read the
+                      inputs. They report the device identity. Only use a trusted operator. Work
+                      expires in 20 minutes with no fallback.
+                    </p>
+                  </div>
+                ) : (
+                  <p>
+                    Your gateway saves inputs and results. Peer gateways, coordinators and assigned
+                    workers can read their lines. A peer can use multiple workers. Remote deletion
+                    is unverified.
+                  </p>
+                )}
                 <p>
                   Each part requests one CPU thread and{" "}
                   {kind === "embeddings" ? "2,048 MiB with GPU" : "256 MiB"}.
@@ -581,10 +703,14 @@ export function MeshPanel({
                     type="checkbox"
                     className="mt-1"
                     checked={approved}
-                    disabled={disabled || !allowed?.includes(scope) || !lines.length}
+                    disabled={
+                      disabled || (targeted && !route) || !allowed?.includes(scope) || !lines.length
+                    }
                     onChange={(e) => setApproved(e.target.checked)}
                   />
-                  I approve sending these inputs to the selected peers and their workers.
+                  {targeted
+                    ? "I approve sending these inputs to this device through its operator."
+                    : "I approve sending these inputs to the selected peers and their workers."}
                 </label>
               </div>
             )}
@@ -610,6 +736,13 @@ export function MeshPanel({
                   </span>
                   <JobStatus status={b.status} />
                 </div>
+                {b.placement && (
+                  <p className="break-all text-xs">
+                    {b.placement.name} ·{" "}
+                    {b.placement.kind === "automatic" ? "Automatic" : "Named device"} ·{" "}
+                    {b.placement.target.device}
+                  </p>
+                )}
                 {validTime(b.createdAt) && (
                   <p className="text-xs text-muted-foreground">
                     Submitted <Stamp at={b.createdAt} />

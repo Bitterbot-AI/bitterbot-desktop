@@ -77,9 +77,12 @@ describe("Soapbox RPC scopes", () => {
         read.has(method),
       );
       expect(authorizeGatewayMethod(method, client(["operator.write"])) === null).toBe(
-        !["soapbox.worker.pause", "soapbox.payment.fund", "soapbox.payment.refresh"].includes(
-          method,
-        ),
+        ![
+          "soapbox.host.policy",
+          "soapbox.worker.pause",
+          "soapbox.payment.fund",
+          "soapbox.payment.refresh",
+        ].includes(method),
       );
       expect(authorizeGatewayMethod(method, client(["operator.admin"], "node"))).not.toBeNull();
     }

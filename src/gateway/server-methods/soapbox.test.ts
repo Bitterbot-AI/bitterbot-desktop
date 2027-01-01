@@ -238,3 +238,27 @@ it("keeps status, pause and cancellation available when new work is disabled", a
   }
   expect(fake.request).toHaveBeenCalledTimes(3);
 });
+it("allows only a managed operator UI admin to change activity collection", async () => {
+  const policy = { name: "Studio", idle_only: true, idle_minutes: 5, daily_minutes: 60 };
+  const setIdleOnly = vi.fn();
+  const client = fake as unknown as import("../../infra/soapbox-client.js").SoapboxClient;
+  const save = createSoapboxHandlers(undefined, { client, role: "operator", setIdleOnly })[
+    "soapbox.host.policy"
+  ]!;
+  const send = (mode: string, params: Record<string, unknown>, scopes = ["operator.admin"]) =>
+    save({
+      params,
+      respond: vi.fn(),
+      client: { connect: { role: "operator", client: { mode }, scopes } },
+    } as unknown as GatewayRequestHandlerOptions);
+  await send("backend", policy);
+  await send("ui", policy, ["operator.write"]);
+  await send("ui", { ...policy, via: "chat" });
+  await send("ui", { ...policy, daily_minutes: 0 });
+  expect(fake.request).not.toHaveBeenCalled();
+  expect(setIdleOnly).not.toHaveBeenCalled();
+  fake.request.mockResolvedValueOnce({ version: 1, policy });
+  await send("ui", policy);
+  expect(fake.request).toHaveBeenCalledWith("POST", "/v1/host/policy", policy);
+  expect(setIdleOnly).toHaveBeenCalledWith(true);
+});

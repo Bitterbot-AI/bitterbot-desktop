@@ -22,6 +22,7 @@ import {
   validateBatch,
   type BatchRequest,
 } from "./mesh-work.js";
+import { privateDevice, chooseDevice, sameDevice, type Candidate } from "./placement.js";
 
 export type MeshBackend = { admin: SoapboxClient; client(token: string): SoapboxClient };
 type RpcReply = { ok: boolean; result?: unknown; error?: string };
@@ -34,6 +35,7 @@ export class ComputeMeshService {
   private identity?: { peerId: string; pubkey: string };
   private local?: SoapboxStatus;
   private ready = false;
+  private previews = new Map<string, { candidate: Candidate; until: number }>();
   private lastError: string | null = null;
   private incoming = 0;
   private rates = new Map<string, { at: number; count: number; active: number }>();
@@ -106,7 +108,9 @@ export class ComputeMeshService {
         const backend = this.backend();
         this.local = backend ? await backend.admin.status(3000).catch(() => undefined) : undefined;
         const nodes = (
-          this.local?.capabilities?.mesh_admissions ? (this.local.nodes ?? []) : []
+          this.local?.capabilities?.mesh_admissions && !this.local.host?.reason
+            ? (this.local.nodes ?? [])
+            : []
         ).filter(
           (n) =>
             n.online &&
@@ -209,9 +213,16 @@ export class ComputeMeshService {
       !this.store.peers().some((peer) => peer.peerId === peerId && peer.accepting)
     )
       throw Error("Peer unavailable");
+    for (const [id, item] of this.previews) if (item.until <= Date.now()) this.previews.delete(id);
+    this.previews.delete(peerId);
     const access = parseAccess(await this.call(peerId, "compute/v1/access", {}));
     if (!this.store.peers().some((peer) => peer.peerId === peerId && peer.accepting))
       throw Error("Offer expired during check");
+    if (access.device)
+      this.previews.set(peerId, {
+        candidate: { peerId, device: access.device, pools: access.pools },
+        until: Date.now() + 60000,
+      });
     return access;
   }
   async grant(peerId: string, pools: string[], projects: string[]): Promise<void> {
@@ -348,8 +359,15 @@ export class ComputeMeshService {
       }
       if (!grant?.enabled) throw Error("Operator approval required");
       const client = backend.client(grant.token);
-      if (method === "compute/v1/access")
-        return { ok: true, result: { pools: grant.pools, projects: grant.projects } };
+      if (method === "compute/v1/access") {
+        const device = grant.pools.length
+          ? privateDevice(await backend.admin.status(3000))
+          : undefined;
+        return {
+          ok: true,
+          result: { pools: grant.pools, projects: grant.projects, ...(device ? { device } : {}) },
+        };
+      }
       if (method === "compute/v1/submit") {
         const spec = p.spec as SoapboxJob["spec"] & { idempotency_key?: unknown };
         if (
@@ -388,10 +406,26 @@ export class ComputeMeshService {
     }
   }
   private publicJob(job: SoapboxJob) {
+    if (job.status === "succeeded" && job.spec?.target) {
+      const receipt = job.receipt as {
+        target?: NonNullable<SoapboxJob["spec"]["target"]>;
+        worker?: string;
+        job_id?: string;
+      } | null;
+      if (
+        receipt?.job_id !== job.id ||
+        receipt.worker !== job.spec.target.worker ||
+        !sameDevice(job.spec.target, receipt.target) ||
+        receipt.target?.expires !== job.spec.target.expires
+      ) {
+        return { id: job.id, status: "failed", result: null, error: "Executor receipt mismatch" };
+      }
+    }
     return {
       id: job.id,
       status: job.status,
       result: job.result,
+      ...(job.spec?.target ? { target: job.spec.target, worker: job.worker } : {}),
       error: job.error ? "Worker could not complete this job" : null,
     };
   }
@@ -436,6 +470,7 @@ export class ComputeMeshService {
           old.digest,
           old.inputs,
           old.peers,
+          old.placement,
         ]) !==
         JSON.stringify([
           request.mode,
@@ -445,10 +480,33 @@ export class ComputeMeshService {
           request.digest,
           request.inputs,
           request.peers,
+          request.placement,
         ])
       )
         throw Error("Submission identifier already used for different inputs");
       return old;
+    }
+    if (request.placement) {
+      // Recompute against this gateway's authenticated access responses. Never
+      // substitute a different winner after the user has reviewed the destination.
+      const x = request.placement;
+      const candidates = x.candidates.map((id) => {
+        const preview = this.previews.get(id);
+        if (!preview || preview.until <= Date.now()) throw Error("Check device access again");
+        return preview.candidate;
+      });
+      const snapshot = this.status();
+      const route = chooseDevice(candidates, snapshot.peers, snapshot.batches, request, Date.now());
+      if (
+        !route ||
+        route.peerId !== request.peers[0] ||
+        x.name !== route.device.name ||
+        !sameDevice(x.target, route.device)
+      )
+        throw Error("Review the current device before sending");
+      const remaining = request.placement.target.expires - Math.floor(Date.now() / 1000);
+      if (remaining <= 0 || remaining > 1200)
+        throw Error("Device selection expired. Check access again.");
     }
     if (this.store.active().length >= 16) throw Error("Wait for running batches to finish");
     const peers = this.store.peers();

@@ -1,3 +1,4 @@
+import type { DeviceTarget } from "../compute/mesh-types.js";
 import { withSoapboxOperation } from "./soapbox-transition.js";
 /** Versioned adapter to the standalone Soapbox service. Secrets stay in the gateway. */
 export type SoapboxPaymentQuote = {
@@ -23,7 +24,9 @@ export type SoapboxJob = {
   status: string;
   attempts: number;
   deadline?: number;
+  worker?: string | null;
   spec: {
+    target?: DeviceTarget | null;
     resources?: { cpu_threads: number; memory_mib: number; require_gpu: boolean };
     mode: SoapboxMode;
     workload: {
@@ -67,12 +70,29 @@ export type SoapboxWalletStatus = {
   error?: string;
 };
 
+export type HostPolicy = {
+  name: string;
+  idle_only: boolean;
+  idle_minutes: number;
+  daily_minutes: number;
+};
+export type SoapboxHost = {
+  version: 1;
+  device: string;
+  worker: "local-worker";
+  epoch: number;
+  policy: HostPolicy;
+  reason: string | null;
+  busy: boolean;
+  used_seconds: number;
+};
 export type SoapboxStatus = {
+  host?: SoapboxHost | null;
   enabled: boolean;
   active_jobs?: number;
   local_operator?: boolean;
   work_disabled?: boolean;
-  capabilities?: { mesh_admissions?: boolean };
+  capabilities?: { mesh_admissions?: boolean; exact_executor?: boolean; idle_policy?: boolean };
   api_version?: number;
   settlement?: string;
   principal?: { id: string; roles: string[]; pools: string[]; projects: string[] };

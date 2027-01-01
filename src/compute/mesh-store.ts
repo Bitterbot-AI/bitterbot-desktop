@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ComputeDescriptor } from "./mesh-protocol.js";
+import type { DevicePlacement } from "./mesh-types.js";
 
 export type MeshGrant = {
   peerId: string;
@@ -15,6 +16,7 @@ export type MeshGrant = {
 export type MeshBatch = {
   /** Newly reviewed pool batches recheck the signed offer before every send. */
   policyVersion?: 1;
+  placement?: DevicePlacement;
   id: string;
   intent: string;
   createdAt: number;

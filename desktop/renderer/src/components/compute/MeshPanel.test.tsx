@@ -340,3 +340,62 @@ it("hides expired peer offers and distinguishes partial results from confirmed w
   expect(screen.getByText(/Job unconfirmed/)).toBeTruthy();
   expect(fake.request.mock.calls.every(([m]) => m === "soapbox.mesh.status")).toBe(true);
 });
+it.each(["auto", "named"])(
+  "pins the reviewed %s device only after checking access",
+  async (option) => {
+    const device = {
+      device: crypto.randomUUID(),
+      name: "Studio",
+      epoch: 3,
+      worker: "local-worker",
+      busy: false,
+      cpuThreads: 4,
+      memoryMib: 512,
+    };
+    fake.request
+      .mockReset()
+      .mockImplementation(async (method: string) =>
+        method === "soapbox.mesh.access"
+          ? { ...snapshot, device }
+          : { ...snapshot, peers: [{ ...snapshot.peers[0], expiresAt: Date.now() + 60000 }] },
+      );
+    openMesh();
+    await screen.findByText("Discovery active");
+    fireEvent.click(screen.getByText("Run a distributed batch"));
+    fireEvent.click(screen.getByRole("checkbox"));
+    await act(
+      async () => void fireEvent.click(screen.getByRole("button", { name: "Check access" })),
+    );
+    fireEvent.change(screen.getByLabelText("Execution destination"), {
+      target: { value: option === "auto" ? "auto" : peer + ":" + device.device },
+    });
+    fireEvent.change(screen.getByLabelText("Pool or project"), { target: { value: "circle" } });
+    fireEvent.change(screen.getByLabelText("Batch inputs, one per line"), {
+      target: { value: "one" },
+    });
+    expect(screen.getByText("Device " + device.device)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/I approve sending/));
+    await act(
+      async () =>
+        void fireEvent.click(screen.getByRole("button", { name: "Run distributed batch" })),
+    );
+    expect(fake.request).toHaveBeenCalledWith(
+      "soapbox.mesh.submit",
+      expect.objectContaining({
+        peers: [peer],
+        inputConsent: true,
+        placement: {
+          candidates: [peer],
+          kind: option === "auto" ? "automatic" : "named",
+          name: "Studio",
+          target: {
+            device: device.device,
+            worker: "local-worker",
+            epoch: 3,
+            expires: expect.any(Number),
+          },
+        },
+      }),
+    );
+  },
+);
