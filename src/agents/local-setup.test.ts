@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelsConfigSchema } from "../config/zod-schema.core.js";
 import { createEmbeddingProvider } from "../memory/embeddings.js";
+import { fetchTextBody } from "../test-utils/fetch-body.js";
 import { discoverLocalModels, type LocalCandidate } from "./local-inventory.js";
 import { checkedModel, compatibleBaseUrl, privateModelEndpoint } from "./local-route.js";
 import {
@@ -219,7 +220,7 @@ describe("explicit local inference", () => {
           })),
         });
       return Response.json({
-        capabilities: [String(init.body).includes("embed") ? "embedding" : "completion"],
+        capabilities: [fetchTextBody(init.body).includes("embed") ? "embedding" : "completion"],
         model_info: { "general.architecture": "test", "test.context_length": 32000 },
       });
     });
@@ -335,11 +336,11 @@ describe("explicit local inference", () => {
     await (await stream(model, { messages: [] })).result();
     const temperatures = request.mock.calls
       .filter(([url]) => url.endsWith("/api/chat"))
-      .map(([, init]) => JSON.parse(String(init.body)).options.temperature);
+      .map(([, init]) => JSON.parse(fetchTextBody(init.body)).options.temperature);
     expect(temperatures).toEqual([0.2, 0, 0.75, undefined]);
     const prompts = request.mock.calls
       .filter(([url]) => url.endsWith("/api/chat"))
-      .map(([, init]) => JSON.parse(String(init.body)).messages[0]?.content);
+      .map(([, init]) => JSON.parse(fetchTextBody(init.body)).messages[0]?.content);
     expect(prompts[0]).toContain("read takes");
     expect(prompts[0]).not.toMatch(/write takes|call edit|use_tool|list_tools/);
     expect(prompts.at(-1)).toBeUndefined();
@@ -369,7 +370,7 @@ describe("explicit local inference", () => {
     await expect(checkSavedLocalChat(saved)).resolves.toMatchObject({ model: choice.id });
     const chat = request.mock.calls.filter(([url]) => url.endsWith("/api/chat"));
     expect(chat).toHaveLength(1);
-    expect(JSON.parse(String(chat[0][1].body))).toMatchObject({
+    expect(JSON.parse(fetchTextBody(chat[0][1].body))).toMatchObject({
       options: { num_ctx: 16000, num_predict: 128 },
     });
     route.baseUrl = "http://127.0.0.1:9000";

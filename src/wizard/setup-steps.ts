@@ -1052,7 +1052,7 @@ export async function runSetupSteps(params: {
             "Remove the local AI restriction? Hosted providers, stored fallback models and previous agent overrides can send data off this machine.",
           initialValue: false,
         });
-        if (allow !== true) continue;
+        if (!allow) continue;
         draft.leavingLocal = true;
         delete draft.config.models.localOnly;
       }

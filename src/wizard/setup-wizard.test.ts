@@ -719,7 +719,7 @@ describe("setup over the wizard session (the RPC renderer)", () => {
   it("rejects a local draft when settings change before Finish, without installing the service", async () => {
     const fixture = { name: "sample:4b", digest: "abc", context_length: 16384 };
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      switch (new URL(String(input)).pathname) {
+      switch (new URL(input instanceof Request ? input.url : input).pathname) {
         case "/api/v1/models":
           return Response.json({ models: [] });
         case "/api/tags":

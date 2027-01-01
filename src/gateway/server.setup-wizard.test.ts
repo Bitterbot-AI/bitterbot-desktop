@@ -177,7 +177,7 @@ describe("browser setup over wizard.* (setup token)", () => {
     const before = await fs.readFile(file, "utf8").catch(() => null);
     const destinations: string[] = [];
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      destinations.push(String(input));
+      destinations.push(input instanceof Request ? input.url : input.toString());
       return Response.json({ models: [] });
     });
     try {

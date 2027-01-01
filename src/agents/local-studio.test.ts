@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelsConfigSchema } from "../config/zod-schema.core.js";
+import { fetchTextBody } from "../test-utils/fetch-body.js";
 import { listLocalModels, verifyStudioModel, type LocalCandidate } from "./local-inventory.js";
 import {
   checkSavedLocalChat,
@@ -55,14 +56,17 @@ function server(start = installed()) {
     if (url.pathname === "/api/v1/models/load") {
       state.loads++;
       expect(init.method).toBe("POST");
-      expect(JSON.parse(String(init.body))).toEqual({ model: studio.key, context_length: 16384 });
+      expect(JSON.parse(fetchTextBody(init.body))).toEqual({
+        model: studio.key,
+        context_length: 16384,
+      });
       if (state.status !== 200) return new Response("private details", { status: state.status });
       state.models = [state.loaded];
       return Response.json({ type: "llm", instance_id: state.instance, status: "loaded" });
     }
     if (url.pathname === "/v1/chat/completions") {
       state.chats++;
-      const body = JSON.parse(String(init.body));
+      const body = JSON.parse(fetchTextBody(init.body));
       return new Response(
         "data: " +
           JSON.stringify({
@@ -209,6 +213,8 @@ describe("guided LM Studio", () => {
     expect(result.stopReason).toBe("stop");
     expect(request).toHaveBeenCalledTimes(1);
     expect(state.chats).toBe(1);
-    expect(JSON.parse(String(request.mock.calls[0][1].body))).not.toHaveProperty("stream_options");
+    expect(JSON.parse(fetchTextBody(request.mock.calls[0][1].body))).not.toHaveProperty(
+      "stream_options",
+    );
   });
 });

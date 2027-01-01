@@ -70,7 +70,8 @@ export function checkQuotes(task: string, hits: QuoteHit[], followUp?: string): 
       sources.add(citation);
     for (const raw of snippet.split(/(?<=[.!?])\s+|\n/)) {
       const line = raw.trim().replace(/[.!?]$/, "");
-      if (!line || (citation && line === "Source: " + citation)) continue;
+      if (!line || (typeof citation === "string" && citation && line === "Source: " + citation))
+        continue;
       const count = countLine.exec(line);
       if (count) {
         const n = Number(count[1] ?? count[2]);

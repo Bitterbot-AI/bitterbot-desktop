@@ -334,7 +334,7 @@ export function createOllamaStreamFn(
         stream: true,
         // Some Ollama models spend the entire output budget on hidden
         // reasoning by default, even on the 16-token Doctor check.
-        ...(local && model.reasoning === false ? { think: false } : {}),
+        ...(local && !model.reasoning ? { think: false } : {}),
         ...(ollamaTools.length > 0 ? { tools: ollamaTools } : {}),
         options: ollamaOptions,
       };

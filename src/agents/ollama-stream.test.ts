@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fetchTextBody } from "../test-utils/fetch-body.js";
 import {
   createOllamaStreamFn,
   convertToOllamaMessages,
@@ -416,7 +417,7 @@ describe("createOllamaStreamFn", () => {
           ]);
           expect(result.usage).toMatchObject({ input: 16, output: 8, totalTokens: 24 });
           expect(verify.mock.calls).toEqual([[controller.signal], [controller.signal]]);
-          const bodies = request.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+          const bodies = request.mock.calls.map(([, init]) => JSON.parse(fetchTextBody(init.body)));
           expect(bodies).toHaveLength(2);
           expect(bodies[1].messages[0].content).toContain("Original policy");
           expect(bodies[1].messages[0].content).not.toEqual(bodies[0].messages[0].content);
