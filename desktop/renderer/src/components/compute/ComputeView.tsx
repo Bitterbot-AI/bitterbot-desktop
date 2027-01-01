@@ -731,7 +731,12 @@ export function ComputeView() {
                             }}
                           >
                             <span className="block font-medium">
-                              {job.spec.workload.kind === "sha256" ? "SHA-256" : "Embeddings"} ·{" "}
+                              {job.spec.workload.kind === "sha256"
+                                ? "SHA-256"
+                                : job.spec.workload.kind === "workflow"
+                                  ? "CPU workflow"
+                                  : "Embeddings"}{" "}
+                              ·{" "}
                               {job.spec.mode.kind === "private"
                                 ? "Private pool"
                                 : job.spec.mode.kind === "collective"

@@ -20,7 +20,7 @@ const stop = new Set(
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 type Vector = Map<string, number>;
 
-function features(text: string): Vector {
+export function features(text: string): Vector {
   const counts: Vector = new Map();
   for (const term of text
     .normalize("NFKC")
@@ -31,13 +31,13 @@ function features(text: string): Vector {
   }
   return counts;
 }
-function normalize(v: Vector) {
+export function normalize(v: Vector) {
   const norm = Math.hypot(...v.values());
   if (!Number.isFinite(norm)) throw Error("Invalid vector magnitude.");
   if (norm > 0) for (const [k, x] of v) v.set(k, x / norm);
   return v;
 }
-function similarity(a: Vector, b: Vector) {
+export function similarity(a: Vector, b: Vector) {
   let score = 0;
   for (const [key, value] of a) score += value * (b.get(key) ?? 0);
   return score;

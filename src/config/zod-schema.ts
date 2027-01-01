@@ -1386,6 +1386,7 @@ export const BitterbotSchema = z
       .object({
         enabled: z.boolean().optional(),
         autoUseDonated: z.boolean().optional(),
+        autoUseWorkflows: z.boolean().optional(),
         awareness: z
           .object({
             stateBlock: z.boolean().optional(),

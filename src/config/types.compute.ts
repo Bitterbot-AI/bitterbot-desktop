@@ -98,6 +98,8 @@ export type ComputeConfig = {
   enabled?: boolean;
   /** Allow owner workflows to use free community workers for public sources. Off unless explicitly enabled. */
   autoUseDonated?: boolean;
+  /** Separate consent to send shareable numerical inputs and short labels. */
+  autoUseWorkflows?: boolean;
   awareness?: ComputeAwarenessConfig;
   /** Per-pool trust, keyed by pool id. The local pool is implicit. */
   pools?: Record<string, ComputePoolConfig>;

@@ -52,7 +52,7 @@ export type ComputeJobSummary = {
   mode: string;
   /** Pool or project id for private/collective jobs. */
   scope?: string;
-  workload: ComputeWorkloadKind;
+  workload: ComputeWorkloadKind | "workflow";
   items: number;
   attempts: number;
   /** Set when the coordinator reports a worker for the job. */
@@ -241,7 +241,12 @@ export type SoapboxJobLike = {
       | { kind: "paid_usdc"; max_cost_microusdc: number; operator: string }
       | { kind: "private"; pool_id: string }
       | { kind: "collective"; project_id: string };
-    workload: { kind: ComputeWorkloadKind; texts: string[]; model?: string; model_digest?: string };
+    workload: {
+      kind: ComputeJobSummary["workload"];
+      texts: string[];
+      model?: string;
+      model_digest?: string;
+    };
   };
   receipt?: unknown;
   error?: string | null;

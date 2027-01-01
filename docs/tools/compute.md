@@ -135,6 +135,54 @@ What never wakes the agent: worker or GPU count changes, credit changes,
 progress, queue depth, and anything started by the memory system for its own
 use (those jobs are recorded with origin `internal`).
 
+## Automatic workflow compute
+
+Open **Control Center → Settings**, search for **Use donated compute for complex workflows**,
+enable it and save. This permission (`compute.autoUseWorkflows`) starts off and
+is independent of research, hosting and payments. It requires Compute and P2P.
+The agent can call `workflow_compute` up to three times per interactive owner run,
+without asking again. Web search is optional.
+
+Try asking how likely a four-stage process is to finish in 11 minutes given
+independent, uniformly distributed stage durations of 1–3, 2–4, 3–7 and 0–2
+whole minutes. The agent can simulate the total and explain the scheduling risk.
+Or give it a list of tasks and ask it to match them to team specialties.
+
+| Operation | What the agent sends                                                  | What it gets back                                                   |
+| --------- | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Allocate  | Up to 64 integer cost and value pairs and up to four budgets          | One selection per budget, item numbers, total cost and value        |
+| Simulate  | Up to 64 inclusive nonnegative integer ranges and one upper threshold | Count and probability of meeting the target over one million trials |
+| Group     | Short labels for tasks, features or categories                        | Groups of related item numbers                                      |
+| Match     | Short labels for items and candidate targets                          | The nearest target for each item and its similarity score           |
+
+**Donors can read the numbers and labels the agent selects.** Enable this only
+for shareable work. Common sensitive patterns are filtered, but these checks
+cannot identify every private detail. The tool accepts no files, scripts,
+commands, peer addresses or payment options. Turning the setting off stops
+new dispatches and requests cancellation. Already transmitted inputs may remain
+on a donor.
+
+The agent handles the rest of the workflow locally. The gateway selects up to
+four eligible community donors and checks their grants and capabilities again
+before dispatch. The CPU runner in Soapbox rc.12 supports budget optimization
+and simulation in isolated containers. Simulation uses independent discrete
+uniform inputs. Allocation treats each item as optional and selectable once.
+Budgets and item costs must be between 1 and 100,000. Values and range endpoints
+are capped at 1,000,000.
+
+Simulation can use donors for four or more stages with uncertainty. Allocation
+requires at least eight items and either multiple budgets or a largest budget
+times item count of at least 100,000. GPU operations use up to 24 labels of
+3–120 characters each, with at least six distinct labels totaling 80 characters
+for remote work. Compatible older GPU donors can participate.
+
+Small jobs, unavailable donors and invalid results fall back to local computation
+or keyword matching. There is no paid retry. Review **Compute → Batches** to see
+the operation and worker records. The gateway checks numerical ranges, allocation
+feasibility, vector dimensions and reported runtime details. Donor output is
+advisory. These checks cannot prove optimality, simulation accuracy or semantic
+quality.
+
 ## Automatic use of donated GPUs
 
 Enable **Settings → Compute → Automatically use donated compute** on the requesting

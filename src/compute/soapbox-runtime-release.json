@@ -1,8 +1,8 @@
 {
-  "url": "https://github.com/Bitterbot-AI/soapbox/tree/e98faf39619827fbdfa871e1e5f2efa441155ac6/distribution/artifacts",
-  "downloadUrl": "https://raw.githubusercontent.com/Bitterbot-AI/soapbox/e98faf39619827fbdfa871e1e5f2efa441155ac6/distribution/artifacts/soapbox-runtime-0.3.0-rc.11-linux-x64.tar.gz",
-  "filename": "soapbox-runtime-0.3.0-rc.11-linux-x64.tar.gz",
-  "bytes": 4381836,
-  "sha256": "fb703302ac4409dbc69a0451e00d4de64087bee2d6ab6ec92246454a8f479f66",
-  "binarySha256": "0459ad988965b6ee0df40e007e9262c515c013368e81bc3113b2567ee4343076"
+  "url": "https://github.com/Bitterbot-AI/soapbox/tree/40969c51128506008fb8f0f361a467497d3347b4/distribution/artifacts",
+  "downloadUrl": "https://raw.githubusercontent.com/Bitterbot-AI/soapbox/40969c51128506008fb8f0f361a467497d3347b4/distribution/artifacts/soapbox-runtime-0.3.0-rc.12-linux-x64.tar.gz",
+  "filename": "soapbox-runtime-0.3.0-rc.12-linux-x64.tar.gz",
+  "bytes": 4408190,
+  "sha256": "153d7c2006311b321f4e34c5125c2dc9ad1a4cd77988b6f77806cd5ae14b19ad",
+  "binarySha256": "3a82539e044ffb9c5952c274c9750d3c2151aa287afd075cf7402a9e9e81f6ae"
 }

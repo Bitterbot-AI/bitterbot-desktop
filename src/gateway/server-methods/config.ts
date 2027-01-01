@@ -54,8 +54,8 @@ function allowDonationChange(
   respond: RespondFn,
 ): boolean {
   if (
-    after.compute?.autoUseDonated !== true ||
-    before.compute?.autoUseDonated === true ||
+    ((after.compute?.autoUseDonated !== true || before.compute?.autoUseDonated === true) &&
+      (after.compute?.autoUseWorkflows !== true || before.compute?.autoUseWorkflows === true)) ||
     mode === "ui" ||
     mode === "cli"
   )

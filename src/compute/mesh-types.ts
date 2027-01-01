@@ -17,7 +17,9 @@ export type MeshDevice = Omit<DeviceTarget, "expires"> & {
   cpuThreads: number;
   model?: { model: string; digest: string };
 };
+export type WorkflowOperation = "allocate" | "simulate" | "group" | "match";
 export type MeshAccess = {
+  workflowV1?: true;
   pools: string[];
   projects: string[];
   device?: MeshDevice;
@@ -56,6 +58,7 @@ export type ComputeMeshSnapshot = {
     cleared?: { at: number; items: number };
     policyVersion?: number;
     agentDonation?: true;
+    workflow?: WorkflowOperation;
     placement?: DevicePlacement;
     mode?: "private" | "collective";
     scope?: string;

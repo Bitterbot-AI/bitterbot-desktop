@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config/config.js";
-import { automaticDonationsEnabled, computeEnabled } from "../config/feature-switches.js";
+import {
+  automaticDonationsEnabled,
+  automaticWorkflowsEnabled,
+  computeEnabled,
+} from "../config/feature-switches.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SoapboxClient } from "../infra/soapbox-client.js";
 import { registerAgentMesh } from "./donated-runtime.js";
@@ -64,6 +68,7 @@ export async function startComputeMesh(
     backend,
     computeEnabled(cfg.compute),
     () => automaticDonationsEnabled(loadConfig().compute),
+    () => automaticWorkflowsEnabled(loadConfig().compute),
   );
   try {
     await mesh.start();

@@ -785,14 +785,23 @@ export function MeshPanel({
               <div key={b.id} className="min-w-0 space-y-1.5 p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">
-                    {b.kind === "sha256" ? "SHA-256" : "Embeddings"} · {b.items}{" "}
-                    {b.items === 1 ? "input" : "inputs"}
+                    {b.workflow
+                      ? {
+                          allocate: "Budget allocation",
+                          simulate: "Scenario simulation",
+                          group: "Task grouping",
+                          match: "Task matching",
+                        }[b.workflow]
+                      : b.kind === "sha256"
+                        ? "SHA-256"
+                        : "Embeddings"}{" "}
+                    · {b.items} {b.items === 1 ? "input" : "inputs"}
                   </span>
                   <JobStatus status={b.status} />
                 </div>
                 {b.agentDonation && (
                   <p className="text-xs text-ink-secondary">
-                    Automatic agent job · Donated GPU · Free
+                    Automatic agent job · Donated {b.kind === "workflow" ? "CPU" : "GPU"} · Free
                   </p>
                 )}
                 {b.placement && (
@@ -884,7 +893,11 @@ export function MeshPanel({
                     ? (b.mode === "private" ? "Pool · " : "Project · ") + b.scope
                     : "Scope unknown"}{" "}
                   · Free ·{" "}
-                  {b.kind === "embeddings" ? "GPU model " + (b.model ?? "unknown") : "CPU hashes"}
+                  {b.kind === "embeddings"
+                    ? "GPU model " + (b.model ?? "unknown")
+                    : b.kind === "workflow"
+                      ? "Numerical results · Check assumptions"
+                      : "CPU hashes"}
                 </p>
                 {b.status === "failed" && (
                   <p role="status" className="text-sm text-danger">
@@ -919,6 +932,7 @@ export function MeshPanel({
                             text: JSON.stringify(value.result, null, 2),
                             batch:
                               b.kind === "embeddings" &&
+                              !b.workflow &&
                               value.inputs?.length &&
                               value.inputs.length <= 24 &&
                               Array.isArray(value.result?.embeddings)

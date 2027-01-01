@@ -34,6 +34,7 @@ export const FIELD_DEFAULTS: Record<string, unknown> = {
   "compute.enabled": true,
   // src/config/feature-switches.ts (automaticDonationsEnabled) requires explicit opt-in.
   "compute.autoUseDonated": false,
+  "compute.autoUseWorkflows": false,
   // src/compute/awareness/state.ts (resolveComputeStateBlockFromConfig): only `=== false` disables the block.
   "compute.awareness.stateBlock": true,
   // src/compute/awareness/nudges.ts (nudgeCompute): only `=== false` turns nudges off.

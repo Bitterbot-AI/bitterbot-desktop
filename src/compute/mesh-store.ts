@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ComputeDescriptor } from "./mesh-protocol.js";
-import type { DevicePlacement } from "./mesh-types.js";
+import type { DevicePlacement, WorkflowOperation } from "./mesh-types.js";
 
 export type MeshGrant = {
   donationProfile?: string;
@@ -19,6 +19,7 @@ export type MeshBatch = {
   policyVersion?: 1;
   /** Set only by the internal owner workflow. These batches require live donation consent on every send. */
   agentDonation?: true;
+  workflow?: WorkflowOperation;
   placement?: DevicePlacement;
   id: string;
   intent: string;
@@ -28,7 +29,7 @@ export type MeshBatch = {
   status: "running" | "succeeded" | "failed" | "cancelling" | "cancelled";
   mode: "private" | "collective";
   scope: string;
-  kind: "sha256" | "embeddings";
+  kind: "sha256" | "embeddings" | "workflow";
   model?: string;
   digest?: string;
   inputs: string[];

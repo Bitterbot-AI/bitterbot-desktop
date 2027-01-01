@@ -71,6 +71,7 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
 
 const BASE_RELOAD_RULES_TAIL: ReloadRule[] = [
   // Read on each owner run and immediately before each automatic donation send.
+  { prefix: "compute.autoUseWorkflows", kind: "none" },
   { prefix: "compute.autoUseDonated", kind: "none" },
   { prefix: "meta", kind: "none" },
   { prefix: "identity", kind: "none" },
@@ -157,7 +158,8 @@ export function diffConfigPaths(prev: unknown, next: unknown, prefix = ""): stri
   ) {
     // Preserve the leaf rule when this is the first (or last) Compute setting.
     const keys = Object.keys((prev ?? next) as Record<string, unknown>);
-    if (keys.length === 1 && keys[0] === "autoUseDonated") return ["compute.autoUseDonated"];
+    if (keys.length && keys.every((k) => k === "autoUseDonated" || k === "autoUseWorkflows"))
+      return keys.map((k) => "compute." + k);
   }
   if (isPlainObject(prev) && isPlainObject(next)) {
     const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);

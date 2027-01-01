@@ -28,6 +28,7 @@ describe("owner-only tools", () => {
       tool("read"),
       tool("browser"),
       tool("donated_compute"),
+      tool("workflow_compute"),
     ];
     const names = applyOwnerOnlyToolPolicy(tools, false).map((entry) => entry.name);
     expect(names).toEqual(["read"]);

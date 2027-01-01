@@ -30,7 +30,7 @@ export type SoapboxJob = {
     resources?: { cpu_threads: number; memory_mib: number; require_gpu: boolean };
     mode: SoapboxMode;
     workload: {
-      kind: "sha256" | "embeddings";
+      kind: "sha256" | "embeddings" | "workflow";
       texts: string[];
       model?: string;
       model_digest?: string;
@@ -92,7 +92,12 @@ export type SoapboxStatus = {
   active_jobs?: number;
   local_operator?: boolean;
   work_disabled?: boolean;
-  capabilities?: { mesh_admissions?: boolean; exact_executor?: boolean; idle_policy?: boolean };
+  capabilities?: {
+    workflow_v1?: boolean;
+    mesh_admissions?: boolean;
+    exact_executor?: boolean;
+    idle_policy?: boolean;
+  };
   api_version?: number;
   settlement?: string;
   principal?: { id: string; roles: string[]; pools: string[]; projects: string[] };

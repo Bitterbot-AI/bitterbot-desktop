@@ -72,6 +72,7 @@ export const TOOL_GROUPS: Record<string, string[]> = {
 const OWNER_ONLY_TOOL_NAMES = new Set<string>([
   "whatsapp_login",
   "donated_compute",
+  "workflow_compute",
   // High-privilege tools that must never be reachable by non-owner senders
   // (remote channel messages / group members). Each is effectively host RCE or
   // host control: code_interpreter runs code on the host (JS vm + python3),

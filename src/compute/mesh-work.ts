@@ -4,6 +4,7 @@ import type { ComputeMeshService } from "./mesh-service.js";
 import type { MeshBatch } from "./mesh-store.js";
 import type { DeviceTarget, MeshAccess } from "./mesh-types.js";
 import { validIdentity, validDeviceName, sameDevice, fitsDevice } from "./placement.js";
+import { decodeTasks, verifyNumeric } from "./workflow-numeric.js";
 
 export type BatchRequest = Pick<
   MeshBatch,
@@ -41,6 +42,7 @@ export function parseAccess(value: unknown): MeshAccess {
     ...(access.donated === true && access.projects.includes("community")
       ? {
           donated: true,
+          ...(access.workflowV1 === true ? { workflowV1: true as const } : {}),
           ...(access.maxEmbeddingItems === 16 ? { maxEmbeddingItems: 16 as const } : {}),
         }
       : {}),
@@ -53,7 +55,7 @@ export function supportsBatch(
   request: Pick<BatchRequest, "kind" | "model" | "digest">,
 ) {
   if (!peer.accepting || peer.expiresAt <= Date.now() || peer.cpuSlots < 1) return false;
-  if (request.kind === "sha256") return peer.memoryMib >= 256;
+  if (request.kind !== "embeddings") return peer.memoryMib >= 256;
   return (
     peer.gpuSlots > 0 &&
     peer.memoryMib >= 2048 &&
@@ -61,7 +63,7 @@ export function supportsBatch(
   );
 }
 
-export function validateBatch(p: BatchRequest): void {
+export function validateBatch(p: BatchRequest, internalWorkflow = false): void {
   const fields = new Set([
     "intent",
     "mode",
@@ -108,7 +110,7 @@ export function validateBatch(p: BatchRequest): void {
     !["private", "collective"].includes(p.mode) ||
     typeof p.scope !== "string" ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(p.scope) ||
-    !["sha256", "embeddings"].includes(p.kind) ||
+    !(["sha256", "embeddings"].includes(p.kind) || (internalWorkflow && p.kind === "workflow")) ||
     !Array.isArray(p.inputs) ||
     p.inputs.length < 1 ||
     p.inputs.length > 512 ||
@@ -121,6 +123,17 @@ export function validateBatch(p: BatchRequest): void {
     p.peers.some((s) => typeof s !== "string" || !/^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/.test(s))
   )
     throw Error("Invalid batch: choose peers, a scope and 1–512 inputs (32 KiB maximum)");
+  if (p.kind === "workflow") {
+    if (
+      p.model !== undefined ||
+      p.digest !== undefined ||
+      p.placement ||
+      p.mode !== "collective" ||
+      p.scope !== "community"
+    )
+      throw Error("Invalid workflow scope");
+    decodeTasks(p.inputs);
+  }
   if (
     p.kind === "embeddings" &&
     (p.inputs.length > 32 ||
@@ -147,6 +160,8 @@ export function verifyShard(
 ): unknown[] {
   if (!value || typeof value !== "object") throw Error("Missing result");
   const r = value as Record<string, unknown>;
+  if (batch.kind === "workflow")
+    return verifyNumeric(decodeTasks(batch.inputs.slice(offset, offset + count)), r.rows);
   if (batch.kind === "sha256") {
     const expected = batch.inputs
       .slice(offset, offset + count)
@@ -233,7 +248,9 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
           if (
             b.agentDonation &&
             (!access.donated ||
-              s.count > (access.maxEmbeddingItems ?? 1) ||
+              (b.kind === "workflow"
+                ? !access.workflowV1
+                : s.count > (access.maxEmbeddingItems ?? 1)) ||
               !mesh.automaticBatchAllowed(b))
           ) {
             mesh.cancel(b.id);
@@ -382,13 +399,15 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
       else {
         b.status = "succeeded";
         b.result = {
-          [b.kind === "sha256" ? "hashes" : "embeddings"]: rows,
+          [b.kind === "sha256" ? "hashes" : b.kind === "workflow" ? "rows" : "embeddings"]: rows,
           verification:
             b.kind === "sha256"
               ? "recomputed"
-              : b.agentDonation
-                ? "shape_and_reported_runtime_only"
-                : "shape_and_runtime_only_trusted_operators",
+              : b.kind === "workflow"
+                ? "shape_and_feasibility_only"
+                : b.agentDonation
+                  ? "shape_and_reported_runtime_only"
+                  : "shape_and_runtime_only_trusted_operators",
         };
       }
     } else b.status = "failed";

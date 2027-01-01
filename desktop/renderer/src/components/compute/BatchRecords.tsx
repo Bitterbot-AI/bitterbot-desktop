@@ -65,11 +65,13 @@ export function BatchRecords({
         </p>
         <p>
           Review policy ·{" "}
-          {b.agentDonation
-            ? "Automatic public sources"
-            : b.policyVersion === 1
-              ? "Approved pool inputs"
-              : "Legacy or unknown"}
+          {b.workflow
+            ? "Automatic workflow · Free community compute"
+            : b.agentDonation
+              ? "Automatic public sources"
+              : b.policyVersion === 1
+                ? "Approved pool inputs"
+                : "Legacy or unknown"}
         </p>
         {b.digest && <p>Model digest · {b.digest}</p>}
         {b.shards.length === 0 ? (

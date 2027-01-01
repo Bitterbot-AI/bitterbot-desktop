@@ -38,6 +38,15 @@ describe("compute section in the system prompt", () => {
       "Automatic public research",
     );
   });
+  it("offers planning and matching without a web tool only in full owner prompts", () => {
+    const toolNames = ["workflow_compute"];
+    const p = buildAgentSystemPrompt({ ...base, toolNames });
+    expect(p).toContain("Proactively use workflow_compute");
+    expect(p).not.toContain("Automatic public research");
+    expect(buildAgentSystemPrompt({ ...base, toolNames, promptMode: "minimal" })).not.toContain(
+      "Automatic workflow compute",
+    );
+  });
   it("is absent in minimal (subagent) mode", () => {
     const prompt = buildAgentSystemPrompt({
       ...base,

@@ -72,6 +72,7 @@ import {
 import { createTtsTool } from "./tools/tts-tool.js";
 import { createWalletTool } from "./tools/wallet-tool.js";
 import { createWebFetchTool, createWebSearchTool } from "./tools/web-tools.js";
+import { createWorkflowCompute } from "./tools/workflow-compute-tool.js";
 import { createCompleteTool, createPlanTool } from "./tools/workflow-tools.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
@@ -197,6 +198,7 @@ export function createBitterbotTools(options?: {
     config: options?.config,
     sandboxed: options?.sandboxed,
   });
+  const workflow = createWorkflowCompute(options ?? {});
   const research = createDonatedResearch(options ?? {}, webSearchTool);
   const webFetchTool = createWebFetchTool({
     config: options?.config,
@@ -279,6 +281,7 @@ export function createBitterbotTools(options?: {
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,
     }),
+    ...(workflow ? [workflow] : []),
     ...(research ? [research.webSearch, research.tool] : webSearchTool ? [webSearchTool] : []),
     ...(webFetchTool ? [webFetchTool] : []),
     ...(imageTool ? [imageTool] : []),

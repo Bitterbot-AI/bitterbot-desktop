@@ -15,7 +15,7 @@ import {
   type ComputeDescriptor,
 } from "./mesh-protocol.js";
 import { ComputeMeshStore, type MeshBatch, type MeshGrant } from "./mesh-store.js";
-import type { ComputeMeshSnapshot } from "./mesh-types.js";
+import type { ComputeMeshSnapshot, WorkflowOperation } from "./mesh-types.js";
 import {
   advanceBatch,
   parseAccess,
@@ -24,6 +24,7 @@ import {
   type BatchRequest,
 } from "./mesh-work.js";
 import { privateDevice, chooseDevice, sameDevice, type Candidate } from "./placement.js";
+import { decodeTasks } from "./workflow-numeric.js";
 
 export type MeshBackend = {
   networkProfile?: string;
@@ -54,11 +55,12 @@ export class ComputeMeshService {
     private readonly backend: () => MeshBackend | null,
     private readonly enabled = true,
     private readonly automaticConsent: () => boolean = () => false,
+    private readonly workflowConsent: () => boolean = () => false,
   ) {}
-  permitsAutomaticWork(): boolean {
+  permitsAutomaticWork(workflow?: WorkflowOperation): boolean {
     if (this.stopping || !this.enabled) return false;
     try {
-      return this.automaticConsent();
+      return workflow ? this.workflowConsent() : this.automaticConsent();
     } catch {
       return false;
     }
@@ -224,7 +226,7 @@ export class ComputeMeshService {
       permissions: this.store.permissions(),
       payments: "base-sepolia-separate-wallet",
       verification:
-        "CPU recomputed; embeddings checked for shape and pinned runtime, trusted operators only",
+        "Hashes recomputed. Workflow ranges and feasibility checked. Embeddings checked for shape and reported runtime.",
     };
   }
   async checkAccess(peerId: string) {
@@ -447,7 +449,13 @@ export class ComputeMeshService {
           if (method === "compute/v1/access")
             return {
               ok: true,
-              result: { pools: [], projects: ["community"], donated: true, maxEmbeddingItems: 16 },
+              result: {
+                pools: [],
+                projects: ["community"],
+                donated: true,
+                maxEmbeddingItems: 16,
+                ...(this.local?.capabilities?.workflow_v1 ? { workflowV1: true } : {}),
+              },
             };
         }
       }
@@ -472,6 +480,17 @@ export class ComputeMeshService {
           throw Error("Invalid job");
         if (Buffer.byteLength(JSON.stringify(spec)) > 48 * 1024) throw Error("Oversized job");
         const inputs = spec.workload?.texts;
+        if (spec.workload?.kind === "workflow") {
+          if (
+            (grant && !grant.donationProfile) ||
+            !this.local?.capabilities?.workflow_v1 ||
+            spec.resources?.cpu_threads !== 1 ||
+            spec.resources.memory_mib !== 256 ||
+            spec.resources.require_gpu !== false
+          )
+            throw Error("Invalid CPU workflow");
+          decodeTasks(inputs);
+        }
         if (
           !Array.isArray(inputs) ||
           inputs.length > 16 ||
@@ -492,7 +511,7 @@ export class ComputeMeshService {
             spec.mode.kind !== "collective" ||
             spec.mode.project_id !== "community" ||
             spec.target !== undefined ||
-            !["sha256", "embeddings"].includes(spec.workload.kind) ||
+            !["sha256", "embeddings", "workflow"].includes(spec.workload.kind) ||
             !inputs.length ||
             !inputs.every((x) => typeof x === "string")
           )
@@ -582,8 +601,17 @@ export class ComputeMeshService {
   submit(request: BatchRequest): MeshBatch {
     return this.enqueue(request, false);
   }
-  submitDonated(intent: string, inputs: string[], peers: string[], batched = false): MeshBatch {
-    if (!this.permitsAutomaticWork()) throw Error("Automatic community use disabled");
+  submitDonated(
+    intent: string,
+    inputs: string[],
+    peers: string[],
+    batched = false,
+    workflow?: WorkflowOperation,
+  ): MeshBatch {
+    if (!this.permitsAutomaticWork(workflow)) throw Error("Automatic community use disabled");
+    const numeric = workflow === "allocate" || workflow === "simulate";
+    if (numeric && decodeTasks(inputs).some((t) => t.op !== workflow))
+      throw Error("Workflow operation mismatch");
     return this.enqueue(
       {
         intent,
@@ -591,19 +619,27 @@ export class ComputeMeshService {
         peers,
         mode: "collective",
         scope: "community",
-        kind: "embeddings",
-        ...DONATED_MODEL,
+        ...(numeric
+          ? { kind: "workflow" as const }
+          : { kind: "embeddings" as const, ...DONATED_MODEL }),
       },
       true,
       batched,
+      workflow,
     );
   }
-  private enqueue(request: BatchRequest, automatic: boolean, batched = false): MeshBatch {
+  private enqueue(
+    request: BatchRequest,
+    automatic: boolean,
+    batched = false,
+    workflow?: WorkflowOperation,
+  ): MeshBatch {
     if (!this.enabled) throw Error("Compute is disabled");
-    validateBatch(request);
+    validateBatch(request, automatic && !!workflow);
     const old = this.store.batch(request.intent);
     if (old) {
-      if (Boolean(old.agentDonation) !== automatic) throw Error("Submission origin mismatch");
+      if (Boolean(old.agentDonation) !== automatic || old.workflow !== workflow)
+        throw Error("Submission origin mismatch");
       if (old.cleared) throw Error("Batch payload cleared. Create a new submission.");
       if (
         JSON.stringify([
@@ -661,6 +697,7 @@ export class ComputeMeshService {
     const batch: MeshBatch = {
       ...request,
       ...(automatic ? { agentDonation: true as const } : {}),
+      ...(workflow ? { workflow } : {}),
       policyVersion: 1,
       id: randomUUID(),
       createdAt: Date.now(),
@@ -693,14 +730,16 @@ export class ComputeMeshService {
   }
   automaticBatchAllowed(batch: MeshBatch): boolean {
     return (
-      this.permitsAutomaticWork() &&
+      this.permitsAutomaticWork(batch.workflow) &&
       Date.now() < automaticDeadline(batch) &&
       batch.mode === "collective" &&
       batch.scope === "community" &&
-      batch.kind === "embeddings" &&
       !batch.placement &&
-      batch.model === DONATED_MODEL.model &&
-      batch.digest === DONATED_MODEL.digest
+      (batch.workflow === "allocate" || batch.workflow === "simulate"
+        ? batch.kind === "workflow" && batch.model === undefined && batch.digest === undefined
+        : batch.kind === "embeddings" &&
+          batch.model === DONATED_MODEL.model &&
+          batch.digest === DONATED_MODEL.digest)
     );
   }
   cancel(id: string): void {

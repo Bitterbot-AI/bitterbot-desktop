@@ -13,6 +13,9 @@ import {
 describe("diffConfigPaths", () => {
   it("applies requester consent without a restart even on a fresh config", () => {
     const cfg = { compute: { autoUseDonated: true } };
+    const workflows = { compute: { autoUseWorkflows: true } };
+    expect(diffConfigPaths({}, workflows)).toEqual(["compute.autoUseWorkflows"]);
+    expect(buildGatewayReloadPlan(diffConfigPaths(workflows, {})).restartGateway).toBe(false);
     for (const paths of [
       diffConfigPaths({}, cfg),
       diffConfigPaths(cfg, {}),

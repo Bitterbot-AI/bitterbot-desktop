@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
+import { chmod, readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import pin from "../compute/soapbox-runtime-release.json" with { type: "json" };
@@ -27,7 +27,10 @@ export async function managedBinary(directory: string, archive: string) {
   if (sha(stdout) !== pin.binarySha256) throw Error("Invalid bundled Compute binary");
   await mkdir(dest, { mode: 0o700, recursive: true });
   const pending = binary + "." + randomUUID();
-  await writeFile(pending, stdout, { mode: 0o700, flag: "wx" });
+  // The pinned runner must be executable by Docker's unprivileged UID on
+  // a read-only single-file mount. The containing directory remains 0700.
+  await writeFile(pending, stdout, { mode: 0o755, flag: "wx" });
+  await chmod(pending, 0o755);
   await rename(pending, binary);
   return binary;
 }

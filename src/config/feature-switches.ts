@@ -18,6 +18,12 @@ export function dreamEngineEnabled(dream: Toggle): boolean {
   return dream?.enabled !== false;
 }
 
+export function automaticWorkflowsEnabled(
+  compute: { enabled?: boolean; autoUseWorkflows?: boolean } | undefined,
+): boolean {
+  return computeEnabled(compute) && compute?.autoUseWorkflows === true;
+}
+
 /** Permission to consume donated resources is independent of hosting and payments. */
 export function automaticDonationsEnabled(
   compute: { enabled?: boolean; autoUseDonated?: boolean } | undefined,

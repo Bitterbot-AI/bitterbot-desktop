@@ -86,7 +86,8 @@ export function wrapToolsWithCache(
   // the underlying rows, but each tool set must bind its own handles to them.
   const hasResearch = tools.some((t) => t.name === "donated_compute");
   return tools.map((tool) =>
-    hasResearch && (tool.name === "web_search" || tool.name === "donated_compute")
+    tool.name === "workflow_compute" ||
+    (hasResearch && (tool.name === "web_search" || tool.name === "donated_compute"))
       ? tool
       : wrapToolWithCache(tool, cache, scope),
   );

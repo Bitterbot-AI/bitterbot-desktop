@@ -8,7 +8,7 @@ import { tagSensitivity } from "../../memory/guest-access.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
 import { type AnyAgentTool, jsonResult, ToolInputError } from "./common.js";
 
-function safeExcerpt(text: string) {
+export function safeExcerpt(text: string) {
   return (
     tagSensitivity(text) === "normal" &&
     !Array.from(text).some((c) => c < " ") &&

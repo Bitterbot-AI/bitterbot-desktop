@@ -39,6 +39,12 @@ Check the recipients and inputs before approving the batch. Discovery sends
 no workload text. Operators can read the data they process, so use public inputs.
 Availability depends on the donors' worker limits and idle settings.
 
+For planning, simulations, task grouping and matching, enable
+**Settings → Compute → Use donated compute for complex workflows**.
+This separate permission lets the agent send shareable numbers and short
+labels to free community donors. Leave it off for private work.
+[Workflow examples and limits](../tools/compute.md#automatic-workflow-compute).
+
 To let your agent use donated GPUs during multi-source research, enable
 **Settings → Compute → Automatically use donated compute**. It is off by default.
 Donors can see the public search excerpts they receive. The agent can group
