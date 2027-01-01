@@ -138,7 +138,7 @@ it("rejects unrelated keys, commands, identifiers, malformed numbers and unbound
     { ...risk, rows: [[5, 2]] },
     { ...plan, rows: [[1, Infinity]] },
     { ...plan, limits: [100001] },
-    { ...plan, rows: Array(65).fill([1, 1]) },
+    { ...plan, rows: Array.from({ length: 65 }, () => [1, 1]) },
     { ...match, targets: ["user@example.com"] },
     { ...match, items: ["private token"] },
     { ...match, items: ["C:/private/data"] },

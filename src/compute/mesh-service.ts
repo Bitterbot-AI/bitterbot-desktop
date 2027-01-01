@@ -486,7 +486,8 @@ export class ComputeMeshService {
             !this.local?.capabilities?.workflow_v1 ||
             spec.resources?.cpu_threads !== 1 ||
             spec.resources.memory_mib !== 256 ||
-            spec.resources.require_gpu !== false
+            typeof spec.resources.require_gpu !== "boolean" ||
+            spec.resources.require_gpu
           )
             throw Error("Invalid CPU workflow");
           decodeTasks(inputs);

@@ -112,5 +112,5 @@ export async function solveLocal(t: NumericTask, signal?: AbortSignal): Promise<
       selected.push(i + 1);
     }
   }
-  return [best[t.limit]!, t.limit - budget, ...selected.reverse()];
+  return [best[t.limit]!, t.limit - budget, ...selected.toReversed()];
 }
