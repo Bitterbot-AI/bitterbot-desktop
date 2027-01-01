@@ -60,6 +60,17 @@ export function runSetupCommand(
   });
 }
 
+// The container runs as UID 65532. Docker mounts only this public model
+// cache, read-only, below a private 0700 setup directory. An explicit mode
+// after creation also works when the gateway inherits a restrictive umask.
+export async function createSoapboxModelCache(directory: string): Promise<string> {
+  const models = path.join(directory, "models");
+  if (/[\n,]/.test(models)) throw new Error("Unsupported runtime directory");
+  await mkdir(models, { mode: 0o700 });
+  await chmod(models, 0o755);
+  return models;
+}
+
 export class SoapboxSetupRuntime {
   progress: SoapboxSetupStatus["progress"] = {
     state: "idle",
@@ -171,11 +182,9 @@ export class SoapboxSetupRuntime {
     );
     await run("tar", ["-xzf", path.join(directory, "runtime.tar.gz"), "-C", directory]);
     const released = path.join(directory, SOAPBOX_SETUP_RELEASE.filename.replace(/\.tar\.gz$/, ""));
-    const build = path.join(directory, "image"),
-      models = path.join(directory, "models");
-    if (/[\n,]/.test(models)) throw new Error("Unsupported runtime directory");
+    const build = path.join(directory, "image");
+    const models = await createSoapboxModelCache(directory);
     await mkdir(build);
-    await mkdir(models);
     const binary = path.join(released, "bin/soapbox");
     await chmod(binary, 0o700);
     await copyFile(binary, path.join(build, "soapbox"));

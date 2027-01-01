@@ -1,4 +1,4 @@
-import { mkdtemp, rm, open } from "node:fs/promises";
+import { mkdtemp, rm, open, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
@@ -6,7 +6,23 @@ import {
   SOAPBOX_SETUP_RELEASE,
   SoapboxSetupRuntime,
   prepareSoapboxGpuLock,
+  createSoapboxModelCache,
 } from "./soapbox-setup-runtime.js";
+
+it.skipIf(process.platform === "win32")(
+  "keeps the profile private while allowing the isolated runner to traverse a new model mount",
+  async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "soapbox-cache-"));
+    try {
+      const models = await createSoapboxModelCache(home);
+      expect((await stat(models)).mode & 0o777).toBe(0o755);
+      expect((await stat(home)).mode & 0o777).toBe(0o700);
+      await expect(createSoapboxModelCache(home)).rejects.toMatchObject({ code: "EEXIST" });
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
 
 it("allows the runtime to acquire its lock on a fresh operator profile without a wallet", async () => {
   const home = await mkdtemp(path.join(tmpdir(), "soapbox-fresh-operator-"));
