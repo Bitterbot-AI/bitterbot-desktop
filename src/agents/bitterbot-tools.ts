@@ -17,6 +17,7 @@ import { createComputerUseTool } from "./tools/computer-use-tool.js";
 import { createCronTool } from "./tools/cron-tool.js";
 import { createCuriosityResolveTool, createCuriosityStateTool } from "./tools/curiosity-tool.js";
 import { createDeepRecallTool } from "./tools/deep-recall-tool.js";
+import { createDonatedResearch } from "./tools/donated-compute-tool.js";
 import { createDreamSearchTool, createDreamStatusTool } from "./tools/dream-tool.js";
 import {
   createEmotionalAnchorTool,
@@ -196,6 +197,7 @@ export function createBitterbotTools(options?: {
     config: options?.config,
     sandboxed: options?.sandboxed,
   });
+  const research = createDonatedResearch(options ?? {}, webSearchTool);
   const webFetchTool = createWebFetchTool({
     config: options?.config,
     sandboxed: options?.sandboxed,
@@ -277,7 +279,7 @@ export function createBitterbotTools(options?: {
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,
     }),
-    ...(webSearchTool ? [webSearchTool] : []),
+    ...(research ? [research.webSearch, research.tool] : webSearchTool ? [webSearchTool] : []),
     ...(webFetchTool ? [webFetchTool] : []),
     ...(imageTool ? [imageTool] : []),
     createExpandMessageTool(),

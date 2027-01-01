@@ -38,12 +38,20 @@ export function parseAccess(value: unknown): MeshAccess {
   return {
     pools: access.pools,
     projects: access.projects,
-    ...(access.donated === true && access.projects.includes("community") ? { donated: true } : {}),
+    ...(access.donated === true && access.projects.includes("community")
+      ? {
+          donated: true,
+          ...(access.maxEmbeddingItems === 16 ? { maxEmbeddingItems: 16 as const } : {}),
+        }
+      : {}),
     ...(d ? { device: d } : {}),
   };
 }
 
-export function supportsBatch(peer: ComputeDescriptor, request: BatchRequest) {
+export function supportsBatch(
+  peer: ComputeDescriptor,
+  request: Pick<BatchRequest, "kind" | "model" | "digest">,
+) {
   if (!peer.accepting || peer.expiresAt <= Date.now() || peer.cpuSlots < 1) return false;
   if (request.kind === "sha256") return peer.memoryMib >= 256;
   return (
@@ -190,6 +198,10 @@ async function cancelShard(
   s.error = undefined;
 }
 export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Promise<void> {
+  if (b.agentDonation && b.status === "running" && !mesh.automaticBatchAllowed(b)) {
+    mesh.cancel(b.id);
+    return;
+  }
   const pending = b.shards.filter((s) => !["succeeded", "failed", "cancelled"].includes(s.status));
   const selected = pending
     .toSorted((a, c) => (a.lastTriedAt ?? 0) - (c.lastTriedAt ?? 0))
@@ -217,6 +229,17 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
             return;
           }
           const access = parseAccess(await mesh.call(s.peerId, "compute/v1/access", {}));
+          // A previous community grant alone does not establish that this worker is still donating.
+          if (
+            b.agentDonation &&
+            (!access.donated ||
+              s.count > (access.maxEmbeddingItems ?? 1) ||
+              !mesh.automaticBatchAllowed(b))
+          ) {
+            mesh.cancel(b.id);
+            await cancelShard(mesh, b, s);
+            return;
+          }
           const placement = b.placement;
           if (
             placement &&
@@ -361,7 +384,11 @@ export async function advanceBatch(mesh: ComputeMeshService, b: MeshBatch): Prom
         b.result = {
           [b.kind === "sha256" ? "hashes" : "embeddings"]: rows,
           verification:
-            b.kind === "sha256" ? "recomputed" : "shape_and_runtime_only_trusted_operators",
+            b.kind === "sha256"
+              ? "recomputed"
+              : b.agentDonation
+                ? "shape_and_reported_runtime_only"
+                : "shape_and_runtime_only_trusted_operators",
         };
       }
     } else b.status = "failed";

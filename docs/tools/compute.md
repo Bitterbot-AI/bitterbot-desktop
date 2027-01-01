@@ -135,13 +135,43 @@ What never wakes the agent: worker or GPU count changes, credit changes,
 progress, queue depth, and anything started by the memory system for its own
 use (those jobs are recorded with origin `internal`).
 
+## Automatic use of donated GPUs
+
+Enable **Settings → Compute → Automatically use donated compute** on the requesting
+gateway. The setting defaults to off. It needs P2P and Compute. It is independent
+of donating your own machine, paid compute and memory embedding preferences.
+
+For example, ask the agent to compare a set of public articles, group related
+approaches and identify two representative sources to read first. On an owner
+turn the agent can call `donated_compute` after gathering structured
+`web_search` results. The tool accepts only the source IDs issued in this run.
+It never takes free-form inputs, a peer address or a payment mode. Search
+providers that return only a synthesized answer do not provide eligible rows.
+
+- For one analysis per run, the agent can choose up to 24 public excerpts
+  (32 KiB total). It filters common sensitive patterns. Donors can read their
+  assigned titles and snippets. Search queries, links, personal memory, file
+  contents and conversations are excluded from the submission.
+- The gateway tries free GPU capacity for at least four unique excerpts totaling
+  320 characters or more. It selects up to four available donors advertising the
+  pinned MiniLM model and rechecks donation before sending each part.
+- The agent uses the returned vectors to group related results and shortlist
+  sources. The gateway checks dimensions and reported runtime details. These
+  are suggestions, and the agent should verify claims against the sources.
+- Small batches and unavailable capacity use local keyword grouping. An
+  interrupted or invalid job also falls back locally. There is no paid retry.
+  Disabling automatic use stops further dispatch and requests cancellation
+  of outstanding jobs. Already sent data can remain on a donor.
+
+Review the operator records in **Compute → Batches**. Automatic jobs are marked
+separately from batches approved through the manual picker.
+
 ## Starting work from the agent
 
 The agent can use a configured coordinator for a supported step of an owner's
 request. For example, it can estimate the cost of embedding a set of abstracts,
 submit them to a permitted free pool with a matching model, and use the returned
-vectors to group related abstracts. The agent still handles the rest of the task.
-There is no general trigger that distributes an arbitrary complex workflow.
+vectors to group related abstracts. The agent handles the rest of the workflow.
 
 The separate **Compute → Batches** mesh picker checks approved peers and
 offers automatic or named-device placement. It requires review of the current

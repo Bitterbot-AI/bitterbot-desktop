@@ -22,6 +22,7 @@ export type MeshAccess = {
   projects: string[];
   device?: MeshDevice;
   donated?: true;
+  maxEmbeddingItems?: 16;
 };
 /** Browser-safe wire types. Keep runtime/SQLite dependencies out of the desktop bundle. */
 export type ComputeMeshSnapshot = {
@@ -54,6 +55,7 @@ export type ComputeMeshSnapshot = {
     items: number;
     cleared?: { at: number; items: number };
     policyVersion?: number;
+    agentDonation?: true;
     placement?: DevicePlacement;
     mode?: "private" | "collective";
     scope?: string;

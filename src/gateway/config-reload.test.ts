@@ -11,6 +11,22 @@ import {
 } from "./config-reload.js";
 
 describe("diffConfigPaths", () => {
+  it("applies requester consent without a restart even on a fresh config", () => {
+    const cfg = { compute: { autoUseDonated: true } };
+    for (const paths of [
+      diffConfigPaths({}, cfg),
+      diffConfigPaths(cfg, {}),
+      diffConfigPaths(cfg, { compute: { autoUseDonated: false } }),
+    ]) {
+      expect(paths).toEqual(["compute.autoUseDonated"]);
+      expect(buildGatewayReloadPlan(paths).restartGateway).toBe(false);
+    }
+    expect(
+      buildGatewayReloadPlan(
+        diffConfigPaths({}, { compute: { enabled: false, autoUseDonated: true } }),
+      ).restartGateway,
+    ).toBe(true);
+  });
   it("captures nested config changes", () => {
     const prev = { hooks: { gmail: { account: "a" } } };
     const next = { hooks: { gmail: { account: "b" } } };

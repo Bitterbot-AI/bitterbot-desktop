@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { SoapboxClient } from "../infra/soapbox-client.js";
+import { DONATED_MODEL } from "./donated-runtime.js";
 import { type MeshBridge, peerIdForPublicKey } from "./mesh-protocol.js";
 import { ComputeMeshService } from "./mesh-service.js";
 import { ComputeMeshStore } from "./mesh-store.js";
@@ -72,7 +73,12 @@ it("requires opt-in, accepts current mesh identities and only issues community a
     await mesh.setDonation(true);
     expect(service().status().networkDonation).toBe(true);
     expect((await mesh.handle("stranger", "compute/v1/access", {})).ok).toBe(false);
-    expect((await access()).result).toEqual({ donated: true, pools: [], projects: ["community"] });
+    expect((await access()).result).toEqual({
+      donated: true,
+      maxEmbeddingItems: 16,
+      pools: [],
+      projects: ["community"],
+    });
     for (const payload of [
       { mode: { kind: "private", pool_id: "private" } },
       { mode: { kind: "paid" } },
@@ -128,6 +134,40 @@ it("keeps manually revoked peers excluded across network opt-ins", async () => {
     expect((await submit()).ok).toBe(false);
     await mesh.grant(peer, ["private"], []);
     expect((await access()).result).toEqual({ pools: ["private"], projects: [] });
+  } finally {
+    store.close();
+  }
+});
+it("accepts bundled community embeddings only with a pinned model and GPU requirement", async () => {
+  const { mesh, submit, store, request } = fixture();
+  try {
+    await mesh.setDonation(true);
+    const workload = {
+      kind: "embeddings",
+      texts: ["one", "two", "three", "four"],
+      model: DONATED_MODEL.model,
+      model_digest: DONATED_MODEL.digest,
+    };
+    const resources = { cpu_threads: 1, memory_mib: 1024, require_gpu: true };
+    expect((await submit({ workload })).ok).toBe(false);
+    expect(
+      (await submit({ workload: { ...workload, model_digest: "0".repeat(64) }, resources })).ok,
+    ).toBe(false);
+    expect(
+      (
+        await submit({
+          workload: { ...workload, texts: Array.from({ length: 17 }, () => "public") },
+          resources,
+        })
+      ).ok,
+    ).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    expect((await submit({ workload, resources })).ok).toBe(true);
+    expect(request).toHaveBeenCalledWith(
+      "POST",
+      "/v1/jobs",
+      expect.objectContaining({ workload, resources }),
+    );
   } finally {
     store.close();
   }

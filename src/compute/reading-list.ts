@@ -1,4 +1,4 @@
-/** Browser-only processing. No model download, file path, gateway or memory access. */
+/** Pure grouping logic shared by the local reading list and public research workflows. */
 export type ReadingSource = { name: string; text: string };
 export type ReadingDocument = ReadingSource & { id: string; copies: string[] };
 export type ReadingGroup = { label: string; ids: string[] };
@@ -59,7 +59,7 @@ async function documentId(text: string) {
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
-/** External vectors are allowed only when opening an already completed, explicit GPU batch. */
+/** Callers supply vectors only from a completed batch bound to these sources. */
 export async function groupReadingList(
   sources: ReadingSource[],
   vectors?: unknown,

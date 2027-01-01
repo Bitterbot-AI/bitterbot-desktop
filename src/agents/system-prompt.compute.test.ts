@@ -26,6 +26,18 @@ describe("compute section in the system prompt", () => {
     expect(prompt).toContain("You cannot fund, approve or sign a payment");
   });
 
+  it("guides complex research automatically only when both tools are available", () => {
+    const toolNames = ["web_search", "donated_compute"];
+    expect(buildAgentSystemPrompt({ ...base, toolNames })).toContain(
+      "proactively call donated_compute",
+    );
+    expect(buildAgentSystemPrompt({ ...base, toolNames: ["web_search"] })).not.toContain(
+      "Automatic public research",
+    );
+    expect(buildAgentSystemPrompt({ ...base, toolNames, promptMode: "minimal" })).not.toContain(
+      "Automatic public research",
+    );
+  });
   it("is absent in minimal (subagent) mode", () => {
     const prompt = buildAgentSystemPrompt({
       ...base,

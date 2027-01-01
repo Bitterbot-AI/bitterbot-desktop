@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { DONATED_MODEL } from "../compute/donated-runtime.js";
 import SOAPBOX_SETUP_RELEASE from "../compute/soapbox-runtime-release.json" with { type: "json" };
 import { soapboxOperatorEnvironment } from "../infra/soapbox-connection.js";
 import type { SoapboxSetupStatus } from "../infra/soapbox-setup-types.js";
@@ -232,7 +233,7 @@ export class SoapboxSetupRuntime {
         }
       }
       if (!ready) throw new Error("Model runtime did not start");
-      await run("docker", ["exec", name, "/bin/ollama", "pull", "all-minilm:latest"], 600000);
+      await run("docker", ["exec", name, "/bin/ollama", "pull", DONATED_MODEL.model], 600000);
     } finally {
       await this.run("docker", ["rm", "-f", name], undefined, 30000).catch(() => {});
     }
@@ -249,8 +250,8 @@ export class SoapboxSetupRuntime {
         pools: [],
         projects: [],
         memory_mib: 2048,
-        ollama_model: "all-minilm:latest",
-        ollama_digest: "1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef",
+        ollama_model: DONATED_MODEL.model,
+        ollama_digest: DONATED_MODEL.digest,
         max_gpu_temperature_c: 80,
         max_gpu_utilization_pct: 40,
         min_gpu_free_mib: 256,

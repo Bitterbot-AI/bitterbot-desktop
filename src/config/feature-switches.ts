@@ -18,6 +18,13 @@ export function dreamEngineEnabled(dream: Toggle): boolean {
   return dream?.enabled !== false;
 }
 
+/** Permission to consume donated resources is independent of hosting and payments. */
+export function automaticDonationsEnabled(
+  compute: { enabled?: boolean; autoUseDonated?: boolean } | undefined,
+): boolean {
+  return computeEnabled(compute) && compute?.autoUseDonated === true;
+}
+
 /** Daily dream brief: on unless `memory.dreamBrief.enabled` is false. */
 export function dreamBriefEnabled(brief: Toggle): boolean {
   return brief?.enabled !== false;

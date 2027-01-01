@@ -32,6 +32,8 @@ export const FIELD_DEFAULTS: Record<string, unknown> = {
   "monitors.enabled": true,
   // src/agents/tools/compute-tool.ts (createComputeTool): only `=== false` hides the tool.
   "compute.enabled": true,
+  // src/config/feature-switches.ts (automaticDonationsEnabled) requires explicit opt-in.
+  "compute.autoUseDonated": false,
   // src/compute/awareness/state.ts (resolveComputeStateBlockFromConfig): only `=== false` disables the block.
   "compute.awareness.stateBlock": true,
   // src/compute/awareness/nudges.ts (nudgeCompute): only `=== false` turns nudges off.

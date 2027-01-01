@@ -96,6 +96,8 @@ export type ComputeConfig = {
    * an install without a pool spends no tokens on it either way.
    */
   enabled?: boolean;
+  /** Allow owner workflows to use free community workers for public sources. Off unless explicitly enabled. */
+  autoUseDonated?: boolean;
   awareness?: ComputeAwarenessConfig;
   /** Per-pool trust, keyed by pool id. The local pool is implicit. */
   pools?: Record<string, ComputePoolConfig>;

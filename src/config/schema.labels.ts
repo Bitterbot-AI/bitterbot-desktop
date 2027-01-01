@@ -288,6 +288,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "browser.snapshotDefaults.mode": "Browser Snapshot Mode",
   "monitors.enabled": "Monitors: Enabled",
   "compute.enabled": "Compute: Enabled",
+  "compute.autoUseDonated": "Automatically use donated compute",
   "compute.awareness.stateBlock": "Compute: State Block in Prompt",
   "compute.awareness.maxTokens": "Compute: State Block Token Budget",
   "compute.awareness.creditFloor": "Compute: Low Credit Floor",

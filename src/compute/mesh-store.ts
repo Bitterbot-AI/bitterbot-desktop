@@ -17,6 +17,8 @@ export type MeshGrant = {
 export type MeshBatch = {
   /** Newly reviewed pool batches recheck the signed offer before every send. */
   policyVersion?: 1;
+  /** Set only by the internal owner workflow. These batches require live donation consent on every send. */
+  agentDonation?: true;
   placement?: DevicePlacement;
   id: string;
   intent: string;

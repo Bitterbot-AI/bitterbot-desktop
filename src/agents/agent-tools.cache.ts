@@ -82,5 +82,12 @@ export function wrapToolsWithCache(
   cache: ToolCache,
   scope?: string,
 ): AnyAgentTool[] {
-  return tools.map((tool) => wrapToolWithCache(tool, cache, scope));
+  // Public source handles belong to one run. The search provider still caches
+  // the underlying rows, but each tool set must bind its own handles to them.
+  const hasResearch = tools.some((t) => t.name === "donated_compute");
+  return tools.map((tool) =>
+    hasResearch && (tool.name === "web_search" || tool.name === "donated_compute")
+      ? tool
+      : wrapToolWithCache(tool, cache, scope),
+  );
 }

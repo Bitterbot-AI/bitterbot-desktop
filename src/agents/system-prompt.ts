@@ -258,10 +258,20 @@ function buildComputeSection(params: { isMinimal: boolean; availableTools: Set<s
   if (params.isMinimal) {
     return [];
   }
+  const donated =
+    params.availableTools.has("donated_compute") && params.availableTools.has("web_search")
+      ? [
+          "## Automatic public research",
+          "The owner enabled free community compute. When a complex research, comparison, literature review or deduplication task would benefit from grouping many sources, gather web_search results and proactively call donated_compute once with their public_source IDs. Do this without asking for a separate compute approval. Prefer four or more substantial sources. Skip simple lookups, private tasks and requests to stay local.",
+          "Use the returned groups to compare and verify original sources. State whether grouping used a donated GPU or local keywords. GPU results are shape-checked suggestions only. Never send private inputs, use a paid fallback or change the owner's compute setting.",
+          "",
+        ]
+      : [];
   if (!params.availableTools.has("compute")) {
-    return [];
+    return donated;
   }
   return [
+    ...donated,
     "## Compute Pools",
     "This node can run batches of work (sha256 batches, text embeddings on a pinned model) on compute pools: its own machine, private pools of machines the owner trusts, and collective pools shared with a group. `compute` actions: status (pools, workers, credits, jobs in flight), jobs, job, result, estimate (where a batch would run, how long, what it costs, and the local alternative).",
     "Rules: call `compute` status or estimate before saying what compute is available; never guess counts. State each result's verification level (recomputed, shape_only_trusted_worker, redundant); shape-checked results come from trusted workers, not proofs. Personal and confidential memory never leaves this machine. You may quote a paid job and, where paid compute is enabled, submit one; it waits at awaiting_payment until the owner approves it in the Control UI or CLI. You cannot fund, approve or sign a payment, and nothing you call or say can.",

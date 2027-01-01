@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SoapboxJob, SoapboxStatus } from "../infra/soapbox-client.js";
 import { SoapboxClient } from "../infra/soapbox-client.js";
+import { automaticDeadline, DONATED_MODEL, unregisterAgentMesh } from "./donated-runtime.js";
 import {
   COMPUTE_TOPIC,
   COMPUTE_METHODS,
@@ -52,8 +53,20 @@ export class ComputeMeshService {
     readonly store: ComputeMeshStore,
     private readonly backend: () => MeshBackend | null,
     private readonly enabled = true,
+    private readonly automaticConsent: () => boolean = () => false,
   ) {}
+  permitsAutomaticWork(): boolean {
+    if (this.stopping || !this.enabled) return false;
+    try {
+      return this.automaticConsent();
+    } catch {
+      return false;
+    }
+  }
   async start(): Promise<void> {
+    // An interrupted agent turn no longer has a caller waiting for the result.
+    // Fence in-flight shards on recovery, never replay their inputs.
+    for (const batch of this.store.active()) if (batch.agentDonation) this.cancel(batch.id);
     if (!this.enabled) {
       // Retain the receipt store, revocation journal and cancellation transport only.
       for (const batch of this.store.active()) this.cancel(batch.id);
@@ -84,6 +97,7 @@ export class ComputeMeshService {
   }
   async stop(): Promise<void> {
     this.stopping = true;
+    unregisterAgentMesh(this);
     clearInterval(this.timer);
     this.unsub?.();
     await this.cycle;
@@ -431,7 +445,10 @@ export class ComputeMeshService {
         if (method === "compute/v1/access" || method === "compute/v1/submit") {
           if (!this.canDonate(profile, peerId)) throw Error("Current peer required");
           if (method === "compute/v1/access")
-            return { ok: true, result: { pools: [], projects: ["community"], donated: true } };
+            return {
+              ok: true,
+              result: { pools: [], projects: ["community"], donated: true, maxEmbeddingItems: 16 },
+            };
         }
       }
       if (method === "compute/v1/access") {
@@ -458,7 +475,16 @@ export class ComputeMeshService {
         if (
           !Array.isArray(inputs) ||
           inputs.length > 16 ||
-          (spec.workload.kind === "embeddings" && inputs.length !== 1)
+          (spec.workload.kind === "embeddings" &&
+            inputs.length !== 1 &&
+            !(
+              (!grant || grant.donationProfile) &&
+              spec.mode.kind === "collective" &&
+              spec.mode.project_id === "community" &&
+              spec.workload.model === DONATED_MODEL.model &&
+              spec.workload.model_digest === DONATED_MODEL.digest &&
+              spec.resources?.require_gpu === true
+            ))
         )
           throw Error("Invalid batch size");
         if (!grant || grant.donationProfile) {
@@ -554,10 +580,30 @@ export class ComputeMeshService {
     return receipt;
   }
   submit(request: BatchRequest): MeshBatch {
+    return this.enqueue(request, false);
+  }
+  submitDonated(intent: string, inputs: string[], peers: string[], batched = false): MeshBatch {
+    if (!this.permitsAutomaticWork()) throw Error("Automatic community use disabled");
+    return this.enqueue(
+      {
+        intent,
+        inputs,
+        peers,
+        mode: "collective",
+        scope: "community",
+        kind: "embeddings",
+        ...DONATED_MODEL,
+      },
+      true,
+      batched,
+    );
+  }
+  private enqueue(request: BatchRequest, automatic: boolean, batched = false): MeshBatch {
     if (!this.enabled) throw Error("Compute is disabled");
     validateBatch(request);
     const old = this.store.batch(request.intent);
     if (old) {
+      if (Boolean(old.agentDonation) !== automatic) throw Error("Submission origin mismatch");
       if (old.cleared) throw Error("Batch payload cleared. Create a new submission.");
       if (
         JSON.stringify([
@@ -614,6 +660,7 @@ export class ComputeMeshService {
       throw Error("Select online peers with matching capacity and model");
     const batch: MeshBatch = {
       ...request,
+      ...(automatic ? { agentDonation: true as const } : {}),
       policyVersion: 1,
       id: randomUUID(),
       createdAt: Date.now(),
@@ -621,7 +668,14 @@ export class ComputeMeshService {
       result: null,
       shards: [],
     };
-    const size = request.kind === "embeddings" ? 1 : 16;
+    // One isolated launch per donor where possible. Older operators accept
+    // a single embedding input. Manual batch fan-out stays unchanged.
+    const size =
+      automatic && batched
+        ? Math.min(16, Math.ceil(request.inputs.length / request.peers.length))
+        : request.kind === "embeddings"
+          ? 1
+          : 16;
     for (let offset = 0; offset < request.inputs.length; offset += size) {
       const index = batch.shards.length;
       batch.shards.push({
@@ -636,6 +690,18 @@ export class ComputeMeshService {
     this.store.saveBatch(batch);
     this.store.activity("", "batch_submitted", request.inputs.length);
     return batch;
+  }
+  automaticBatchAllowed(batch: MeshBatch): boolean {
+    return (
+      this.permitsAutomaticWork() &&
+      Date.now() < automaticDeadline(batch) &&
+      batch.mode === "collective" &&
+      batch.scope === "community" &&
+      batch.kind === "embeddings" &&
+      !batch.placement &&
+      batch.model === DONATED_MODEL.model &&
+      batch.digest === DONATED_MODEL.digest
+    );
   }
   cancel(id: string): void {
     const batch = this.store.batch(id);

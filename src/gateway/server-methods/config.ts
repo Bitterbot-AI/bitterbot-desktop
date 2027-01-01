@@ -47,6 +47,27 @@ import { parseRestartRequestParams } from "./restart-request.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
 
+function allowDonationChange(
+  before: BitterbotConfig,
+  after: BitterbotConfig,
+  mode: string | undefined,
+  respond: RespondFn,
+): boolean {
+  if (
+    after.compute?.autoUseDonated !== true ||
+    before.compute?.autoUseDonated === true ||
+    mode === "ui" ||
+    mode === "cli"
+  )
+    return true;
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, "Enable automatic use of donated compute in Settings."),
+  );
+  return false;
+}
+
 function requireConfigBaseHash(
   params: unknown,
   snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>,
@@ -260,7 +281,7 @@ export const configHandlers: GatewayRequestHandlers = {
     // keys without duplicating the reload table (PLAN-41 p0-15).
     respond(true, { ...loadSchemaWithPlugins(), reloadRules: listReloadRulesForUi() }, undefined);
   },
-  "config.set": async ({ params, respond }) => {
+  "config.set": async ({ params, respond, client }) => {
     if (!assertValidParams(params, validateConfigSetParams, "config.set", respond)) {
       return;
     }
@@ -272,6 +293,8 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!parsed) {
       return;
     }
+    if (!allowDonationChange(snapshot.config, parsed.config, client?.connect.client?.mode, respond))
+      return;
     await writeConfigFile(parsed.config, writeOptions);
     respond(
       true,
@@ -283,7 +306,7 @@ export const configHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  "config.patch": async ({ params, respond }) => {
+  "config.patch": async ({ params, respond, client }) => {
     if (!assertValidParams(params, validateConfigPatchParams, "config.patch", respond)) {
       return;
     }
@@ -357,6 +380,10 @@ export const configHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    if (
+      !allowDonationChange(snapshot.config, validated.config, client?.connect.client?.mode, respond)
+    )
+      return;
     await writeConfigFile(validated.config, writeOptions);
 
     // Only restart when a changed path actually requires it. Hot/none paths
@@ -426,7 +453,7 @@ export const configHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  "config.apply": async ({ params, respond }) => {
+  "config.apply": async ({ params, respond, client }) => {
     if (!assertValidParams(params, validateConfigApplyParams, "config.apply", respond)) {
       return;
     }
@@ -438,6 +465,8 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!parsed) {
       return;
     }
+    if (!allowDonationChange(snapshot.config, parsed.config, client?.connect.client?.mode, respond))
+      return;
     await writeConfigFile(parsed.config, writeOptions);
 
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } =

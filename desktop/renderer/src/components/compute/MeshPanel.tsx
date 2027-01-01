@@ -790,6 +790,11 @@ export function MeshPanel({
                   </span>
                   <JobStatus status={b.status} />
                 </div>
+                {b.agentDonation && (
+                  <p className="text-xs text-ink-secondary">
+                    Automatic agent job · Donated GPU · Free
+                  </p>
+                )}
                 {b.placement && (
                   <p className="break-all text-xs">
                     {b.placement.name} ·{" "}

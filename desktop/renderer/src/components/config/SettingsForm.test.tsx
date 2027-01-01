@@ -69,6 +69,27 @@ describe("reloadKindForPath", () => {
 });
 
 describe("SettingsForm", () => {
+  it("offers automatic donated compute off by default and changes only requester consent", async () => {
+    const onPatch = vi.fn(async () => true);
+    const path = "compute.autoUseDonated";
+    const label = "Automatically use donated compute";
+    const schema = {
+      uiHints: { [path]: { label, default: false } },
+      schema: {
+        type: "object",
+        properties: {
+          compute: { type: "object", properties: { autoUseDonated: { type: "boolean" } } },
+        },
+      },
+      reloadRules: [{ prefix: path, kind: "none" as const }],
+    };
+    render(<SettingsForm snapshot={SNAPSHOT} schema={schema} saving={false} onPatch={onPatch} />);
+    const toggle = screen.getByRole("switch", { name: label });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onPatch).toHaveBeenCalledWith({ compute: { autoUseDonated: true } }, false);
+  });
   it("renders a toggle for a flipped flag and saves a nested patch", async () => {
     const onPatch = vi.fn(async () => true);
     render(<SettingsForm snapshot={SNAPSHOT} schema={SCHEMA} saving={false} onPatch={onPatch} />);

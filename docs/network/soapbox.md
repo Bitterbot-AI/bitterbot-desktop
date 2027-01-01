@@ -39,6 +39,13 @@ Check the recipients and inputs before approving the batch. Discovery sends
 no workload text. Operators can read the data they process, so use public inputs.
 Availability depends on the donors' worker limits and idle settings.
 
+To let your agent use donated GPUs during multi-source research, enable
+**Settings → Compute → Automatically use donated compute**. It is off by default.
+Donors can see the public search excerpts they receive. The agent can group
+eligible results without a separate approval and fall back to local keyword
+grouping. This does not enable hosting or payments.
+[How automatic use works](../tools/compute.md#automatic-use-of-donated-gpus).
+
 ## Find the right screen
 
 - **P2P Network** shows this node's connections, peer ID, uptime and skill sharing.

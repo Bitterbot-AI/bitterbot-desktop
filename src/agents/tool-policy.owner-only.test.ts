@@ -22,7 +22,13 @@ describe("owner-only tools", () => {
   });
 
   it("removes them for a sender who is not an owner", () => {
-    const tools = [tool("wallet"), tool("a2a_client"), tool("read"), tool("browser")];
+    const tools = [
+      tool("wallet"),
+      tool("a2a_client"),
+      tool("read"),
+      tool("browser"),
+      tool("donated_compute"),
+    ];
     const names = applyOwnerOnlyToolPolicy(tools, false).map((entry) => entry.name);
     expect(names).toEqual(["read"]);
   });

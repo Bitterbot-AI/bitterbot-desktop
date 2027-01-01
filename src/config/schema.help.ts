@@ -191,6 +191,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Run monitors: watches on a page or API that are checked with a plain fetch and wake the agent only when something changes (default: true).",
   "compute.enabled":
     "Give the agent the `compute` tool and a short prompt section about compute pools (default: true). It only takes effect when the Soapbox compute plugin is loaded, and the agent can never fund a paid job itself.",
+  "compute.autoUseDonated":
+    "Let your agent use free community GPUs to group and compare public search results during complex research. Donors can read the public excerpts they process. Requires Compute and P2P. Falls back to local grouping. This never spends money or shares your computer.",
   "compute.awareness.stateBlock":
     "Put a short compute-state block at the end of the prompt when something is actionable: a job in flight, a job waiting on you, a completion the agent has not seen, low credits (default: true). Omitted entirely when nothing is happening, so an idle node pays nothing for it.",
   "compute.awareness.maxTokens":

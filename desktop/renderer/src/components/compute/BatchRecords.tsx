@@ -64,7 +64,12 @@ export function BatchRecords({
           attestation is unavailable here.
         </p>
         <p>
-          Review policy · {b.policyVersion === 1 ? "Approved pool inputs" : "Legacy or unknown"}
+          Review policy ·{" "}
+          {b.agentDonation
+            ? "Automatic public sources"
+            : b.policyVersion === 1
+              ? "Approved pool inputs"
+              : "Legacy or unknown"}
         </p>
         {b.digest && <p>Model digest · {b.digest}</p>}
         {b.shards.length === 0 ? (
