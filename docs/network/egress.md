@@ -173,23 +173,35 @@ not change the default. Model requests still go to the provider you select.
   the store fetches to identify the agent. No card or account details.
 - **Off switch:** `shop.enabled: false`.
 
-## 9. Compute pools (runtime, only with a coordinator configured)
+## 9. Soapbox Compute
 
-- **When:** only when the Soapbox plugin is configured with a coordinator
-  and this node has joined a pool, started a job, or routed a memory
-  embedding batch to a pool worker. A node with no coordinator opens nothing.
-- **Where:** the coordinator URL the plugin is configured with, and the
-  pool's workers through it. The local pool is loopback only.
-- **What:** job specs (hashes to compute, or the texts of memory chunks to
-  embed), job status polls while a job is in flight, and results. Which
-  memory content may leave the machine is decided by the egress policy in
-  [Compute pools](/network/compute): `confidential` never, `personal` only to
-  pools you marked `trusted`, `normal` to any pool. Paid jobs additionally
-  reach the settlement network the coordinator names, only after you approve
-  the quote.
-- **Off switch:** `compute.enabled: false` (everything), or
-  `compute.embeddings.provider: "local"` (memory stays local, the tool
-  remains).
+With P2P and Compute enabled, signed announcements share peer identity,
+capacity, availability and supported model information. Discovery carries
+no job inputs. A requester can use the mesh without a local coordinator.
+Access checks can disclose permissions and private device details to
+authorized peers.
+
+| Path                   | What reaches the operator                                                                                                                | How to control it                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Manual mesh batch      | The selected peers receive their assigned inputs, job metadata, status requests and cancellations.                                       | Review peers and data in **Compute → Batches** before submitting.                             |
+| Automatic workflow     | Eligible community donors receive integer pairs and limits or short labels for grouping and matching.                                    | `compute.autoUseWorkflows` defaults to `false`.                                               |
+| Automatic research     | Eligible donors receive public titles and snippets selected from search results. The search provider receives the query separately.      | `compute.autoUseDonated` defaults to `false`.                                                 |
+| Configured coordinator | The coordinator receives job specifications and inputs, including any memory chunks routed for embedding. Workers receive assigned work. | Set `compute.embeddings.provider` to `"local"` to keep memory embedding jobs on this machine. |
+
+**Operators can read submitted data.** The automatic tools filter common
+sensitive patterns but cannot recognize every private detail. Enable them
+only for shareable work. Switching either off stops new dispatches for that
+tool and requests cancellation. Previously sent data can remain with the
+operator. Both tools use free capacity only.
+
+The [memory embedding policy](/network/compute#memory-embeddings) keeps
+confidential chunks local and restricts personal chunks to trusted pools.
+Paid jobs use a separate coordinator. It sees job inputs before you approve
+funding. Settlement uses Base Sepolia test USDC.
+
+Set `compute.enabled` to `false` to disable Compute. To stop accepting new
+community requests while keeping Compute available, choose **Stop donating**
+in **Compute → Overview**. Review individual grants separately under **Peer access**.
 
 ## Everything else is opt-in
 

@@ -49,6 +49,9 @@ its memory on their disk, its network behavior documented and switchable.
   whether its outputs actually get used ([dream engine](/memory/dream-engine))
 - **Hormonal modulation** — dopamine/cortisol/oxytocin dynamics shape mood,
   risk appetite, and recall ([emotional system](/memory/emotional-system))
+- **[Soapbox Compute](/network/soapbox)** — let the agent use donated CPUs
+  to simulate schedules or GPUs to group public tasks. You decide separately
+  whether to share your own machine.
 - **An experimental economy** (opt-in, off by default, testnet first):
   publish skills, earn USDC, pay for paywalled APIs via x402 micropayments
   ([skills marketplace](/marketplace/skill-marketplace))

@@ -9,22 +9,22 @@ title: "Compute pools"
 
 # Compute pools
 
-A compute pool is a set of machines that run batches of work for each
-other: SHA-256 batches and text embeddings on a pinned model today. This
-node can run its own work locally, send it to a private pool of machines
-you trust, to a collective pool shared with a group, or (when paid compute
-is on) to a paid job the owner funds. The agent knows which pools exist,
-what they cost and when its work finishes ([the compute tool](/tools/compute)).
-This page is the owner's view: the network, the trust model, the settings
-and the controls.
+Soapbox connects computers that can run parts of a job for each other.
+Use a private device, join a collective project, or let the agent use
+free community capacity for specific operations. You can use donated
+compute without hosting a worker. Start with [Soapbox setup](/network/soapbox)
+to choose a role or [the agent guide](/tools/compute) to try a workflow.
 
 ## What connects where
 
-The coordinator and workers are run by the Soapbox plugin, which registers
-the compute backend with the gateway. Nothing here dials out until that
-plugin is configured with a coordinator; a node without one spends no
-tokens and opens no connections for compute. The coordinator URL and every
-pool endpoint are listed in [What this node connects to](/network/egress).
+**Peer network.** With P2P and Compute enabled, gateways exchange signed
+capacity announcements. A requester can use the [mesh](/network/soapbox-compute-mesh)
+without configuring its own coordinator. Each operator runs a coordinator
+and worker. The gateway rechecks eligibility before sending inputs.
+
+**Configured coordinator.** A Soapbox plugin with a coordinator client
+registers a backend for the `compute` tool. The following behavior applies
+to jobs through that backend.
 
 - The gateway polls the coordinator for job status only while a job it
   started is in flight, with backoff, and stops when idle.
@@ -35,6 +35,14 @@ pool endpoint are listed in [What this node connects to](/network/egress).
   wallet details are stripped from the snapshot it sees.
 
 ## Trust and what may leave the machine
+
+Donors can read their assigned inputs. The workflow option sends selected
+numbers or short task labels. The research option sends public search
+excerpts. Neither requires a paid profile or grants access to your machine.
+Only opt in for shareable work. See [outbound connections](/network/egress)
+for the controls and data sent by each path.
+
+### Memory embeddings
 
 Memory governance tags every chunk `normal`, `personal` or `confidential`.
 The egress policy decides which pool trust each class may reach:
@@ -106,16 +114,11 @@ rules and refusal reasons are in
 
 ## Upgrading
 
-Compute awareness is on by default, on new installs and on upgrades alike:
-a config without a `compute` key behaves as `compute.enabled: true`. On a
-node without the Soapbox plugin loaded that means nothing at all. The
-`compute` tool and its prompt section exist only when a backend (the
-plugin with a coordinator) is loaded, the state block renders only when
-something is actionable, the compute block in working memory appears only
-once there is activity, and no connection is opened. An idle upgraded node
-spends no extra tokens and dials nothing new. The Settings form does gain a
-Compute group with every key below on every node, so the switches are
-visible before they matter.
+Compute defaults to enabled on new installs and upgrades. The coordinator
+tool requires a configured backend. The two permissions for automatic use of
+donated capacity default to off, including on upgrades. Enabling research
+leaves workflow permission unchanged. Neither switch starts a worker or
+donates your hardware.
 
 What does change once the plugin is loaded and a pool exists: memory
 embedding batches may route to eligible pool workers under the egress
@@ -132,7 +135,9 @@ Settings form.
 
 | key                                      | default     | what it does                                                                                   |
 | ---------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------- |
-| `compute.enabled`                        | `true`      | The one kill switch: tool, prompt section, state block, pool embeddings, paid path.            |
+| `compute.enabled`                        | `true`      | Master switch for Compute, including both automatic donation tools.                            |
+| `compute.autoUseWorkflows`               | `false`     | Allow free CPU planning and simulations and GPU grouping and matching in owner chats.          |
+| `compute.autoUseDonated`                 | `false`     | Allow free GPU analysis of public search results in owner chats.                               |
 | `compute.awareness.stateBlock`           | `true`      | Render the `<compute-state>` block in the prompt's volatile tail when something is actionable. |
 | `compute.awareness.maxTokens`            | `120`       | Token budget for that block.                                                                   |
 | `compute.awareness.creditFloor`          | `10`        | Below this many credits the block says so.                                                     |

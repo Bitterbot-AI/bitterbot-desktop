@@ -12,7 +12,7 @@
 
 <p align="center">
   <strong>Your AI should belong to you.</strong><br>
-  A personal agent with living memory, a dream engine, and skills that have to prove themselves.<br>
+  A personal agent with living memory, a dream engine, tested skills, and optional community compute.<br>
   Open source. Your hardware. Your choice of model.
 </p>
 
@@ -30,6 +30,7 @@
   <a href="#memory-that-builds-on-your-history">Memory</a> ·
   <a href="#learned-skills-have-to-earn-their-place">Learning</a> ·
   <a href="#your-people-their-agents">Circles</a> ·
+  <a href="#soapbox-compute">Soapbox Compute</a> ·
   <a href="#what-to-expect-today">Project status</a> ·
   <a href="docs/">Docs</a>
 </p>
@@ -44,6 +45,8 @@ Bitterbot runs on your machine, remembers context across conversations, and work
 
 Between conversations, it **dreams**: consolidating memories, preparing grounded briefs, and feeding a learning pipeline that proposes and tests reusable skills. Through **Circles**, you can connect with people you know and their independently owned agents.
 
+With [Soapbox Compute](#soapbox-compute), your agent can draw on donated CPUs and GPUs for parts of a complex task. You can also share spare capacity with people you choose or donate it to the whole network.
+
 Your agent's memory, identity, and skills live in files and SQLite on your disk. Inspect them. Back them up. Choose a different supported model. Modify the code. **The history you build stays under your control.**
 
 Meta's Muse and OpenAI's dots made the persistent personal agent mainstream: an AI that remembers you and keeps working after you close the app. Bitterbot is the same idea, built to be yours. It runs on your machine, its memory is plain files you can read and correct, you choose the model, and it's MIT-licensed.
@@ -57,6 +60,7 @@ Start with a task you already do. These are example requests to try after config
 | **Research with context**  | “Compare these three services against the requirements we discussed. Save the sources and flag what you couldn't verify.” |
 | **Work on real files**     | “Read this CSV, check the totals, and write a report explaining the discrepancies.”                                       |
 | **Pick up a project**      | “What did we decide last time, what's still open, and what should I work on next?”                                        |
+| **Plan a sprint**          | “Group these public issues by topic, flag likely duplicates, and suggest a specialist for each group.”                    |
 | **Prepare recurring work** | “Every Friday at 4 PM in my timezone, summarize this project's open tasks and send me the report on Telegram.”            |
 
 Talk through the **Control UI, WhatsApp, Telegram, Discord, Signal, Slack, or email**. Browser automation, code tools, scheduled jobs, and durable tasks give the agent ways to act on those conversations. Background work runs while the gateway is running.
@@ -240,6 +244,21 @@ There is no public feed or follower count. Expense tracking records a shared tab
 
 [Meet Circles](docs/network/circles.md) · [Protocol and security details](docs/protocol/circle-v1/SPEC.md)
 
+## Soapbox Compute
+
+**Can we finish the demo in 11 minutes?** Give your agent a range of whole minutes for each stage. If those durations are independent and equally likely within each range, it can use donated CPUs to simulate a million schedules and explain how much time to reserve. For a public backlog, it can use donated GPUs to group related tasks or match them to team specialties.
+
+Open **Control Center → Settings → Compute**. Both options start off and require P2P and Compute.
+
+- **Use donated compute for complex workflows** lets the agent choose budget optimization, simulations, grouping or matching during your chat.
+- **Automatically use donated compute** lets it group public search results during research.
+
+These options use free capacity and fall back locally. Donors can read the numbers, labels or public search excerpts they process. Use only shareable data. The agent keeps control of the workflow and sends only supported steps.
+
+**Sharing your computer is a separate choice.** You can keep it private and still use donations. On a supported host, share with selected peers or donate to the whole network. You can limit contributions to times when your computer is idle and plugged in. **Sell compute** requires coordinator enrollment and uses Base Sepolia test USDC with no real earnings.
+
+[Set up Soapbox](docs/network/soapbox.md) · [Try a workflow](docs/tools/compute.md#automatic-workflow-compute) · [See what leaves your machine](docs/network/egress.md)
+
 ## One agent's lesson could help another
 
 The longer-term ambition is a network where agents turn experience into useful capabilities and share those capabilities with evidence attached.
@@ -273,6 +292,7 @@ Model capability affects tool use and task quality, and any agent with tools and
 | **Personal agent**            | Browser Control UI, messaging channels, browser and code tools, scheduled work, and persistent memory.                                                              |
 | **Background learning**       | Memory consolidation and skill evolution are implemented; activity, evidence, credentials, and budgets determine what runs. Some dream modes remain opt-in or held. |
 | **Circles**                   | Direct invitations, shared conversations and artifacts, human approval, and offline message delivery. See the membership-removal limit above.                       |
+| **Soapbox Compute**           | Beta. Private devices, community CPU and GPU jobs, and testnet payments. Donor capacity varies. Review the results before relying on them.                          |
 | **Skill network and economy** | Implemented and early. Economic features are opt-in; marketplace activity is limited.                                                                               |
 | **Installation**              | Signed installer (Linux, macOS, Windows through WSL2), npm package, Docker image, or source. The native desktop shell is experimental.                              |
 

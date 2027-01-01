@@ -1,5 +1,5 @@
 ---
-summary: "The `compute` tool: what the agent knows about compute pools, what it can ask, and what it can never do (fund a paid job)"
+summary: "Let your agent use donated CPUs and GPUs, inspect pools and submit supported free jobs."
 read_when:
   - You want to know what the agent sees about Soapbox compute pools
   - You are deciding whether to turn the compute surface off
@@ -8,6 +8,11 @@ title: "compute"
 ---
 
 # compute
+
+For help during an owner chat, choose [automatic workflows](#automatic-workflow-compute)
+or [public research](#automatic-use-of-donated-gpus). These are two independent
+permissions for the P2P mesh. They work without a coordinator on the requester.
+See [Soapbox setup](/network/soapbox) for hosting and private devices.
 
 The `compute` tool is how the agent knows that this node can run batches of
 work on compute pools, and what those pools are doing right now. It is the
@@ -24,9 +29,9 @@ Two conditions, both required:
 - A compute backend is loaded. The Soapbox compute plugin registers one when
   it starts in pilot, participant or local-operator mode (anything with a
   coordinator client). Setup-only mode, the default on a fresh install before
-  a role is chosen, registers nothing. Without a backend there is no tool and
-  no prompt section, so a node with no pool spends no tokens on compute
-  awareness. The coordinator principal determines access to free jobs.
+  a role is chosen, registers no coordinator backend. Without a backend the
+  `compute` tool and its pool awareness section are absent.
+  The coordinator principal determines access to free jobs.
   The built-in local operator has submitter access to its own pools.
   A worker-only principal cannot submit. Operators cannot fund buyer jobs.
 
@@ -141,12 +146,17 @@ Open **Control Center → Settings**, search for **Use donated compute for compl
 enable it and save. This permission (`compute.autoUseWorkflows`) starts off and
 is independent of research, hosting and payments. It requires Compute and P2P.
 The agent can call `workflow_compute` up to three times per interactive owner run,
-without asking again. Web search is optional.
+without asking again. Web search is optional. With the default chat tool
+list, the agent sees the tool on the first turn. Explicit tool restrictions
+still apply. Guests, heartbeats, scheduled jobs and subagents do not get
+automatic access.
 
 Try asking how likely a four-stage process is to finish in 11 minutes given
 independent, uniformly distributed stage durations of 1–3, 2–4, 3–7 and 0–2
 whole minutes. The agent can simulate the total and explain the scheduling risk.
-Or give it a list of tasks and ask it to match them to team specialties.
+Or ask it to group a public backlog and flag likely duplicates. For grouping,
+the worker receives only task labels. Matching also needs the list of
+candidate specialties. The agent interprets the results in your chat.
 
 | Operation | What the agent sends                                                  | What it gets back                                                   |
 | --------- | --------------------------------------------------------------------- | ------------------------------------------------------------------- |

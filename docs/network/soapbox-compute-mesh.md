@@ -1,3 +1,8 @@
+---
+title: "Compute mesh architecture"
+summary: "How gateways discover capacity, select eligible workers, check grants and recover interrupted batches."
+---
+
 # Soapbox Compute over the Bitterbot mesh
 
 Compute discovery requires P2P and an enabled Compute service. Operators can donate to the
@@ -10,6 +15,27 @@ Each batch under **Compute → Batches → Batch activity** shows when it was su
 when it completed, failed or was cancelled, and how long it took. A running batch shows
 its elapsed time instead. Times are in the browser's local time zone. Batches that
 finished before this was recorded show only the submitted time.
+
+## How the gateway chooses a worker
+
+| Request                     | Who chooses                                                                           | What happens if the worker is unavailable                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Manual community batch      | **Find donated compute** offers up to 16 peers for your review.                       | Refresh access and review the available peers.                                                             |
+| Private named device        | You select one authorized device and verify its identity.                             | Retries stay on that device. A changed device or policy requires review.                                   |
+| Private automatic placement | The gateway ranks the checked devices. You review its choice.                         | The approved batch stays bound to the selected device.                                                     |
+| Automatic community work    | The agent chooses an eligible step. The gateway selects up to four compatible donors. | Missing capacity or invalid results trigger local computation or keyword grouping. There is no paid retry. |
+
+Private placement considers permission, resources, queue and the pinned
+model. It uses recent comparable timings when available. See
+[private placement](./soapbox.md#choose-where-a-private-batch-runs).
+
+[Research and workflows have separate opt-ins](./soapbox.md#use-donated-compute).
+The gateway filters fresh offers by workload, memory and model, ranks
+candidates by locally observed reliability and available slots, then checks
+current donation grants for the `community` project. It rechecks permission
+and capacity before dispatch. Only one automatic batch runs per gateway
+at a time. Turning off permission requests cancellation. On restart, the
+gateway cancels interrupted automatic batches to avoid replaying inputs.
 
 ## Before sending a batch
 
@@ -111,12 +137,20 @@ machinery; there is no second DHT, blockchain, wallet or publicly exposed coordi
 
 ### Distributed workloads
 
-Private and collective batches are partitioned into CPU SHA-256 shards (up to 16 inputs)
+Manual private and collective batches are partitioned into CPU SHA-256 shards (up to 16 inputs)
 or pinned GPU embedding shards (one input). Results are returned in original input order.
 Limits are 512 CPU inputs or 32 GPU inputs, 32 KiB of total input, 16 selected peers and
 16 active batches. Batches advance in round-robin order, with at most four outbound
 shard steps in flight. CPU shards reserve 256 MiB; the current embedding adapter reserves
 2 GiB of host memory for its isolated model runtime, independently of GPU VRAM.
+
+Automatic research and workflow tools use the same batch journal. Eligible
+GPU donors can embed up to 16 inputs per shard. Older compatible donors
+take one at a time. The gateway groups or matches the returned vectors.
+CPU workflow donors must advertise `workflow_v1`. An allocation request has
+one task per budget. A simulation splits one million trials into four
+repeatable streams. The gateway combines the counts. Only the automatic
+workflow tool can submit these numerical batches through the mesh.
 
 The durable journal records intent before submission. Retries after a timeout or restart
 reuse the same coordinator idempotency key. An ambiguous submission stays on its original
@@ -124,7 +158,9 @@ peer, avoiding duplicate work elsewhere. The runtime handles worker lease retrie
 that coordinator. Preflight failure alone is not a submission attempt; such work
 cancels locally. Sent or ambiguous work stays pending while a peer is offline and
 retries cancellation only. The buyer validates the returned intent/job binding before
-accepting acknowledgement. CPU results are recomputed by the buyer.
+accepting acknowledgement. The buyer recomputes SHA-256 results. It checks
+numerical bounds, item indices and budget feasibility for workflow results.
+These checks cannot establish optimality or simulation accuracy.
 GPU results receive shape and pinned-runtime checks and still require trusted operators.
 
 An isolated GPU worker acquires the host GPU reservation before registering its capacity
@@ -260,9 +296,9 @@ the skill network while rejecting `bitterbot/compute/v1` with an error such as
 The current resolver prefers the bundled release binary, then the installed
 sidecar, and uses local Cargo builds only as a fallback. An explicit
 `p2p.orchestratorBinary` still takes priority, including for intentional development
-builds; update or remove an outdated override when upgrading. Releases bundle
-the verified 0.2.4 sidecar; from v1.12.0 they pin Soapbox rc10 for new Linux x64
-operator setups (v1.10.0 through v1.11.0 pinned rc5).
+builds. Update or remove an outdated override when upgrading. The current
+Linux x64 build pins Soapbox 0.3.0-rc.12 for managed operators. Check the
+worker capabilities separately from the orchestrator version.
 
 Set `p2p.orchestratorBinary` to a versioned, signature-verified compatible release
 binary (0.2.4 supports the Compute topic and descriptor signer), then restart the
@@ -274,4 +310,5 @@ remain visible independently of background polling.
 Verify discovery with a separate peer receiving a fresh, valid signed descriptor.
 The panel's advertised GPU total counts discovered remote peers, so it can be zero
 on the operator itself even when that operator is advertising a GPU. Discovery
-does not grant workload access: existing pool/project approval is still required.
+alone grants no workload access. The operator must allow the private pool
+or project, or enable network donation for the free community project.

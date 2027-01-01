@@ -90,6 +90,20 @@ the gateway restarts during setup, the page reconnects and starts setup again
 by itself; anything already saved (such as a key) is kept and offered again.
 Details: [`bitterbot onboard`](/cli/onboard).
 
+### Sharing spare capacity
+
+The browser wizard ends with **Share this computer’s spare capacity? (Optional)**.
+Choose **Keep private** to skip hosting. **Donate to the network** opens setup
+for the free community pool. **Sell compute** opens enrollment with a paid
+coordinator for Base Sepolia test USDC, which has no cash payout. Review and
+confirm in **Compute** before sharing. You can revisit this choice there later.
+
+You can use donated capacity while keeping your computer private. With P2P
+enabled, open **Settings → Compute** and choose [automatic workflows](/tools/compute#automatic-workflow-compute)
+or [public research](/tools/compute#automatic-use-of-donated-gpus). Both start
+off. Donors can read the inputs they receive. See [Soapbox setup](/network/soapbox)
+for private sharing, idle limits and supported hosts.
+
 <Note>
 An OpenAI key is saved to `~/.bitterbot/.env` (mode 0600). The gateway loads
 that file without overriding its own environment, so an `OPENAI_API_KEY`

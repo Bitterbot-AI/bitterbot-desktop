@@ -1,20 +1,26 @@
 ---
-summary: "Set up Compute buyers and GPU operators in the integrated release"
+summary: "Use donated CPUs and GPUs, choose a private device, or share a worker with the network."
 read_when:
+  - Choosing whether to use, donate or sell compute
   - Installing Compute or setting up a buyer or GPU operator
 title: "Soapbox Compute"
 ---
 
 # Soapbox Compute
 
-Open **Control Center → Compute** to review jobs and manage workers. This public beta
-runs approved CPU hashing and GPU embedding workloads. Private and collective
-work uses the Bitterbot P2P mesh. Paid single jobs use a coordinator and
+Open **Control Center → Compute** to review jobs and manage workers. This beta
+supports CPU hashing, budget optimization, simulations and GPU embeddings
+for grouping and matching. Private and collective work uses the Bitterbot
+P2P mesh. Paid single jobs use a coordinator and
 **Base Sepolia test USDC only (chain 84532)**, with a separate Compute wallet.
 Mainnet settlement and paid P2P batches are not available in this beta.
 
 Opening Compute does not start a worker or fund a job. Operator activation,
 peer access and each payment require deliberate actions in the UI.
+
+**Just want help with a task?** You can [use donated compute](#use-donated-compute)
+while keeping your own computer private. To contribute, choose who can use
+your computer and [set idle limits](#device-name-and-idle-contribution).
 
 ## Choose how to share
 
@@ -34,10 +40,16 @@ Opening a form leaves existing settings unchanged.
 - For invitation-only sharing, choose **Share this computer → Selected peers**,
   then use **Peer access** to grant individual permissions.
 
-To use free capacity, open **Use another computer → Find donated compute**.
+## Use donated compute
+
+For a batch you review yourself, open **Use another computer → Find donated compute**.
 Check the recipients and inputs before approving the batch. Discovery sends
 no workload text. Operators can read the data they process, so use public inputs.
 Availability depends on the donors' worker limits and idle settings.
+
+For automatic use, enable P2P and Compute. Both permissions below start off.
+They allow separate kinds of work in owner chats without asking again for
+each step. Neither spends money. Check **Compute → Batches** for remote jobs.
 
 For planning, simulations, task grouping and matching, enable
 **Settings → Compute → Use donated compute for complex workflows**.
@@ -90,9 +102,11 @@ source checkout is unnecessary. The older Soapbox rc4/rc5/rc6 overlays are for
 their recorded Bitterbot versions and must not be installed over an integrated
 release.
 
-Releases up to v1.11.0 bundle Soapbox rc5 for new Linux x64 operator setups;
-v1.12.0 and later bundle rc10, which adds durable cancellation, revocation recovery
-and readiness checks (see [Permission changes and revocation](#permission-changes-and-revocation)).
+The current Linux x64 build pins Soapbox **0.3.0-rc.12**. Its managed
+operators advertise `workflow_v1` for community CPU workflows. Older
+compatible GPU operators can still serve embedding requests. The earlier
+rc.10 release added [revocation recovery](#permission-changes-and-revocation)
+and rc.11 introduced named devices and idle limits.
 
 Existing installs upgrade with `bitterbot update` or the in-app update; the
 previous app version is retained for rollback. The native Tauri installer is
@@ -129,12 +143,14 @@ explicit `X.Y.Z-beta.N` version and never replaces latest.
 
 ## Choose how to use Compute
 
-| Use                                     | Setup                                                                      | Wallet                                                   |
-| --------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Buy private or collective work over P2P | Enable P2P; ask an operator to grant your peer access                      | None                                                     |
-| Host a private or collective GPU pool   | Enable the local GPU operator; grant selected peers access                 | None                                                     |
-| Buy a paid test job                     | Create a Compute test wallet and import a buyer enrollment                 | Separate Base Sepolia account                            |
-| Earn test USDC as an operator           | Connect to an existing paid coordinator and import its operator enrollment | Public Base Sepolia payout address; no buyer signing key |
+| Use                                              | Setup                                                                      | Wallet                                                   |
+| ------------------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Use free community capacity                      | Enable P2P and Compute, then review a batch or opt into automatic use      | None                                                     |
+| Use a private pool or an invitation-only project | Enable P2P and request access from an operator                             | None                                                     |
+| Donate to the whole network                      | Activate a managed operator and confirm **Donate to the network**          | None                                                     |
+| Host a private or collective GPU pool            | Enable the local GPU operator; grant selected peers access                 | None                                                     |
+| Buy a paid test job                              | Create a Compute test wallet and import a buyer enrollment                 | Separate Base Sepolia account                            |
+| Earn test USDC as an operator                    | Connect to an existing paid coordinator and import its operator enrollment | Public Base Sepolia payout address; no buyer signing key |
 
 A release download does not provide a public paid coordinator or enrollment.
 The coordinator owner supplies the scoped enrollment for paid tests. Never
@@ -219,7 +235,7 @@ and container cleanup. A signal expires after eight seconds. Jobs reserve
 five-second blocks against the UTC daily budget. Model checks and warmup
 are subject to the idle gate but do not count toward job minutes.
 
-The bundled rc.11 coordinator and worker use the existing operator directory,
+The current coordinator and worker use the existing operator directory,
 credentials, model, GPU lock and isolated image. Back up the operator database
 before upgrading. Managed databases migrate to schema 3 and require a backup
 restore for older coordinators. Docker service installation remains separate.
@@ -366,8 +382,10 @@ the gateway state and separate Compute wallet identity before moving machines.
 
 The beta exposes signed capacity discovery, explicit admission, encrypted peer
 submission and durable private/collective batches. Announced capacity is
-self-reported. CPU results are recomputed; GPU results have shape and pinned
-runtime checks and require trusted operators. Current workloads pool batch
+self-reported. The requester recomputes hashes, checks simulation counts
+and verifies that proposed selections fit their budgets. Those checks cannot
+prove accuracy or optimality. GPU results have shape and pinned runtime
+checks and require trusted operators. Current workloads pool batch
 throughput; they do not combine GPU memory into a single device.
 
 The release notes record the checks actually run on the packaged build.
