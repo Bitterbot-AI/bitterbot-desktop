@@ -26,8 +26,9 @@ Two conditions, both required:
   coordinator client). Setup-only mode, the default on a fresh install before
   a role is chosen, registers nothing. Without a backend there is no tool and
   no prompt section, so a node with no pool spends no tokens on compute
-  awareness. Operator-role nodes get a read-only backend: the agent can see
-  jobs and workers but never submits paid work or funds a job from them.
+  awareness. The coordinator principal determines access to free jobs.
+  The built-in local operator has submitter access to its own pools.
+  A worker-only principal cannot submit. Operators cannot fund buyer jobs.
 
 Turn the whole surface off with:
 
@@ -135,6 +136,18 @@ progress, queue depth, and anything started by the memory system for its own
 use (those jobs are recorded with origin `internal`).
 
 ## Starting work from the agent
+
+The agent can use a configured coordinator for a supported step of an owner's
+request. For example, it can estimate the cost of embedding a set of abstracts,
+submit them to a permitted free pool with a matching model, and use the returned
+vectors to group related abstracts. The agent still handles the rest of the task.
+There is no general trigger that distributes an arbitrary complex workflow.
+
+The separate **Compute → Batches** mesh picker checks approved peers and
+offers automatic or named-device placement. It requires review of the current
+destination and inputs. The agent tool has no action for that submission.
+Idle-only contribution controls when a worker runs. It grants no access to
+other devices.
 
 On an owner turn, and only when the node's backend supports it, the tool
 also offers:

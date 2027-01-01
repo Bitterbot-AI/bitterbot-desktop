@@ -58,7 +58,7 @@ export function registerLocalOperator(
       });
     }
   });
-  // PLAN-57: a read-only compute view for the agent; operators never fund.
+  // The managed principal can submit free local jobs. Operators cannot fund purchases.
   // The pools only this box's worker serves are `local`: embeddings of every
   // governance class may use the owner's own GPU.
   attachComputeAwareness(api, {
