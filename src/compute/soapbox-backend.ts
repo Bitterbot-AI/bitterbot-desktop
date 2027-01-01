@@ -18,6 +18,7 @@
 import type { BitterbotConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions/main-session.js";
 import type { WalletConfig } from "../config/types.wallet.js";
+import { checkSoapboxFundingChain } from "../infra/soapbox-base.js";
 import type {
   SoapboxClient,
   SoapboxJob,
@@ -86,6 +87,7 @@ function isNotFound(err: unknown): boolean {
 }
 
 function quoteFromPayment(jobId: string, payment: SoapboxPaymentQuote): ComputeQuote {
+  checkSoapboxFundingChain(payment.chain_id);
   const amountUsdc = payment.amount_microusdc / 1_000_000;
   const network = `eip155:${payment.chain_id}`;
   return {

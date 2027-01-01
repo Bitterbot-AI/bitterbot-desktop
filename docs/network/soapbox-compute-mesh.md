@@ -297,7 +297,7 @@ The current resolver prefers the bundled release binary, then the installed
 sidecar, and uses local Cargo builds only as a fallback. An explicit
 `p2p.orchestratorBinary` still takes priority, including for intentional development
 builds. Update or remove an outdated override when upgrading. The current
-Linux x64 build pins Soapbox 0.3.0-rc.12 for managed operators. Check the
+Linux x64 build pins Soapbox 0.3.0-rc.13 for managed operators. Check the
 worker capabilities separately from the orchestrator version.
 
 Set `p2p.orchestratorBinary` to a versioned, signature-verified compatible release

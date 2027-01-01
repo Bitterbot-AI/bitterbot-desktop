@@ -404,9 +404,22 @@ export function createWalletService(
 
   return {
     async fundSoapbox(quote) {
+      const { checkSoapboxFundingChain } = await import("../infra/soapbox-base.js");
+      checkSoapboxFundingChain(quote.chain_id);
       const { fundSoapboxEscrow, validateSoapboxQuote } = await import("./soapbox-payment.js");
-      if (network !== "base-sepolia")
+      if (network !== (quote.chain_id === 8453 ? "base" : "base-sepolia"))
         throw new Error("Soapbox funding requires the Base Sepolia wallet");
+      if (
+        network === "base" &&
+        (authentication?.accountName !== "bitterbot-compute-base" ||
+          !authentication.expectedAddress ||
+          !config.cdpApiKeyId ||
+          !config.cdpApiKeySecret ||
+          !authentication.walletSecret ||
+          perTxCap > 1 ||
+          dailyLimit > 10)
+      )
+        throw Error("Dedicated capped Compute signer required");
       // Funding needs only CDP signing, without loading AgentKit's action integrations.
       const { CdpClient } = await import("@coinbase/cdp-sdk");
       const apiKeyId = config.cdpApiKeyId ?? process.env.CDP_API_KEY_ID;
@@ -438,7 +451,7 @@ export function createWalletService(
             (
               await cdp.evm.sendTransaction({
                 address: account.address,
-                network: "base-sepolia",
+                network,
                 transaction,
               })
             ).transactionHash,

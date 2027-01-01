@@ -62,6 +62,42 @@ function options() {
   };
 }
 describe("Compute escrow funding sequence", () => {
+  it("keeps mainnet locked before RPC, reservation or signing despite operator overrides", async () => {
+    const request = options();
+    request.quote.chain_id = 8453;
+    request.quote.token = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+    request.network = "base";
+    request.env = { BITTERBOT_SOAPBOX_MAINNET: "1", BITTERBOT_SOAPBOX_AUDITED: "1" };
+    await expect(fundSoapboxEscrow(request)).rejects.toThrow(/audit/);
+    expect(fake.chain).not.toHaveBeenCalled();
+    expect(request.reserve).not.toHaveBeenCalled();
+    expect(request.send).not.toHaveBeenCalled();
+  });
+  it("stops between approval and funding if the operator pauses", async () => {
+    const request = options();
+    fake.receipt.mockImplementationOnce(async () => {
+      Object.assign(request.env, { BITTERBOT_SOAPBOX_PAUSE_FUNDING: "1" });
+      return { status: "success" };
+    });
+    await expect(fundSoapboxEscrow(request)).rejects.toThrow(/paused/);
+    expect(request.send).toHaveBeenCalledTimes(1);
+  });
+  it("never treats a refunded escrow as funded", async () => {
+    const request = options();
+    fake.read
+      .mockResolvedValueOnce(fake.token)
+      .mockResolvedValueOnce([
+        request.buyer,
+        request.quote.operator,
+        2000n,
+        BigInt(request.quote.expires),
+        3n,
+        `0x${"0".repeat(64)}`,
+      ]);
+    await expect(fundSoapboxEscrow(request)).rejects.toThrow(/refunded/);
+    expect(request.reserve).not.toHaveBeenCalled();
+    expect(request.send).not.toHaveBeenCalled();
+  });
   it("reserves before approval and waits for approval confirmation before funding", async () => {
     const request = options(),
       order: string[] = [];

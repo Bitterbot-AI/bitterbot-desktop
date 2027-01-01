@@ -30,6 +30,18 @@ async function invoke(method: string, params: Record<string, unknown>) {
   return respond;
 }
 describe("Soapbox gateway adapter", () => {
+  it("rejects even an owner-approved mainnet quote before opening the wallet", async () => {
+    const payment = { chain_id: 8453, expires: Date.now() / 1000 + 3600 };
+    fake.request.mockResolvedValueOnce({
+      status: "awaiting_payment",
+      deadline: Date.now() / 1000 + 600,
+      payment,
+    });
+    const result = await invoke("soapbox.payment.fund", { id: "job-1", approval: payment });
+    expect(result.mock.calls[0][0]).toBe(false);
+    expect(fake.wallet).not.toHaveBeenCalled();
+    expect(fake.fund).not.toHaveBeenCalled();
+  });
   it("replaces only an expired unexecuted quote and preserves the exact workload with a stable retry key", async () => {
     const old = {
       id: "job-1",

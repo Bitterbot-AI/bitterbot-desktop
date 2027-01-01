@@ -102,7 +102,7 @@ source checkout is unnecessary. The older Soapbox rc4/rc5/rc6 overlays are for
 their recorded Bitterbot versions and must not be installed over an integrated
 release.
 
-The current Linux x64 build pins Soapbox **0.3.0-rc.12**. Its managed
+The current Linux x64 build pins Soapbox **0.3.0-rc.13**. Its managed
 operators advertise `workflow_v1` for community CPU workflows. Older
 compatible GPU operators can still serve embedding requests. The earlier
 rc.10 release added [revocation recovery](#permission-changes-and-revocation)
@@ -281,6 +281,26 @@ was sent. Otherwise it stays pending until the operator confirms, including afte
 access is revoked. Pending cancellation retries automatically after reconnection
 or a gateway restart; it never submits new work or requests access again.
 Only send data that the selected operators are allowed to see.
+
+## Base payment rehearsal
+
+**Mainnet is disabled pending an independent audit.** Automatic routing stays free.
+The test wallet and its existing limits remain on Sepolia. The Base candidate
+uses a separate account, credential directory and spending ledger. The release
+contains no approved mainnet deployment. A coordinator, enrollment file,
+environment variable or manual quote approval cannot unlock it.
+
+For offline review, generate a plan with the
+[Soapbox rehearsal tools](https://github.com/Bitterbot-AI/soapbox/blob/main/docs/PHASE-5B.md).
+Run `node --import tsx scripts/soapbox-check-base-plan.ts plan.json` from the
+Bitterbot checkout. The checker validates the predicted address, roles, network,
+compiler and limits without loading a wallet. Independently reproduce the
+initialization and runtime hashes before considering a release.
+
+The local rehearsal caps jobs at 1 test unit, gross funding per buyer at 10
+per UTC day and outstanding funds at 25 across the escrow. Set
+`BITTERBOT_SOAPBOX_PAUSE_FUNDING=1` and reload to stop new wallet funding.
+Keep the settlement relay running so existing jobs can settle or be refunded.
 
 ## Buy a paid Base Sepolia test job
 

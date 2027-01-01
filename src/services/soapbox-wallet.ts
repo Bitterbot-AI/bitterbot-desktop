@@ -4,6 +4,7 @@ import path from "node:path";
 import { createPublicClient, formatUnits, http, parseAbi } from "viem";
 import { baseSepolia } from "viem/chains";
 import type { WalletConfig } from "../config/types.wallet.js";
+import { BASE_LIMITS, checkSoapboxFundingChain } from "../infra/soapbox-base.js";
 import type { SoapboxWalletStatus } from "../infra/soapbox-client.js";
 import type { SoapboxPaymentQuote } from "../infra/soapbox-client.js";
 import { gatedWallet } from "../review/spend.js";
@@ -13,6 +14,7 @@ import { createWalletService } from "./wallet-service.js";
 
 export const SOAPBOX_ACCOUNT_NAME = "bitterbot-compute-base-sepolia";
 const LEGACY_ACCOUNT_NAME = "bitterbot-owner-base-sepolia";
+const BASE_ACCOUNT_NAME = "bitterbot-compute-base";
 
 export const soapboxWalletDirectory = path.join(
   homedir(),
@@ -38,42 +40,93 @@ export async function createSoapboxWallet(
   mainWallet?: WalletConfig,
   approvedQuote?: SoapboxPaymentQuote,
 ) {
-  await mkdir(soapboxWalletDirectory, { recursive: true, mode: 0o700 });
+  const approved = approvedQuote ? structuredClone(approvedQuote) : undefined;
+  if (approved) checkSoapboxFundingChain(approved.chain_id);
+  const main = approved?.chain_id === BASE_LIMITS.chain_id;
+  const directory = main
+    ? path.join(path.dirname(soapboxWalletDirectory), "base")
+    : soapboxWalletDirectory;
+  if (!main) await mkdir(directory, { recursive: true, mode: 0o700 });
   const mainDirectory = mainWallet?.walletStorePath ?? path.join(homedir(), ".bitterbot", "wallet");
   const mainResolved = await realpath(mainDirectory).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return path.resolve(mainDirectory);
   });
-  if ((await realpath(soapboxWalletDirectory)) === mainResolved)
+  const resolved = await realpath(directory);
+  if (
+    resolved === mainResolved ||
+    (main &&
+      resolved ===
+        (await realpath(soapboxWalletDirectory).catch((e: NodeJS.ErrnoException) => {
+          if (e.code !== "ENOENT") throw e;
+          return null;
+        })))
+  )
     throw new Error("Compute and main wallet stores must be separate");
-  const identity = await readComputeIdentity();
-  if (identity) await assertWalletSeparation(identity, mainWallet);
-  const auth = await soapboxWalletAuthentication(mainWallet);
-  const approved = approvedQuote ? structuredClone(approvedQuote) : undefined;
+  const checkedIdentity = async () => {
+    const identity = await readComputeIdentity(directory);
+    if (main) {
+      const testIdentity = await readComputeIdentity();
+      if (
+        !identity ||
+        identity.address.toLowerCase() !== approved?.buyer.toLowerCase() ||
+        testIdentity?.address.toLowerCase() === identity.address.toLowerCase()
+      )
+        throw Error("A separate provisioned Compute Base identity is required");
+    }
+    if (identity) await assertWalletSeparation(identity, mainWallet);
+    return identity;
+  };
+  const identity = await checkedIdentity();
+  // Production must never inherit test, owner or ambient signing credentials.
+  const auth: SoapboxWalletAuthentication = main
+    ? JSON.parse(await readFile(path.join(directory, "credentials.json"), "utf8"))
+    : await soapboxWalletAuthentication(mainWallet);
+  if (
+    main &&
+    ![auth.apiKeyId, auth.apiKeySecret, auth.walletSecret].every(
+      (v) => typeof v === "string" && v.trim(),
+    )
+  )
+    throw Error("Dedicated Compute Base credentials required");
   const wallet = gatedWallet(
     createWalletService(
       {
-        ...soapboxWalletConfig(mainWallet),
+        ...(main
+          ? {
+              enabled: true,
+              network: "base" as const,
+              walletStorePath: directory,
+              perTransactionCapUsd: BASE_LIMITS.max_job_microusdc / 1e6,
+              dailySpendLimitUsd: BASE_LIMITS.max_buyer_day_microusdc / 1e6,
+            }
+          : soapboxWalletConfig(mainWallet)),
         cdpApiKeyId: auth.apiKeyId,
         cdpApiKeySecret: auth.apiKeySecret,
       },
       {
         walletSecret: auth.walletSecret,
-        rpcUrl: process.env.BITTERBOT_SOAPBOX_RPC_URL ?? "https://sepolia.base.org",
+        rpcUrl: main
+          ? process.env.BITTERBOT_SOAPBOX_BASE_RPC_URL
+          : (process.env.BITTERBOT_SOAPBOX_RPC_URL ?? "https://sepolia.base.org"),
         accountName: identity?.name ?? SOAPBOX_ACCOUNT_NAME,
         expectedAddress: identity?.address,
       },
     ),
-    { origin: "rpc", purpose: "Owner-approved Compute job on Base Sepolia" },
+    {
+      origin: "rpc",
+      purpose: main
+        ? "Owner-approved Compute job on Base"
+        : "Owner-approved Compute job on Base Sepolia",
+    },
   );
   return {
     ...wallet,
     async fundSoapbox(quote: SoapboxPaymentQuote) {
       assertApprovedSoapboxQuote(approved, quote);
-      const current = await readComputeIdentity();
-      if (current) await assertWalletSeparation(current, mainWallet);
+      await checkedIdentity();
       await appendFile(
-        path.join(soapboxWalletDirectory, "funding-approvals.jsonl"),
+        path.join(directory, "funding-approvals.jsonl"),
         JSON.stringify({
           at: new Date().toISOString(),
           decision: "user_reviewed",
@@ -127,13 +180,17 @@ export async function soapboxWalletAuthentication(
   };
 }
 
-async function readComputeIdentity(): Promise<{ name: string; address: string } | null> {
+async function readComputeIdentity(
+  directory = soapboxWalletDirectory,
+): Promise<{ name: string; address: string } | null> {
   try {
-    const stored = JSON.parse(
-      await readFile(path.join(soapboxWalletDirectory, "wallet-data.json"), "utf8"),
-    );
+    const stored = JSON.parse(await readFile(path.join(directory, "wallet-data.json"), "utf8"));
     if (
-      ![SOAPBOX_ACCOUNT_NAME, LEGACY_ACCOUNT_NAME].includes(stored.name) ||
+      !(
+        directory === soapboxWalletDirectory
+          ? [SOAPBOX_ACCOUNT_NAME, LEGACY_ACCOUNT_NAME]
+          : [BASE_ACCOUNT_NAME]
+      ).includes(stored.name) ||
       !/^0x[\da-f]{40}$/i.test(stored.address)
     )
       throw new Error("Invalid Compute test wallet identity");

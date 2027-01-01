@@ -34,6 +34,9 @@ export function ComputeWalletPanel() {
       className="rounded-xl border border-border bg-muted/20 p-4 space-y-2"
     >
       <h2 className="font-medium">Compute test wallet · Base Sepolia</h2>
+      <p className="text-xs text-muted-foreground">
+        Mainnet is disabled pending an independent audit. Test USDC has no cash value.
+      </p>
       <p className="text-sm">{wallet?.balance_usdc ?? "—"} test USDC</p>
       {wallet?.address && <p className="font-mono text-xs break-all">{wallet.address}</p>}
       <p className="text-xs text-muted-foreground">

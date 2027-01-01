@@ -1,5 +1,6 @@
 import { validDeviceName } from "../../compute/placement.js";
 import type { WalletConfig } from "../../config/types.wallet.js";
+import { checkSoapboxFundingChain } from "../../infra/soapbox-base.js";
 import type { SoapboxHost } from "../../infra/soapbox-client.js";
 import {
   soapboxClientFromEnv,
@@ -139,6 +140,7 @@ export function createSoapboxHandlers(
           Math.min(job.deadline!, job.payment.expires) <= Date.now() / 1000
         )
           throw new Error("Funding deadline expired; request a fresh quote");
+        checkSoapboxFundingChain(job.payment.chain_id);
         assertApprovedSoapboxQuote(params.approval, job.payment);
         const result = await withSoapboxOperation(async () => {
           const wallet = await createSoapboxWallet(mainWallet, job.payment!);

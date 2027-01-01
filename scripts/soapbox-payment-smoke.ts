@@ -23,6 +23,9 @@ const workerConfig = JSON.parse(
 );
 assert.ok(workerConfig.sandbox, "An isolated worker configuration is required");
 const gpu = process.argv.includes("--gpu");
+// Respect a smaller operator allowance on memory-constrained WSL hosts.
+const memoryMiB = gpu ? Math.min(2048, workerConfig.memory_mib ?? 2048) : 256;
+assert.ok(Number.isSafeInteger(memoryMiB) && memoryMiB >= 256);
 const testnet = process.argv.includes("--testnet");
 type Tx = { to?: `0x${string}`; data: `0x${string}`; value?: bigint };
 type Testnet = {
@@ -252,6 +255,13 @@ try {
   stop = await startSoapboxService();
   const gatewayPort = await freePort();
   const { startGatewayServer } = await import("../src/gateway/server.js");
+  // The minimal test server skips plugin discovery. Install the actual Compute
+  // handlers only in this standalone process, before the loopback socket opens.
+  const { coreGatewayHandlers } = await import("../src/gateway/server-methods.js");
+  const { createSoapboxHandlers } = await import("../src/gateway/server-methods/soapbox.js");
+  const handlers = createSoapboxHandlers();
+  for (const name of Object.keys(handlers)) assert.ok(!coreGatewayHandlers[name]);
+  Object.assign(coreGatewayHandlers, handlers);
   const { GatewayClient } = await import("../src/gateway/client.js");
   gateway = await startGatewayServer(gatewayPort, { bind: "loopback" });
   await new Promise<void>((resolve, reject) => {
@@ -260,7 +270,7 @@ try {
       url: `ws://127.0.0.1:${gatewayPort}`,
       token: gatewayToken,
       clientName: "cli",
-      mode: "cli",
+      mode: "ui",
       scopes: ["operator.admin"],
       onHelloOk: () => {
         clearTimeout(timer);
@@ -301,6 +311,7 @@ try {
   for (const mode of modes) {
     console.log("Submitting isolated workload", mode.kind);
     const job = await call<SoapboxJob>("soapbox.submit", {
+      inputConsent: true,
       idempotency_key: randomUUID(),
       mode,
       workload: gpu
@@ -314,7 +325,7 @@ try {
             ),
           }
         : { kind: "sha256", texts: ["isolated buyer to operator"] },
-      resources: { cpu_threads: 1, memory_mib: gpu ? 2048 : 256, require_gpu: gpu },
+      resources: { cpu_threads: 1, memory_mib: memoryMiB, require_gpu: gpu },
     });
     report.current_job = job;
     await saveReport();
@@ -325,10 +336,18 @@ try {
       if (testnet) {
         const funding = await socket!.request<{
           funding: { txHash: string | null; status: string };
-        }>("soapbox.payment.fund", { id: job.id });
+        }>("soapbox.payment.fund", { id: job.id, approval: job.payment });
         report.buyer_funding = funding.funding;
         await saveReport();
-      } else await pilot.fund(job.payment);
+      } else {
+        // A local fixture must not be able to open a real wallet. Only the
+        // disposable EVM buyer may fund the quote in this rehearsal.
+        await assert.rejects(
+          call("soapbox.payment.fund", { id: job.id, approval: job.payment }),
+          /funding did not complete/,
+        );
+        await pilot.fund(job.payment);
+      }
       await call("soapbox.payment.refresh", { id: job.id });
     }
     let current = job;
@@ -374,6 +393,7 @@ try {
   await call("soapbox.worker.pause", { id: "worker", paused: true });
   for (const funded of [false, true]) {
     const job = await call<SoapboxJob>("soapbox.submit", {
+      inputConsent: true,
       idempotency_key: randomUUID(),
       mode: { kind: "paid_usdc", operator: "worker", max_cost_microusdc: 1000 },
       workload: { kind: "sha256", texts: ["cancelled"] },
