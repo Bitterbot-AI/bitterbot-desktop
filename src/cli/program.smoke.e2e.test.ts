@@ -8,7 +8,6 @@ import {
   onboardCommand,
   runChannelLogin,
   runChannelLogout,
-  runTui,
   runtime,
   setupCommand,
   statusCommand,
@@ -22,7 +21,6 @@ const { buildProgram } = await import("./program.js");
 describe("cli program (smoke)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    runTui.mockResolvedValue(undefined);
     ensureConfigReady.mockResolvedValue(undefined);
   });
 
@@ -72,30 +70,52 @@ describe("cli program (smoke)", () => {
     expect(names).toContain("memory");
   });
 
-  it("runs tui without overriding timeout", async () => {
+  it("uses the default status timeout when no override is given", async () => {
     const program = buildProgram();
-    await program.parseAsync(["tui"], { from: "user" });
-    expect(runTui).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: undefined }));
+    await program.parseAsync(["status", "--deep"], { from: "user" });
+    expect(statusCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ deep: true, timeoutMs: 10000 }),
+      runtime,
+    );
   });
 
-  it("runs tui with explicit timeout override", async () => {
+  it("passes an explicit status timeout override", async () => {
     const program = buildProgram();
-    await program.parseAsync(["tui", "--timeout-ms", "45000"], {
+    await program.parseAsync(["status", "--timeout", "45000"], {
       from: "user",
     });
-    expect(runTui).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 45000 }));
+    expect(statusCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ timeoutMs: 45000 }),
+      runtime,
+    );
   });
 
-  it("warns and ignores invalid tui timeout override", async () => {
+  it("rejects an invalid timeout before calling status", async () => {
     const program = buildProgram();
-    await program.parseAsync(["tui", "--timeout-ms", "nope"], { from: "user" });
-    expect(runtime.error).toHaveBeenCalledWith('warning: invalid --timeout-ms "nope"; ignoring');
-    expect(runTui).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: undefined }));
+    await expect(
+      program.parseAsync(["status", "--timeout", "nope"], { from: "user" }),
+    ).rejects.toThrow("exit");
+    expect(runtime.error).toHaveBeenCalledWith(
+      "--timeout must be a positive integer (milliseconds)",
+    );
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(statusCommand).not.toHaveBeenCalled();
   });
 
-  it("runs config alias as configure", async () => {
+  it("prints help for bare config without launching the wizard", async () => {
+    const output = vi.fn();
+    const program = buildProgram().exitOverride().configureOutput({ writeOut: output });
+    await expect(program.parseAsync(["config"], { from: "user" })).rejects.toMatchObject({
+      code: "commander.help",
+      exitCode: 0,
+    });
+    expect(output).toHaveBeenCalledWith(expect.stringContaining("bitterbot configure"));
+    expect(configureCommand).not.toHaveBeenCalled();
+  });
+
+  it("runs the interactive wizard with configure", async () => {
     const program = buildProgram();
-    await program.parseAsync(["config"], { from: "user" });
+    await program.parseAsync(["configure"], { from: "user" });
     expect(configureCommand).toHaveBeenCalled();
   });
 

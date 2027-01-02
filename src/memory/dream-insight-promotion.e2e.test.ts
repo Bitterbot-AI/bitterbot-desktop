@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DreamEngine } from "./dream-engine.js";
 import { searchDreamInsights } from "./dream-search.js";
+import { DEFAULT_DREAM_CONFIG } from "./dream-types.js";
 import { ensureMemoryIndexSchema } from "./memory-schema.js";
 
 function createTestDb(): DatabaseSync {
@@ -81,6 +82,8 @@ function makeEngine(
     (async () => ({ content: "", confidence: 0 })) as never,
     async (texts: string[]) => texts.map(() => [1, 0, 0, 0]),
   );
+  // These tests invoke promotion/backfill directly, bypassing run()'s cycle budget.
+  Object.assign(engine, { cycleLlmRemaining: DEFAULT_DREAM_CONFIG.maxLlmCallsPerCycle });
   engine.setInsightVerifier(
     opts.verifier ?? (async () => ({ unsupported: 0, misattribution: false })),
   );

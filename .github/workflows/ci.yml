@@ -47,6 +47,9 @@ jobs:
 
       - name: Build
         if: runner.os != 'Windows'
+        # Plugin SDK declaration emit loads the same large type graph as tsc above.
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
         run: pnpm build
 
       # Production build of the Control UI. Typecheck alone (above) does not

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ssrf from "../../infra/net/ssrf.js";
 
 const lookupMock = vi.fn();
-const resolvePinnedHostname = ssrf.resolvePinnedHostname;
+const resolvePinnedHostnameWithPolicy = ssrf.resolvePinnedHostnameWithPolicy;
 
 function makeHeaders(map: Record<string, string>): { get: (key: string) => string | null } {
   return {
@@ -15,7 +15,7 @@ function redirectResponse(location: string): Response {
     ok: false,
     status: 302,
     headers: makeHeaders({ location }),
-    body: { cancel: vi.fn() },
+    body: { cancel: vi.fn().mockResolvedValue(undefined) },
   } as Response;
 }
 
@@ -32,8 +32,8 @@ describe("web_fetch SSRF protection", () => {
   const priorFetch = global.fetch;
 
   beforeEach(() => {
-    vi.spyOn(ssrf, "resolvePinnedHostname").mockImplementation((hostname) =>
-      resolvePinnedHostname(hostname, lookupMock),
+    vi.spyOn(ssrf, "resolvePinnedHostnameWithPolicy").mockImplementation((hostname, options) =>
+      resolvePinnedHostnameWithPolicy(hostname, { ...options, lookupFn: lookupMock }),
     );
   });
 
@@ -114,6 +114,7 @@ describe("web_fetch SSRF protection", () => {
     await expect(tool?.execute?.("call", { url: "https://private.test/resource" })).rejects.toThrow(
       /private|internal|blocked/i,
     );
+    expect(lookupMock).toHaveBeenCalledTimes(1);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

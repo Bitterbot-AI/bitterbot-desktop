@@ -35,6 +35,7 @@ vi.mock("../gateway/call.js", () => ({
 }));
 
 vi.mock("../daemon/program-args.js", () => ({
+  resolveTarballLauncherForService: vi.fn().mockResolvedValue(null),
   resolveGatewayProgramArguments: (opts: unknown) => resolveGatewayProgramArguments(opts),
 }));
 

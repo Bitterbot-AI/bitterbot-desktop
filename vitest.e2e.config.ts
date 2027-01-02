@@ -21,8 +21,8 @@ const exclude = (baseTest.exclude ?? []).filter((p) => p !== "**/*.e2e.test.ts")
 export default defineConfig({
   ...base,
   test: {
+    // Use the base forks pool. Native ESM imports cannot cross VM contexts.
     ...baseTest,
-    pool: "vmForks",
     maxWorkers: e2eWorkers,
     silent: !verboseE2E,
     include: ["test/**/*.e2e.test.ts", "src/**/*.e2e.test.ts"],

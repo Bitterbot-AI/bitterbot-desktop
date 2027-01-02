@@ -130,9 +130,9 @@ describe("onboard-hooks", () => {
       });
       expect(prompter.note).toHaveBeenCalledTimes(2);
       expect(prompter.multiselect).toHaveBeenCalledWith({
-        message: "Enable hooks?",
+        message: "Which hooks should fire autonomously?",
         options: [
-          { value: "__skip__", label: "Skip for now" },
+          { value: "__skip__", label: "None for now (I'll enable them later)" },
           {
             value: "session-memory",
             label: "💾 session-memory",
@@ -234,8 +234,8 @@ describe("onboard-hooks", () => {
       expect(noteCalls).toHaveLength(2);
 
       // First note should explain what hooks are
-      expect(noteCalls[0][0]).toContain("Hooks let you automate actions");
-      expect(noteCalls[0][0]).toContain("automate actions");
+      expect(noteCalls[0][0]).toContain("Hooks are autonomous background triggers");
+      expect(noteCalls[0][0]).toContain("bitterbot hooks enable <name>");
 
       // Second note should confirm configuration
       expect(noteCalls[1][0]).toContain("Enabled 1 hook: session-memory");

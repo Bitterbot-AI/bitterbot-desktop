@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { writeJsonAtomic } from "../infra/json-files.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
@@ -128,6 +129,16 @@ function resolveWorkspaceStatePath(dir: string): string {
   return path.join(dir, WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME);
 }
 
+async function workspaceEntryExists(file: string): Promise<boolean> {
+  try {
+    await fs.lstat(file);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    return false;
+  }
+}
+
 function parseWorkspaceOnboardingState(raw: string): WorkspaceOnboardingState | null {
   try {
     const parsed = JSON.parse(raw) as {
@@ -250,20 +261,40 @@ export async function ensureAgentWorkspace(params?: {
   const heartbeatPath = path.join(dir, DEFAULT_HEARTBEAT_FILENAME);
   const memoryPath = path.join(dir, DEFAULT_MEMORY_FILENAME);
 
-  const isBrandNewWorkspace = await (async () => {
-    const paths = [genomePath, protocolsPath, toolsPath, heartbeatPath];
-    const existing = await Promise.all(
-      paths.map(async (p) => {
-        try {
-          await fs.access(p);
-          return true;
-        } catch {
-          return false;
-        }
-      }),
-    );
-    return existing.every((v) => !v);
-  })();
+  const statePath = resolveWorkspaceStatePath(dir);
+  const stateDir = path.dirname(statePath);
+  if (await workspaceEntryExists(stateDir)) {
+    if (!(await fs.lstat(stateDir)).isDirectory()) {
+      throw new Error("Workspace state must be stored in a local directory");
+    }
+  }
+  const state = await readWorkspaceOnboardingState(statePath);
+  const bootstrapPath = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
+  const existing = await Promise.all(
+    [genomePath, protocolsPath, toolsPath, heartbeatPath].map(workspaceEntryExists),
+  );
+  const isBrandNewWorkspace = !existing.some(Boolean);
+  // Check before writing missing templates. Older installations with both
+  // identity files already completed onboarding even without a state marker.
+  if (!state.onboardingCompletedAt) {
+    const hasBootstrap = await workspaceEntryExists(bootstrapPath);
+    const hasIdentity = existing[0] && existing[1];
+    const now = new Date().toISOString();
+    if (
+      !hasBootstrap &&
+      (state.bootstrapSeededAt || hasIdentity || (await workspaceEntryExists(memoryPath)))
+    ) {
+      await writeJsonAtomic(statePath, { ...state, onboardingCompletedAt: now });
+    } else if (!state.bootstrapSeededAt) {
+      if (!hasBootstrap) {
+        await writeFileIfMissing(
+          bootstrapPath,
+          await loadWorkspaceTemplate(DEFAULT_BOOTSTRAP_FILENAME),
+        );
+      }
+      await writeJsonAtomic(statePath, { ...state, bootstrapSeededAt: now });
+    }
+  }
 
   // Biological identity files
   await writeFileIfMissing(genomePath, await loadWorkspaceTemplate(DEFAULT_GENOME_FILENAME));
@@ -272,14 +303,6 @@ export async function ensureAgentWorkspace(params?: {
   await writeFileIfMissing(heartbeatPath, await loadWorkspaceTemplate(DEFAULT_HEARTBEAT_FILENAME));
   // Working memory — seeded with initial template, evolved by dream engine
   await writeFileIfMissing(memoryPath, await loadWorkspaceTemplate(DEFAULT_MEMORY_FILENAME));
-  // Bootstrap Q&A ritual — only created for brand new workspaces, removed after first run
-  if (isBrandNewWorkspace) {
-    const bootstrapPath = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
-    await writeFileIfMissing(
-      bootstrapPath,
-      await loadWorkspaceTemplate(DEFAULT_BOOTSTRAP_FILENAME),
-    );
-  }
 
   await ensureGitRepo(dir, isBrandNewWorkspace);
 

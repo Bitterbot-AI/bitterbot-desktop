@@ -9,6 +9,7 @@ import {
   DEFAULT_PROTOCOLS_FILENAME,
   DEFAULT_TOOLS_FILENAME,
   ensureAgentWorkspace,
+  isWorkspaceOnboardingCompleted,
   loadWorkspaceBootstrapFiles,
   resolveDefaultAgentWorkspaceDir,
 } from "./workspace.js";
@@ -40,6 +41,33 @@ async function readOnboardingState(dir: string): Promise<{
 }
 
 describe("ensureAgentWorkspace", () => {
+  it("preserves an existing ritual and records its removal only once", async () => {
+    const dir = await makeTempWorkspace("bitterbot-workspace-");
+    const bootstrap = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
+    await fs.writeFile(bootstrap, "custom ritual");
+    await ensureAgentWorkspace({ dir, ensureBootstrapFiles: true });
+    expect(await fs.readFile(bootstrap, "utf8")).toBe("custom ritual");
+    expect(await isWorkspaceOnboardingCompleted(dir)).toBe(false);
+    const seeded = await readOnboardingState(dir);
+    await fs.unlink(bootstrap);
+    await ensureAgentWorkspace({ dir, ensureBootstrapFiles: true });
+    const completed = await readOnboardingState(dir);
+    expect(completed.bootstrapSeededAt).toBe(seeded.bootstrapSeededAt);
+    expect(await isWorkspaceOnboardingCompleted(dir)).toBe(true);
+    await ensureAgentWorkspace({ dir, ensureBootstrapFiles: true });
+    expect(await readOnboardingState(dir)).toEqual(completed);
+  });
+
+  it("does not write onboarding metadata through a linked state directory", async () => {
+    const dir = await makeTempWorkspace("bitterbot-workspace-");
+    const other = await makeTempWorkspace("bitterbot-other-");
+    await fs.symlink(other, path.join(dir, ".bitterbot"), "junction");
+    await expect(ensureAgentWorkspace({ dir, ensureBootstrapFiles: true })).rejects.toThrow(
+      "Workspace state must be stored in a local directory",
+    );
+    expect(await fs.readdir(other)).toEqual([]);
+  });
+
   it("creates BOOTSTRAP.md and records a seeded marker for brand new workspaces", async () => {
     const tempDir = await makeTempWorkspace("bitterbot-workspace-");
 
