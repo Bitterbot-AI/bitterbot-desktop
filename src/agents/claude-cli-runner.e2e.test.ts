@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { sleep } from "../utils.js";
 import { runClaudeCliAgent } from "./claude-cli-runner.js";
 
 const mocks = vi.hoisted(() => ({
@@ -62,16 +61,6 @@ function successExit(payload: { message: string; session_id: string }) {
     timedOut: false,
     noOutputTimedOut: false,
   };
-}
-
-async function waitForCalls(mockFn: { mock: { calls: unknown[][] } }, count: number) {
-  for (let i = 0; i < 50; i += 1) {
-    if (mockFn.mock.calls.length >= count) {
-      return;
-    }
-    await sleep(0);
-  }
-  throw new Error(`Expected ${count} calls, got ${mockFn.mock.calls.length}`);
 }
 
 describe("runClaudeCliAgent", () => {
@@ -154,11 +143,11 @@ describe("runClaudeCliAgent", () => {
       runId: "run-2",
     });
 
-    await waitForCalls(mocks.spawn, 1);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1), { timeout: 5000 });
 
     firstDeferred.resolve(successExit({ message: "ok", session_id: "sid-1" }));
 
-    await waitForCalls(mocks.spawn, 2);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(2), { timeout: 5000 });
 
     secondDeferred.resolve(successExit({ message: "ok", session_id: "sid-2" }));
 

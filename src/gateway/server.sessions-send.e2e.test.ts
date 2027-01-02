@@ -1,9 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveSessionTranscriptPath } from "../config/sessions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
-import { captureEnv } from "../test-utils/env.js";
 import {
   agentCommand,
   getFreePort,
@@ -16,23 +15,15 @@ const { createBitterbotTools } = await import("../agents/bitterbot-tools.js");
 
 installGatewayTestHooks({ scope: "suite" });
 
-let server: Awaited<ReturnType<typeof startGatewayServer>>;
-let gatewayPort: number;
-const gatewayToken = "test-token";
-let envSnapshot: ReturnType<typeof captureEnv>;
-
-beforeAll(async () => {
-  envSnapshot = captureEnv(["BITTERBOT_GATEWAY_PORT", "BITTERBOT_GATEWAY_TOKEN"]);
-  gatewayPort = await getFreePort();
+beforeEach(async () => {
+  // Match each new config root and device identity with its own loopback server.
+  const gatewayPort = await getFreePort();
+  const gatewayToken = "test-token";
   testState.gatewayAuth = { mode: "token", token: gatewayToken };
-  process.env.BITTERBOT_GATEWAY_PORT = String(gatewayPort);
-  process.env.BITTERBOT_GATEWAY_TOKEN = gatewayToken;
-  server = await startGatewayServer(gatewayPort);
-});
-
-afterAll(async () => {
-  await server.close();
-  envSnapshot.restore();
+  vi.stubEnv("BITTERBOT_GATEWAY_PORT", String(gatewayPort));
+  vi.stubEnv("BITTERBOT_GATEWAY_TOKEN", gatewayToken);
+  const server = await startGatewayServer(gatewayPort);
+  return async () => server.close();
 });
 
 describe("sessions_send gateway loopback", () => {

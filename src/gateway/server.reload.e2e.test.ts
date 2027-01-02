@@ -4,6 +4,7 @@ import {
   installGatewayTestHooks,
   rpcReq,
   startServerWithClient,
+  testState,
   withGatewayServer,
 } from "./test-helpers.js";
 
@@ -13,7 +14,7 @@ const hoisted = vi.hoisted(() => {
     stop: ReturnType<typeof vi.fn>;
   }> = [];
 
-  class CronServiceMock {
+  class CronEngineMock {
     start = vi.fn(async () => {});
     stop = vi.fn();
     constructor() {
@@ -121,7 +122,7 @@ const hoisted = vi.hoisted(() => {
   );
 
   return {
-    CronService: CronServiceMock,
+    CronEngine: CronEngineMock,
     cronInstances,
     browserStop,
     startBrowserControlServerIfEnabled,
@@ -139,8 +140,8 @@ const hoisted = vi.hoisted(() => {
   };
 });
 
-vi.mock("../cron/service.js", () => ({
-  CronService: hoisted.CronService,
+vi.mock("../cron/engine.js", () => ({
+  CronEngine: hoisted.CronEngine,
 }));
 
 vi.mock("./server-browser.js", () => ({
@@ -172,6 +173,8 @@ describe("gateway hot reload", () => {
   let prevSkipProviders: string | undefined;
 
   beforeEach(() => {
+    // The minimal test gateway skips startup sidecars and the config reloader.
+    vi.stubEnv("BITTERBOT_TEST_MINIMAL_GATEWAY", "0");
     prevSkipChannels = process.env.BITTERBOT_SKIP_CHANNELS;
     prevSkipGmail = process.env.BITTERBOT_SKIP_GMAIL_WATCHER;
     prevSkipProviders = process.env.BITTERBOT_SKIP_PROVIDERS;
@@ -199,6 +202,8 @@ describe("gateway hot reload", () => {
   });
 
   it("applies hot reload actions and emits restart signal", async () => {
+    vi.stubEnv("BITTERBOT_SKIP_CRON", "0");
+    testState.cronEnabled = true;
     await withGatewayServer(async () => {
       const onHotReload = hoisted.getOnHotReload();
       expect(onHotReload).toBeTypeOf("function");

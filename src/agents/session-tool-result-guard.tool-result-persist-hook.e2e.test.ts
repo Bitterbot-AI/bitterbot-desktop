@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, vi } from "vitest";
 import {
   initializeGlobalHookRunner,
   resetGlobalHookRunner,
@@ -71,7 +71,7 @@ describe("tool_result_persist hook", () => {
 
   it("loads tool_result_persist hooks without breaking persistence", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bitterbot-toolpersist-"));
-    process.env.BITTERBOT_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    vi.stubEnv("BITTERBOT_BUNDLED_PLUGINS_DIR", "/nonexistent/bundled/plugins");
 
     const pluginA = writeTempPlugin({
       dir: tmp,
@@ -139,7 +139,10 @@ describe("tool_result_persist hook", () => {
     const toolResult = messages.find((m) => (m as any).role === "toolResult") as any;
     expect(toolResult).toBeTruthy();
 
-    // Hook registration should not break baseline persistence semantics.
-    expect(toolResult.details).toBeTruthy();
+    // A strips diagnostics, then B receives the transformed message.
+    expect(toolResult.details).toBeUndefined();
+    expect(toolResult.persistOrder).toEqual(["a", "b"]);
+    expect(toolResult.agentSeen).toBe("main");
+    expect(toolResult.content).toEqual([{ type: "text", text: "ok" }]);
   });
 });

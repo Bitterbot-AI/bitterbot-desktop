@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { __testing, acquireSessionWriteLock } from "./session-write-lock.js";
 
 describe("acquireSessionWriteLock", () => {
@@ -80,16 +80,20 @@ describe("acquireSessionWriteLock", () => {
         const sessionFile = path.join(root, "sessions.json");
         const lockPath = `${sessionFile}.lock`;
         await acquireSessionWriteLock({ sessionFile, timeoutMs: 500 });
-        const keepAlive = () => {};
-        if (signal === "SIGINT") {
-          process.on(signal, keepAlive);
-        }
-
-        __testing.handleTerminationSignal(signal);
-
-        await expect(fs.stat(lockPath)).rejects.toThrow();
-        if (signal === "SIGINT") {
-          process.off(signal, keepAlive);
+        // A lone handler re-raises the signal after cleanup. Observe that
+        // request without terminating the test worker.
+        const reraise = process.listenerCount(signal) === 1;
+        const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+        try {
+          __testing.handleTerminationSignal(signal);
+          await expect(fs.stat(lockPath)).rejects.toMatchObject({ code: "ENOENT" });
+          if (reraise) {
+            expect(kill).toHaveBeenCalledWith(process.pid, signal);
+          } else {
+            expect(kill).not.toHaveBeenCalled();
+          }
+        } finally {
+          kill.mockRestore();
         }
       } finally {
         await fs.rm(root, { recursive: true, force: true });

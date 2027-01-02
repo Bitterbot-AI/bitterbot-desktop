@@ -95,7 +95,8 @@ describe("createBitterbotCodingTools safeBins", () => {
     const execTool = tools.find((tool) => tool.name === "exec");
     expect(execTool).toBeDefined();
 
-    const marker = `safe-bins-${Date.now()}`;
+    // Numeric timestamps look like card numbers to the output redactor.
+    const marker = "safe-bins-echo-ok";
     const envSnapshot = captureEnv(["BITTERBOT_SHELL_ENV_TIMEOUT_MS"]);
     const result = await (async () => {
       try {
@@ -122,7 +123,7 @@ describe("createBitterbotCodingTools safeBins", () => {
     const { createBitterbotCodingTools } = await import("./agent-tools.js");
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bitterbot-safe-bins-expand-"));
 
-    const secret = `TOP_SECRET_${Date.now()}`;
+    const secret = "safe-bins-file-contents";
     fs.writeFileSync(path.join(tmpDir, "secret.txt"), `${secret}\n`, "utf8");
 
     const cfg: BitterbotConfig = {
