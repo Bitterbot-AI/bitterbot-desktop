@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.1](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.20.0...v1.20.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ci:** isolate and shard nightly tests and restore workspace onboarding markers ([b5df813](https://github.com/Bitterbot-AI/bitterbot-desktop/commit/b5df8130aa90a313300a8a2d8cd00d824947ac24))
+
 ## [1.20.0](https://github.com/Bitterbot-AI/bitterbot-desktop/compare/v1.19.0...v1.20.0) (2027-01-01)
 
 
